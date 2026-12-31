@@ -1,0 +1,158 @@
+syntax = "proto3";
+
+package reef.contracts.orderexecution.v1;
+
+option go_package = "github.com/Shrimpworks/reef-v2/contracts/go/orderv1;orderv1";
+option java_package = "reef.contracts.orderexecution.v1";
+option java_multiple_files = true;
+
+message CommandMetadata {
+  string command_id = 1;
+  string correlation_id = 2;
+  string actor_id = 3;
+  string actor_type = 4;
+  string occurred_at = 5;
+  string trace_id = 6;
+  string causation_id = 7;
+  string run_id = 8;
+  string venue_session_id = 9;
+  string client_order_id = 10;
+  string bot_id = 11;
+  string bot_version = 12;
+}
+
+message OrderQuantity {
+  string units = 1;
+}
+
+message Price {
+  string nanos = 1;
+  string currency = 2;
+}
+
+message SubmitOrder {
+  CommandMetadata metadata = 1;
+  string order_id = 2;
+  string instrument_id = 3;
+  string participant_id = 4;
+  string account_id = 5;
+  OrderSide side = 6;
+  OrderType order_type = 7;
+  OrderQuantity quantity = 8;
+  Price limit_price = 9;
+  TimeInForce time_in_force = 10;
+}
+
+message CancelOrder {
+  CommandMetadata metadata = 1;
+  string order_id = 2;
+  string reason = 3;
+  string instrument_id = 4;
+  string participant_id = 5;
+  string account_id = 6;
+}
+
+message ModifyOrder {
+  CommandMetadata metadata = 1;
+  string order_id = 2;
+  OrderQuantity quantity = 3;
+  Price limit_price = 4;
+  string instrument_id = 5;
+  string participant_id = 6;
+  string account_id = 7;
+}
+
+message OrderAccepted {
+  string event_id = 1;
+  string order_id = 2;
+  string engine_order_id = 3;
+  string occurred_at = 4;
+}
+
+message OrderRejected {
+  string event_id = 1;
+  string order_id = 2;
+  string code = 3;
+  string reason = 4;
+  string occurred_at = 5;
+}
+
+enum LiquidityRole {
+  LIQUIDITY_ROLE_UNSPECIFIED = 0;
+  LIQUIDITY_ROLE_MAKER = 1;
+  LIQUIDITY_ROLE_TAKER = 2;
+}
+
+message ExecutionCreated {
+  string event_id = 1;
+  string execution_id = 2;
+  string order_id = 3;
+  string instrument_id = 4;
+  OrderQuantity quantity = 5;
+  Price execution_price = 6;
+  string occurred_at = 7;
+  LiquidityRole liquidity_role = 8;
+}
+
+message TradeCreated {
+  string event_id = 1;
+  string trade_id = 2;
+  string execution_id = 3;
+  string buy_order_id = 4;
+  string sell_order_id = 5;
+  string instrument_id = 6;
+  OrderQuantity quantity = 7;
+  Price price = 8;
+  string occurred_at = 9;
+}
+
+message OrderCancelled {
+  string event_id = 1;
+  string order_id = 2;
+  OrderQuantity cancelled_quantity = 3;
+  string reason = 4;
+  string occurred_at = 5;
+}
+
+message SubmitOrderResult {
+  oneof outcome {
+    OrderAccepted accepted = 1;
+    OrderRejected rejected = 2;
+  }
+
+  repeated ExecutionCreated executions = 3;
+  repeated TradeCreated trades = 4;
+  OrderCancelled cancelled = 5;
+}
+
+message HealthCheckRequest {}
+
+message HealthCheckResponse {
+  string service = 1;
+  string status = 2;
+}
+
+service OrderExecutionService {
+  rpc SubmitOrder(reef.contracts.orderexecution.v1.SubmitOrder) returns (reef.contracts.orderexecution.v1.SubmitOrderResult);
+  rpc SubmitOrders(stream reef.contracts.orderexecution.v1.SubmitOrder) returns (stream reef.contracts.orderexecution.v1.SubmitOrderResult);
+  rpc CancelOrder(reef.contracts.orderexecution.v1.CancelOrder) returns (reef.contracts.orderexecution.v1.SubmitOrderResult);
+  rpc ModifyOrder(reef.contracts.orderexecution.v1.ModifyOrder) returns (reef.contracts.orderexecution.v1.SubmitOrderResult);
+  rpc HealthCheck(reef.contracts.orderexecution.v1.HealthCheckRequest) returns (reef.contracts.orderexecution.v1.HealthCheckResponse);
+}
+
+enum OrderSide {
+  ORDER_SIDE_UNSPECIFIED = 0;
+  ORDER_SIDE_BUY = 1;
+  ORDER_SIDE_SELL = 2;
+}
+
+enum OrderType {
+  ORDER_TYPE_UNSPECIFIED = 0;
+  ORDER_TYPE_LIMIT = 1;
+}
+
+enum TimeInForce {
+  TIME_IN_FORCE_UNSPECIFIED = 0;
+  TIME_IN_FORCE_DAY = 1;
+  TIME_IN_FORCE_IOC = 2;
+}
