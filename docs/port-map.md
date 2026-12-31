@@ -1,0 +1,42 @@
+# What comes over from v1
+
+From [dills122/reef](https://github.com/dills122/reef) at `a093599`. "Tested" means a copy was built
+and its tests run on 31 December 2026. "Read" means judged from the code only.
+
+## Bring across
+
+| Piece | Work needed | Basis |
+|---|---|---|
+| Order book (`internal/book`) | None expected | Tested: passes on its own |
+| Engine service (`internal/app`) | Remove Calcify hooks; add venue time and trace fields to published results | Tested: all engine tests pass as is, but the core does not build without the Calcify files. Removal looks mechanical (read) |
+| Engine publish and replay (`internal/streamdirect`) | Keep the atomic output-and-position commit and the rebuild that fails closed; wire in snapshots later | Read |
+| Deterministic ids, checksummed batches | Keep | Read |
+| Ledger core (`calcify/finance`) | Reshape around member shards and CCP accounts; expect real changes | Tested: 54 tests pass alone, with the store, filter, wire and key-value interface it needs |
+| Naive ledger as a test oracle | Keep | Tested as part of the 54 |
+| Fenced, set-based projector | Keep the idea; one owner per shard | Read |
+| Message shapes (`order_execution.proto`), source-position block, settlement fact names | Add trace fields to trades and executions | Read |
+| Per-order checks: limits, price collars, circuit breakers | Keep | Read |
+
+## Rewrite or build new
+
+| Piece | Why |
+|---|---|
+| Intake | The measured 10,000 commands a second ran through one of five modes inside a 3,622-line server, and skipped the permission and reference-data checks. Build one small path with the checks in it |
+| Trade processing and clearing | Allocation, confirmation, affirmation, clearing and novation are automatic placeholder records |
+| Netting | Not in the code |
+| Settlement dates, calendars, sessions | Not in the code, or not wired |
+| Tracing and viewer | No spans; no playback of a recorded run |
+
+## Leave behind
+
+- Bot arena, bot SDK and arena web app (a separate project)
+- Command-log, captured-ack and JetStream paths
+- Kafka Streams finance service and the finite P3 profile
+- The commitment, verifier, receipt and resolver chain: put member and account on the trade instead
+- Most of `scripts/dev` and the compatibility SQL that defines the schema twice
+
+## Worth remembering from v1
+
+- Fix the machine class early. Laptop figures ran 2 to 2.7 times above the target servers.
+- Keep exactly one supported way to run the full chain, so no run measures the wrong setup.
+- Define what a speed claim counts, on what hardware, for how long, before chasing it.
