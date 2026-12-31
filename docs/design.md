@@ -1,6 +1,6 @@
 # Reef v2 design
 
-**Second draft for review, 31 December 2026. Nothing is built.**
+**Second draft, 31 December 2026. The three open decisions are settled. Nothing is built.**
 
 Reef is a simulator of an institutional trading venue and its post-trade, run across several
 machines. You can follow one trade through it, watch it under load, and kill a machine without
@@ -199,13 +199,14 @@ web/         the viewer
 docs/
 ```
 
-## Decisions for you
+## Decided
+
+Accepted on 31 December 2026.
 
 1. **One post-trade owner per market.** Replaces both member shards and Calcify's instrument lanes.
    The cost: a member in two markets holds cash in each, as with two real clearing houses.
-   Recommended.
-2. **Apache Kafka 4 instead of Redpanda.** You lose the Redpanda setup you know from v1. Recommended.
-3. **Drop 10,000 trades a second as a goal.** Measure and publish instead. Recommended.
+2. **Apache Kafka 4 instead of Redpanda,** giving up the Redpanda setup from v1.
+3. **No 10,000 trades a second goal.** Measure and publish instead.
 
 ## My calls, change any
 
