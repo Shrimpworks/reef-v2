@@ -1,12 +1,15 @@
 # Reef v2 design
 
-**Draft for review, 31 December 2026. Nothing is built.**
+**Second draft for review, 31 December 2026. Nothing is built.**
 
 Reef is a simulator of an institutional trading venue and its post-trade, run across several
 machines. You can follow one trade through it, watch it under load, and kill a machine without
 losing anything.
 
 It is not a bot game, a production system or an ultra-low-latency engine.
+
+This draft follows the [Calcify review](calcify-review.md): it reuses Calcify's rules and ledger
+core, and replaces its pipeline and deployment.
 
 ## Done means
 
@@ -21,9 +24,9 @@ A visitor can:
 - **The log is the truth.** Databases are views that can be rebuilt from it.
 - **One writer per partition.** Everything that changes its state arrives on one ordered input.
 - **Processors are pure.** `(state, record) -> (state, records)`. No clock, randomness or outside
-  calls. Time and ids come from the record; intake stamps arrival time and nothing after it reads a
-  clock.
+  calls. Time and ids come from the record.
 - **One envelope everywhere**, with trace fields and venue-assigned time, on every record.
+- **Never drop an executed trade.** One that cannot be booked is held aside and shown.
 - **One path.** When a new one lands, the old one is deleted in the same change.
 - **A checker proves it.** A claim without a run is not a result.
 
@@ -32,126 +35,128 @@ A visitor can:
 ```text
  clients, scenario driver
           |
-      [intake]                 stateless; checks, then appends
+      [intake]             stateless; checks, then appends
           |  orders log        split by instrument
-      [matching]               Go; one writer per partition
-          |  executions log    split by instrument
-    [trade processing]         capture, then novation
-          |  clearing log      ONE ordered partition (trades and control records)
-   +------+------+
- [member     [member     ...   netting, settlement, ledger
-  shard 1]    shard 2]         each reads everything, applies only its own members
-   +------+------+
-          |  ledger log        split by shard
-     [projector] reads every log -> Postgres -> API, web viewer
+      [matching]           Go; one writer per partition
+          |  executions log    split by instrument (every order outcome)
+          |  post-trade log    one partition per market (trades and control records)
+      [post-trade]         Kotlin; one writer per market, with a hot standby
+          |                capture, novation, netting, settlement, ledger
+          |  ledger log        one partition per market
+     [projector] reads the logs -> Postgres -> API, web viewer
 
- [ccp control] writes cut-offs, funding and default records into the clearing log
- [checker]     reads the logs and says whether the books are right
+ [control]  writes funding, cut-offs and default records into the post-trade log
+ [checker]  reads the logs and says whether the books are right
 ```
 
 | Stage | Language | Split by | Holds |
 |---|---|---|---|
 | Intake | Kotlin | nothing (run several) | no lasting state |
 | Matching | Go | instrument | order books, command ids already seen |
-| Trade processing | Kotlin | instrument | trades waiting on a step |
-| Member shard | Kotlin | clearing member | positions, obligations, ledger |
-| CCP control | Kotlin | one writer | cycle and default state |
+| Post-trade | Kotlin | market | positions, obligations, ledger |
+| Control | Kotlin | one writer per market | cycle schedule |
 | Projector | Kotlin | log partition | how far it has read |
 
-Instruments and members are mapped to partitions and shards by an **explicit table**, not a hash,
-so a busy instrument or a large member can be moved to its own.
+Matching writes each trade, with both members on it, into the market's post-trade log in the same
+transaction as its other output. No later stage has to look anything up.
 
 Retries are caught by matching, because it is the single writer for that instrument and its memory
-of command ids is rebuilt by replay. v1's fastest path remembered them in intake, for about ten
-seconds at full rate, and forgot them on restart. Two things change: a command id is unique per
-member per instrument, and a retry that reuses an id with different content is reported as an
-outcome, not refused on the spot as v1's API promised.
+of command ids is rebuilt by replay. Two things change from v1: a command id is unique per member per
+instrument, and a retry that reuses an id with different content is reported as an outcome, not
+refused on the spot as v1's API promised.
+
+Instruments and markets are mapped to partitions by an **explicit table**, not a hash, so a busy one
+can be moved to its own.
 
 ## How it is distributed
 
-### Two splits, not one
+### Two splits
 
 Matching is split by **instrument**, because an order book is one thing. Post-trade is split by
-**clearing member**, because money and securities belong to members.
+**market**. Each market has its own clearing house, cash and books, as separate real clearing houses
+do. More markets can go on more machines, and no transaction crosses markets.
 
-v1 split post-trade by instrument too, and gave each partition its own cash. That left a member who
-was rich overall but short in one partition, with no built way to move money across.
+### Why not split inside a market
 
-### Why splitting by member works
+The first draft split post-trade by clearing member and said no coordination was needed between
+shards. That was wrong. A clearing house cannot pay out what it has not received. If a member on one
+shard sells to a member on another, the securities arrive on one shard and the cash on the other. So
+every netting cycle needs all shards to report before any of them pays out.
 
-A clearing house (CCP) replaces one trade between two parties with two obligations: buyer with the
-CCP, and CCP with seller. This is called novation. Each obligation touches **one member**, so its
-cash and securities sit in one shard and settle there. No transaction spans shards on the normal
-path.
+That can be built, but it is the most design and the most risk, and I found no published clearing
+design that does it. Add it only if a load test shows one owner per market is not enough.
 
-The one thing all shards must agree on is that the trade exists and when. One record in the
-clearing log says both.
-
-I found no public statement that a real CCP shards this way. It is our design, built on how
-novation works.
-
-### Where it breaks
-
-| Case | Why one shard is not enough | Handling |
-|---|---|---|
-| A seller fails to deliver | What the CCP can pass on is shared across all buyers | CCP control allocates; shards report in and are told out |
-| A member cannot pay | A net cycle involves every member | The CCP settles the others and holds the failed member's side |
-| Default, default fund | Needs a view of everyone at one point | A step-by-step process over the same log position |
-| Member-to-member transfers | No CCP in the middle | Reserve, then post or cancel, as records |
-| The CCP's own books | It is on every trade | A CCP sub-account per shard; they must sum to zero at any log position |
-
-Each is a multi-step flow and not a distributed transaction. Each is also something a simulator is
-worth showing.
+What one owner can do: in Calcify's own short synthetic runs, one ledger lane managed about 3,500
+trades a second on an older Xeon and about 10,000 on a newer EPYC. Not re-run.
 
 ### Machines failing
 
-- **Log:** Redpanda through the Kafka API only. Three brokers, three copies, two must confirm.
-  Consensus stays inside the broker.
-- **Processors:** each partition has a primary and a **hot standby** that reads the same input and
-  builds the same state without writing. To take over, fence the old writer, finish reading, start
-  writing. Manual first, automatic later.
-- **Bonus:** primary and standby compare state hashes, so hidden nondeterminism shows up early.
-- **Cold start:** replay from the log. Snapshots (state, input position, version, checksum) come
-  when runs get long enough to need them.
-
-No Kafka Streams. v1's finance service assumes it is the only process, and reading the code, a
-second copy would fight the first for the projections.
+- **Log:** Apache Kafka 4, three brokers, three copies, two must confirm.
+- **Why not Redpanda,** as in v1: Kafka 4 changed the transaction protocol to close a flaw, and
+  Redpanda has not adopted the server side of that change. It says it is not susceptible; I could not
+  confirm that either way. Code speaks only the Kafka API, so this can be reversed.
+- **What that costs:** by default Kafka confirms a record before forcing it to disk and relies on the
+  copies. Losing one machine is safe. Losing power to all three at once can lose confirmed records.
+- **Do not rest on the transaction alone.** Each output carries its source position, a per-writer
+  sequence number and the writer's epoch. A reader drops repeats, refuses an older epoch and stops on
+  a gap.
+- **Standby:** each partition has a primary and a hot standby that reads the same input and builds
+  the same state without writing. After every decision the two can compare state fingerprints.
+- **Takeover:** one authority picks the primary. The new one fences the old, reads the last committed
+  input position, applies up to it, then writes. The standby keeps any output past that position. A
+  restarted old primary must not claim the partition again by itself.
+- **Unsure outcome:** after an aborted or unknown commit, throw away memory and rebuild.
+- **Cold start:** replay from the log. Snapshots come when runs get long enough to need them.
+- **Fail closed:** never start from a log that has been cut short. Record topic identities, keep
+  logs without limit, and check these settings at start-up.
+- **No Kafka Streams.** Plain consumers and transactional producers around a pure core.
 
 ### Order, time and duplicates
 
 - Each stage commits its output and input position in one Kafka transaction.
-- Output ids come from the input (`partition, offset, ordinal`), so a duplicate can be recognised
-  without trusting the transaction.
-- A netting cycle closes on a **record in the clearing log**, never on a clock, so every shard
-  agrees which trades are in it.
+- A netting cycle closes on a **record in the post-trade log**, never on a clock.
 - Replaying a recorded orders log with the same code gives the same records downstream. Running a
   scenario live twice does not, because arrival times differ.
+
+## Post-trade
+
+- **Novation:** the clearing house turns one trade into two obligations, buyer with the clearing
+  house and clearing house with seller.
+- **First, gross settlement:** trade by trade, cash and securities move together or not at all. A
+  shortfall is recorded, and retried as a numbered attempt.
+- **Then netting:** each cycle nets every member's obligations, collects what members owe, and pays
+  out. Buyers get securities as sellers deliver them. A short delivery is a partial one, and the rest
+  carries forward as a fail, as
+  [the US netting system does](https://www.sec.gov/files/rules/sro/nscc/2018/34-84256-ex5.pdf).
+- **A member who cannot pay:** its side is held, and others are paid from a modelled cash reserve.
+- **Securities accounts never go negative.**
+- **Money** is an exact integer, wider than v1's 64 bits.
 
 ## Following a trade
 
 Every record carries its own id, the id of what caused it, a correlation id, and the input position
-it came from. The projector builds a lineage table from that. This is a graph and not a single
-trace, because netting turns many trades into one obligation.
-
-OpenTelemetry can be added later for timing. v1 had it configured but emitted no spans, and dropped
-trace fields at the engine's published results.
+it came from. The projector builds a lineage table from that, and stores every cash and securities
+movement with its time. This is a graph and not a single trace, because netting turns many trades
+into one obligation. OpenTelemetry can be added later for timing.
 
 ## Proving it works
 
 | Layer | What it does |
 |---|---|
-| Processor tests | Property tests on the pure core |
-| Fake log | Duplicates, delays, crashes and restarts, from a seed |
+| Processor tests | Property tests on the pure core, plus a naive second ledger to compare with |
+| Fake log | Duplicates, delays, crashes, unsure commits and restarts, from a seed |
 | Golden logs | Same input gives the same output hash, in Go and Kotlin |
-| Real stack | Kill containers, break the network, then run the checker |
+| Real stack | Kill a broker machine and a process under load, then run the checker |
+
+The real-stack test starts at build step 1 and runs in CI in a small form.
 
 The checker requires:
 
-- cash and securities are conserved
-- the CCP sums to zero for every instrument
+- cash and securities are conserved, and no securities account is negative
+- for every instrument, what the clearing house owes equals what it is owed
 - every accepted command has one outcome, and every trade has two sides
-- rebuilt state equals live state
-- **one member shard and four give the same final books** for the same input
+- primary and standby agree after every decision
+- a rebuild on another machine gives the same books
 
 ## Build order
 
@@ -159,23 +164,26 @@ Each step ends in something you can watch.
 
 | Step | Builds | Done when |
 |---|---|---|
-| 0. One trade | Envelope, intake, matching, novation, one shard, a plain lineage view | Replaying the orders log gives identical records |
-| 1. Real post-trade | Netting cycles, settlement, fails and repair | The checker passes a day that includes a fail |
-| 2. Split | Several matching partitions and member shards | One shard and four agree |
-| 3. Machines | Three hosts, standbys | Any one machine can be killed mid-run |
-| 4. Speed | Measure disks, then tune | 10,000 trades a second for 15 minutes on named hardware |
+| 0. One trade | Envelope, intake, matching, novation, gross settlement, a plain lineage view, a first checker | Replaying the orders log gives identical records |
+| 1. Kill it | Three brokers, standby, takeover | A broker or a primary dies mid-run and the checker passes |
+| 2. Real post-trade | Netting cycles, partial delivery, fails, retries | The checker passes a day that includes a fail |
+| 3. Spread out | Several instrument partitions and markets on several machines | Two markets on separate machines both pass |
+| 4. Speed | Measure, then tune | Rates published with hardware and duration |
 | 5. Visitor | Follow a trade, watch load, kill button | The three "done means" points |
 
+Failure comes before netting on purpose: it is what Calcify never tested.
+
 Later, one at a time: allocation and affirmation, pre-trade credit, margin and default, settlement
-calendars.
+calendars, splitting inside a market.
 
 ## Running it
 
-- **Day to day:** Docker Compose on one machine, every partition in few processes.
-- **Multi-machine runs:** short-lived cloud servers with local disks. Search results put five small
-  Hetzner servers at under 1 euro an hour; not checked against the price page.
-- **Public demo:** one box (roughly 37 to 59 euros a month) or three small ones (about 27). Same
-  caveat. "Kill a machine" is only literal with three.
+- **Day to day:** Docker Compose on one machine.
+- **Multi-machine runs:** short-lived cloud servers with local disks.
+- **Public demo:** "kill a machine" is only literal with three.
+
+Prices are unchecked search results: five small Hetzner servers under 1 euro an hour, three small
+ones about 27 euros a month.
 
 ## Repo layout
 
@@ -183,7 +191,7 @@ calendars.
 contracts/   protobuf: the only thing the languages share
 matching/    Go
 intake/      Kotlin
-posttrade/   Kotlin: trade processing, member shards, CCP control, projector
+posttrade/   Kotlin: ledger core, post-trade processor, control, projector
 scenarios/   traffic and market scripts
 check/       the checker, written apart from what it checks
 deploy/      compose, multi-machine scripts
@@ -193,28 +201,30 @@ docs/
 
 ## Decisions for you
 
-1. **Split post-trade by clearing member, with a CCP.** This replaces Calcify's instrument lanes.
+1. **One post-trade owner per market.** Replaces both member shards and Calcify's instrument lanes.
    Recommended.
-2. **Start with the short chain** (capture, novation, netting, settlement) and add allocation and
-   affirmation later. Recommended.
-3. **Keep 10,000 trades a second** as step 4's target, and do not chase it before then. It was v1's
-   goal; change it if a different number teaches better.
+2. **Apache Kafka 4 instead of Redpanda.** You lose the Redpanda setup you know from v1. Recommended.
+3. **Drop 10,000 trades a second as a goal.** Measure and publish instead. Recommended.
 
 ## My calls, change any
 
 - Go for matching and Kotlin for the rest, because both halves already work.
-- Drop v1's per-decision state commitment at first; compare periodic state hashes instead. It took a
-  large share of the ledger's time.
+- Lift Calcify's ledger core, including its per-decision state fingerprint. The first draft dropped
+  the fingerprint; it is worth its cost, because it lets primary, standby and checker compare exactly.
+- Partial delivery with carried fails, not all-or-nothing, so one short member does not freeze a
+  market.
+- Capture, novation, netting and settlement first; allocation and affirmation later.
 - Postgres only for views.
 - MIT licence, as v1.
 
 ## Risks and unknowns
 
-- **One clearing-log partition** should carry about 3 MB/s at full rate (estimate, 300-byte
-  records). Not load-tested.
-- **Disk sync speed** limited v1's runs on rented hosts. More machines spread it but do not remove
-  it. Measure disks before picking hosts.
-- **A very busy instrument** is still one thread. More machines do not help.
+- **Nothing has run,** and no source validates this combination. The parts are established; the whole
+  is our design.
+- **One market is one thread** in post-trade, and one busy instrument is one thread in matching.
+- **The fingerprint** took about 40% of ledger CPU and 350 bytes of memory a trade in Calcify.
+- **The Go client** (`franz-go`) supports the newer protocol, but fixed a serious bug in it in 1.21.6.
+  Pin a current version and test unsure commits.
 - **Standbys** double processor memory and CPU.
 - **Two languages** means no single simulator of the whole pipeline; golden logs cover the seam.
 - **Restart time:** v1's engine rebuilds its books from the start of the log. Long runs need its
@@ -222,12 +232,18 @@ docs/
 
 ## Sources
 
-Found by search and mostly not read in full; check before quoting.
+Read during the 31 December check. Notes: [distributed](notes/evidence-distributed.md),
+[clearing](notes/evidence-clearing.md).
 
-- [The LMAX architecture](https://www.martinfowler.com/articles/lmax.html): single-writer processors and replay
-- [Jane Street, How to Build an Exchange](https://www.janestreet.com/tech-talks/building-an-exchange/): standby follows the primary
-- [CPMI glossary](https://www.bis.org/cpmi/glossary.pdf): novation and netting
-- [NSCC netting](https://www.dtcc.com/clearing-and-settlement-services/equities-clearing-services/cns) and [allocation procedure](https://www.sec.gov/files/rules/sro/nscc/2025/34-102077-ex5.pdf)
-- [Life beyond distributed transactions](https://queue.acm.org/detail.cfm?id=3025012)
-- [Redpanda producer durability](https://docs.redpanda.com/current/develop/produce-data/configure-producers/)
-- [Fencing tokens](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html)
+- [The LMAX architecture](https://martinfowler.com/articles/lmax.html): single writer, replay,
+  standby
+- [Principles for financial market infrastructures](https://www.bis.org/publications/cpmi-paper/d101a.pdf):
+  clearing houses and novation
+- [Delivery versus payment](https://www.bis.org/publications/delivery-versus-payment-securities-settlement-systems.pdf):
+  gross and net settlement
+- [NSCC netting procedure](https://www.sec.gov/files/rules/sro/nscc/2018/34-84256-ex5.pdf), an older
+  filing of the rules; the current rulebook was not read
+- [KIP-890](https://cwiki.apache.org/confluence/display/KAFKA/KIP-890%3A+Transactions+Server-Side+Defense)
+  and [Jepsen on the transaction protocol](https://jepsen.io/analyses/bufstream-0.1.0)
+- [Redpanda's Kafka compatibility](https://docs.redpanda.com/streaming/current/develop/kafka-clients/)
+- [Kafka disk flush settings](https://kafka.apache.org/43/operations/hardware-and-os/)
