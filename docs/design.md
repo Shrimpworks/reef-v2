@@ -202,6 +202,7 @@ docs/
 ## Decisions for you
 
 1. **One post-trade owner per market.** Replaces both member shards and Calcify's instrument lanes.
+   The cost: a member in two markets holds cash in each, as with two real clearing houses.
    Recommended.
 2. **Apache Kafka 4 instead of Redpanda.** You lose the Redpanda setup you know from v1. Recommended.
 3. **Drop 10,000 trades a second as a goal.** Measure and publish instead. Recommended.
