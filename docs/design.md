@@ -1,6 +1,6 @@
 # Reef v2 design
 
-**Second draft, 31 December 2026. The three open decisions are settled. Nothing is built.**
+**Second draft, 31 December 2026. The three open decisions are settled. Intake and matching are built; the rest is design.**
 
 Reef is a simulator of an institutional trading venue and its post-trade, run across several
 machines. You can follow one trade through it, watch it under load, and kill a machine without
@@ -51,7 +51,7 @@ A visitor can:
 
 | Stage | Language | Split by | Holds |
 |---|---|---|---|
-| Intake | Kotlin | nothing (run several) | no lasting state |
+| Intake | Kotlin | nothing (run several) | its record of commands, until the log holds it |
 | Matching | Go | instrument | order books, command ids already seen |
 | Post-trade | Kotlin | market | positions, obligations, ledger |
 | Control | Kotlin | one writer per market | cycle schedule |
@@ -160,18 +160,21 @@ The checker requires:
 
 ## Build order
 
-Each step ends in something you can watch.
+Bring v1's working parts over one at a time, put tests round each, then prune. Modules talk only
+through a written contract, so any one can be replaced.
 
-| Step | Builds | Done when |
+| Step | Builds | State |
 |---|---|---|
-| 0. One trade | Envelope, intake, matching, novation, gross settlement, a plain lineage view, a first checker | Replaying the orders log gives identical records |
-| 1. Kill it | Three brokers, standby, takeover | A broker or a primary dies mid-run and the checker passes |
-| 2. Real post-trade | Netting cycles, partial delivery, fails, retries | The checker passes a day that includes a fail |
-| 3. Spread out | Several instrument partitions and markets on several machines | Two markets on separate machines both pass |
-| 4. Speed | Measure, then tune | Rates published with hardware and duration |
-| 5. Visitor | Follow a trade, watch load, kill button | The three "done means" points |
+| Matching | v1's engine and contract, with model-based and fuzz tests | Done |
+| Intake | Its own service and record of commands, with black-box tests any intake must pass | Done |
+| Prune | Decide which carried-over code goes | Next |
+| The log | Kafka between intake and matching | |
+| Post-trade | Calcify's ledger core as its own module, then netting, fails and a checker | |
+| Kill it | Three brokers, standby, takeover | |
+| Visitor | Follow a trade, watch load, kill button | |
 
-Failure comes before netting on purpose: it is what Calcify never tested.
+Until the log is in, intake keeps a local journal and calls matching over gRPC, so the rules above
+about one log and one ordered input are targets. A matching restart loses its books.
 
 Later, one at a time: allocation and affirmation, pre-trade credit, margin and default, settlement
 calendars, splitting inside a market.
@@ -189,9 +192,10 @@ ones about 27 euros a month.
 
 ```text
 contracts/   protobuf: the only thing the languages share
-matching/    Go
+engine/      Go: matching
 intake/      Kotlin
 posttrade/   Kotlin: ledger core, post-trade processor, control, projector
+tests/       black-box tests across services
 scenarios/   traffic and market scripts
 check/       the checker, written apart from what it checks
 deploy/      compose, multi-machine scripts
