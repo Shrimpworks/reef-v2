@@ -47,5 +47,6 @@ tests check that the order views built from them show those orders.
 ## Not promised yet
 
 Called directly over gRPC, the engine keeps its books and its answers in memory. A restart loses
-both, and a resend after a restart is treated as new. Fed from the log, it rebuilds its books by
-replay, but does not yet recognise a repeated command id.
+both, and a resend after a restart is treated as new. Fed from the log, it rebuilds both by replay. It
+then refuses a repeat with `DUPLICATE_COMMAND`, whatever its content, because the first answer is
+already in the log of results.

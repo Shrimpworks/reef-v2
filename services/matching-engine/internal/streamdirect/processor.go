@@ -88,6 +88,8 @@ type Processor struct {
 
 	growAfter    int
 	reprobeAfter int
+
+	recent *recentCommands // like batchLimit, only the processing goroutine touches it
 }
 
 // fullBatchesBeforeGrowth is how many consecutive full-size batches must
@@ -234,6 +236,7 @@ func NewProcessor(service *app.Service, source CommandSource, publisher EventBat
 	processor.batchLimit = config.BatchSize
 	processor.growAfter = fullBatchesBeforeGrowth
 	processor.reprobeAfter = reprobeFullBatches
+	processor.recent = newRecentCommands(rememberedCommands)
 	stats.BatchLimit.Store(int64(config.BatchSize))
 	return processor
 }
@@ -314,7 +317,7 @@ func (p *Processor) ProcessOnce(ctx context.Context) (int, error) {
 	batch, ackable, rollback, err := p.buildBatch(deliveries, now)
 	if err != nil {
 		if rollback != nil {
-			rollback.Rollback()
+			p.undo(rollback)
 		}
 		p.nakAll(ackable)
 		return len(deliveries), err
@@ -326,11 +329,11 @@ func (p *Processor) ProcessOnce(ctx context.Context) (int, error) {
 			if errors.As(err, &fatal) && fatal.preserveMutations {
 				return len(deliveries), err
 			}
-			rollback.Rollback()
+			p.undo(rollback)
 			p.nakAll(ackable)
 			return len(deliveries), p.afterPublishFailure(err, len(deliveries))
 		}
-		rollback.Commit()
+		p.keep(rollback)
 		p.recordPublishedAndAcked(batch, ackable, acked)
 		p.afterPublishSuccess(len(deliveries))
 		return len(deliveries), nil
@@ -342,11 +345,11 @@ func (p *Processor) ProcessOnce(ctx context.Context) (int, error) {
 		// canonical record and a redelivered retry reprocesses cleanly
 		// instead of being rejected as a duplicate (WORK_PLAN.md crash/
 		// restart scenario 3).
-		rollback.Rollback()
+		p.undo(rollback)
 		p.nakAll(ackable)
 		return len(deliveries), p.afterPublishFailure(err, len(deliveries))
 	}
-	rollback.Commit()
+	p.keep(rollback)
 	p.afterPublishSuccess(len(deliveries))
 	p.stats.Published.Add(uint64(len(batch.Outcomes)))
 	p.stats.LastBatchID.Store(batch.BatchID)
@@ -424,13 +427,24 @@ func (p *Processor) RestoreCommitted(ctx context.Context, replayer CommittedComm
 		)
 		if err != nil {
 			if rollback != nil {
-				rollback.Rollback()
+				p.undo(rollback)
 			}
 			return err
 		}
-		rollback.Commit()
+		p.keep(rollback)
 		return nil
 	})
+}
+
+// keep makes what a batch changed in memory final, undo takes it back.
+func (p *Processor) keep(batch *app.BatchRollback) {
+	batch.Commit()
+	p.recent.commit()
+}
+
+func (p *Processor) undo(batch *app.BatchRollback) {
+	batch.Rollback()
+	p.recent.rollback()
 }
 
 func (p *Processor) recordPublishedAndAcked(batch VenueEventBatch, deliveries []CommandDelivery, acked int) {
@@ -665,7 +679,12 @@ func (p *Processor) processDelivery(rollback *app.BatchRollback, delivery Comman
 			command.AccountID, string(command.Side), command.OrderType, command.QuantityUnits, command.LimitPrice, command.Currency, command.TimeInForce) {
 			return processedOutcome{CommandID: command.CommandID, DecodeError: unusableText}, true
 		}
-		result := p.service.SubmitOrderInBatch(rollback, command)
+		var result domain.SubmitOrderResult
+		if p.recent.isRepeat(command.RunID, command.ParticipantID, command.CommandID) {
+			result = p.service.RefuseRepeat(command.CommandID, command.OrderID, command.OccurredAt)
+		} else {
+			result = p.service.SubmitOrderInBatch(rollback, command)
+		}
 		result.AcceptedOrder = acceptedOrderFact(command, result)
 		return processedOutcome{
 			RunID:          command.RunID,
@@ -694,7 +713,12 @@ func (p *Processor) processDelivery(rollback *app.BatchRollback, delivery Comman
 			command.QuantityUnits, command.LimitPrice) {
 			return processedOutcome{CommandID: command.CommandID, DecodeError: unusableText}, true
 		}
-		result := p.service.ModifyOrderInBatch(rollback, command)
+		var result domain.SubmitOrderResult
+		if p.recent.isRepeat(command.RunID, command.ParticipantID, command.CommandID) {
+			result = p.service.RefuseRepeat(command.CommandID, command.OrderID, command.OccurredAt)
+		} else {
+			result = p.service.ModifyOrderInBatch(rollback, command)
+		}
 		result.RunID = command.RunID
 		return processedOutcome{
 			RunID:          command.RunID,
@@ -719,7 +743,12 @@ func (p *Processor) processDelivery(rollback *app.BatchRollback, delivery Comman
 			command.Reason) {
 			return processedOutcome{CommandID: command.CommandID, DecodeError: unusableText}, true
 		}
-		result := p.service.CancelOrderInBatch(rollback, command)
+		var result domain.SubmitOrderResult
+		if p.recent.isRepeat(command.RunID, command.ParticipantID, command.CommandID) {
+			result = p.service.RefuseRepeat(command.CommandID, command.OrderID, command.OccurredAt)
+		} else {
+			result = p.service.CancelOrderInBatch(rollback, command)
+		}
 		result.RunID = command.RunID
 		return processedOutcome{
 			RunID:          command.RunID,

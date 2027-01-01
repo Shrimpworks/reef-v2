@@ -2,7 +2,8 @@
 // a log, matches them in batches and publishes the results, while the broker
 // fails, batches turn out too large, and the engine crashes and recovers. None of
 // that may show: the published results must be exactly those of running the log
-// once, in order, one command at a time.
+// once, in order, one command at a time. A command that arrives again is refused,
+// and everything else goes as if it had arrived once.
 //
 // internal/app/model_test.go checks that one command at a time is itself right.
 package streamdirect
@@ -12,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -127,6 +129,7 @@ type lane struct {
 	processor *Processor
 	publisher *lanePublisher
 	batchSize int
+	remembers int // commands a repeat is recognised among; 0 is the engine's own number
 	options   []app.Option
 }
 
@@ -145,6 +148,9 @@ func (l *lane) restart() error {
 	l.processor = NewProcessor(l.service, &laneSource{broker: l.broker, next: l.broker.committed}, l.publisher,
 		ProcessorConfig{ShardID: "engine-0", BatchSize: l.batchSize})
 	l.processor.growAfter, l.processor.reprobeAfter = 2, 4 // so that short runs reach both
+	if l.remembers > 0 {
+		l.processor.recent = newRecentCommands(l.remembers)
+	}
 	_, err := l.processor.RestoreCommitted(context.Background(), l.broker)
 	return err
 }
@@ -157,6 +163,8 @@ func (l *lane) process(fits int, then func(func() error) error) (int, error) {
 type laneMachine struct {
 	lane, alone *lane
 	commands    int
+	checked     int
+	recent      []string // ids of the last commands that were not repeats
 }
 
 // A command without a time gets the clock's.
@@ -171,30 +179,51 @@ func newLaneMachine(t *rapid.T) *laneMachine {
 		// where batches are cut either. Zero keeps them all.
 		app.WithTerminalOrderRetentionLimit(rapid.SampledFrom([]int{0, 1, 3}).Draw(t, "retention")),
 	}
-	return &laneMachine{
+	m := &laneMachine{
 		lane:  newLane(&laneBroker{}, rapid.IntRange(1, 12).Draw(t, "batchSize"), options...),
 		alone: newLane(&laneBroker{}, 1, options...),
 	}
+	m.lane.remembers = rapid.SampledFrom([]int{1, 3, 1000}).Draw(t, "remembers")
+	m.alone.remembers = m.lane.remembers
+	for _, l := range []*lane{m.lane, m.alone} {
+		if err := l.restart(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return m
 }
 
 func (m *laneMachine) check(t *rapid.T) {
-	for m.alone.broker.committed < m.lane.broker.committed {
-		m.alone.broker.log = m.lane.broker.log
+	published := m.lane.broker.visible
+	if len(published) != m.lane.broker.committed {
+		t.Fatalf("%d results published for %d commands", len(published), m.lane.broker.committed)
+	}
+	for ; m.checked < len(published); m.checked++ {
+		entry, got := m.lane.broker.log[m.checked], published[m.checked]
+		id := bestEffortCommandID(entry.data)
+		repeat := slices.Contains(m.recent, id)
+		if r := got.Result.Rejected; repeat != (r != nil && r.Code == "DUPLICATE_COMMAND") || repeat && (got.CommandID != id || got.Status != "rejected") {
+			t.Fatalf("command %d, %s, is a repeat: %v, but got %s", m.checked+1, id, repeat, asJSON(t, got))
+		}
+		if repeat {
+			continue
+		}
+		if id != "" {
+			m.recent = append(m.recent, id)
+			m.recent = m.recent[max(0, len(m.recent)-m.lane.remembers):]
+		}
+		m.alone.broker.log = append(m.alone.broker.log, entry)
 		if _, err := m.alone.process(1, commits); err != nil {
 			t.Fatalf("one at a time: %v", err)
 		}
-	}
-	got, want := m.lane.broker.visible, m.alone.broker.visible
-	if len(got) != len(want) {
-		t.Fatalf("%d results published for %d commands", len(got), len(want))
-	}
-	for i := range want {
-		if a, b := asJSON(t, got[i]), asJSON(t, want[i]); a != b {
-			t.Fatalf("command %d:\npublished       %s\none at a time   %s", i+1, a, b)
+		want := m.alone.broker.visible[len(m.alone.broker.visible)-1]
+		want.StreamSequence = got.StreamSequence
+		if a, b := asJSON(t, got), asJSON(t, want); a != b {
+			t.Fatalf("command %d:\npublished       %s\none at a time   %s", m.checked+1, a, b)
 		}
 	}
 	if a, b := asJSON(t, engineState(m.lane.service)), asJSON(t, engineState(m.alone.service)); a != b {
-		t.Fatalf("engine state after %d commands:\nlane            %s\none at a time   %s", len(want), a, b)
+		t.Fatalf("engine state after %d commands:\nlane            %s\none at a time   %s", m.checked, a, b)
 	}
 }
 

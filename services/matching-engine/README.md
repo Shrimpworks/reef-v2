@@ -68,10 +68,17 @@ The implementation consumes `SubmitOrder`, `ModifyOrder`, and `CancelOrder` comm
 
 Hot book ownership is shard-local. The command router must send all submit/cancel/modify commands for a `runId + venueSessionId + instrumentId` book key to the same durable partition and matching-engine shard owner. The book itself is in-memory Go state; recovery is planned as snapshot plus durable command/event replay with checksum verification. See [`../../docs/HOT_BOOK_SHARDING_PLAN.md`](../../docs/HOT_BOOK_SHARDING_PLAN.md).
 
+## Repeated commands
+
+A command can get into the log twice, because a caller that got no answer sends it again. Each lane recognises the last
+million commands by run, participant and command id. A repeat is refused with `DUPLICATE_COMMAND` and changes nothing; the
+first result stays the command's result. Orders sent straight to the engine get the first answer again instead.
+
 ## Terminal retention and recovery compatibility
 
-`MATCHING_ENGINE_TERMINAL_ORDER_RETENTION_LIMIT=0` preserves all terminal
-records. Positive `N` keeps at most `N` terminal records **per exact
+`MATCHING_ENGINE_TERMINAL_ORDER_RETENTION_LIMIT=0`, the default outside Compose, preserves all terminal
+records. Compose sets 250000, as the load tests do. An order that is forgotten gives its id free: a new command
+may use it again, and the views then show the new order in its place. Positive `N` keeps at most `N` terminal records **per exact
 `(runId, venueSessionId, instrumentId)` book**. Active orders remain retained.
 Terminal event time, then order ID, defines retention rank. An unrelated book
 cannot change a repeated cancel/modify outcome by evicting this book's history.

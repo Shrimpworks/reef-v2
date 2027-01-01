@@ -11,7 +11,9 @@ import (
 // again, and a command id reused for something else is refused.
 //
 // Limits: only the most recent answers are kept, they are not part of snapshots,
-// and the batch variants do not use them (the stream path replays from its log).
+// and the batch variants do not use them. Commands from the log are recognised by
+// their lane (streamdirect/repeats.go), which has already published the first
+// answer and has only to refuse the repeat.
 
 const maxKeptAnswers = 100_000
 
@@ -64,6 +66,15 @@ func (s *Service) answerOnce(key retryKey, content any, orderID, occurredAt stri
 	}
 	entry.once.Do(func() { entry.result = run() })
 	return entry.result
+}
+
+// RefuseRepeat answers a command from the log that was carried out before.
+func (s *Service) RefuseRepeat(commandID, orderID, occurredAt string) domain.SubmitOrderResult {
+	if !validOccurredAt(occurredAt) {
+		occurredAt = ""
+	}
+	return withCommandOutcomeEventID(rejectedResult("", orderID, "DUPLICATE_COMMAND",
+		"this command was carried out before, and its first result stands", s.occurredAt(occurredAt)), commandID)
 }
 
 // The delivery details of a command (trace ids, actor, time) may differ between

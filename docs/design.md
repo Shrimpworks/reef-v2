@@ -62,9 +62,9 @@ Matching writes each trade, with both members on it, into the market's post-trad
 transaction as its other output. No later stage has to look anything up.
 
 Retries are caught by matching, because it is the single writer for that instrument and its memory
-of command ids is rebuilt by replay. Two things change from v1: a command id is unique per member per
-instrument, and a retry that reuses an id with different content is reported as an outcome, not
-refused on the spot as v1's API promised.
+of command ids, the last million per partition, is rebuilt by replay. A retry changes nothing and is
+reported as an outcome of its own (`DUPLICATE_COMMAND`); the first outcome stays the command's. Intake
+catches most retries before that, and there an id reused for something else is refused on the spot.
 
 Instruments and markets are mapped to partitions by an **explicit table**, not a hash, so a busy one
 can be moved to its own.
