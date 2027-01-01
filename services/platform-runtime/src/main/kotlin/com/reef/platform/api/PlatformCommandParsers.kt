@@ -167,7 +167,8 @@ object PlatformCommandParsers {
         if (value.isBlank()) {
             return null
         }
-        val number = value.toBigDecimalOrNull()
+        // Written out, 1e999999999 is a billion digits long. The engine takes whole numbers without an exponent only.
+        val number = if (value.contains('e', ignoreCase = true)) null else value.toBigDecimalOrNull()
         return if (number == null || number.signum() <= 0) "invalid ${fieldMessageName(field)}: $value" else null
     }
 

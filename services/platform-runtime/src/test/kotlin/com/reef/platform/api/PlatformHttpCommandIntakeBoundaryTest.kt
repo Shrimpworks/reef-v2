@@ -6,8 +6,54 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class PlatformHttpCommandIntakeBoundaryTest : PlatformHttpBoundaryTestSupport() {
+    /** Written out, 1e999999999 is a billion digits long, and a refusal for a limit used to write it out. */
+    @Test
+    fun numbersThatOnlyLookShortAreRefusedBeforeAnyLimitIsChecked() {
+        for (mode in CommandProcessingMode.entries) {
+            var checked = 0
+            val server = testServerWithGateway(
+                gateway = EchoOrderEngineGateway(),
+                commandProcessingMode = mode,
+                streamCommandIntakeStore = InMemoryStreamCommandIntakeStore(),
+                streamCommandPublisher = RecordingStreamCommandPublisher(),
+                accountRiskCheck = object : AccountRiskCheck {
+                    override fun evaluate(request: AccountRiskCheckRequest): AccountRiskCheckResult {
+                        checked++
+                        return AccountRiskCheckResult(AccountRiskDecision.ALLOW)
+                    }
+                }
+            )
+            try {
+                fun send(id: String, field: String, value: String): HttpResponse {
+                    val body = validSubmitBody("cmd-$id", "trace-$id", "ord-$id", extra = streamRoutingExtra())
+                    val changed = body.replace(Regex(""""$field"\s*:\s*"[^"]*""""), """"$field":"$value"""")
+                    return post(
+                        server.address.port,
+                        "/api/v1/orders/submit",
+                        mapOf("X-Client-Id" to "client-1", "Idempotency-Key" to "key-$id"),
+                        changed
+                    )
+                }
+                var n = 0
+                for (field in listOf("quantityUnits", "limitPrice")) {
+                    for (value in listOf("1e999999999", "1E5", "1e-999999999")) {
+                        val response = send("${n++}", field, value)
+                        assertEquals(400, response.status, "$mode $field ${value.take(20)}")
+                        assertContains(response.body, "invalid $field")
+                    }
+                }
+                assertEquals(0, checked)
+                assertTrue(send("fine", "limitPrice", "150250000000").status in setOf(200, 202))
+                assertEquals(1, checked)
+            } finally {
+                server.stop(0)
+            }
+        }
+    }
+
     @Test
     fun apiV1SubmitReturnsRateLimitedFromHook() {
         val server = testServer(
