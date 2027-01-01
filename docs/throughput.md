@@ -3,6 +3,19 @@
 What is counted: an order command accepted over HTTP, written to the log, matched, and its result
 stored in Postgres. All three counts must agree. Order views and post-trade are not included.
 
+**The orders a second on this page are orders accepted.** At full load storing is slower, falls behind, and
+catches up after the last order. Four of the runs below, 30 seconds of load each on the 4-CPU machine:
+
+| Accepted a second | Last result stored after the last order | So stored a second |
+|---|---|---|
+| 8,234 | 8.6 s | about 6,400 |
+| 7,931 | 7.9 s | about 6,300 |
+| 5,312 | 5.1 s | about 4,500 |
+| 3,762 | 1.5 s | about 3,600 |
+
+At worst a result waited 15.9 seconds to be stored. Under a load that never stops, the log would grow until
+orders come in no faster than results are stored.
+
 ## Results
 
 **v1, on a 16-CPU server:** 9,999 a second for 5 minutes, twice, with nothing lost (v1's runs C5 and
