@@ -1184,7 +1184,6 @@ type SubmitOrderResult struct {
 	unknownFields protoimpl.UnknownFields
 
 	// Types that are assignable to Outcome:
-	//
 	//	*SubmitOrderResult_Accepted
 	//	*SubmitOrderResult_Rejected
 	Outcome    isSubmitOrderResult_Outcome `protobuf_oneof:"outcome"`
