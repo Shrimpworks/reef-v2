@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"strings"
 
 	"github.com/dills122/reef/services/matching-engine/internal/app"
 	"github.com/dills122/reef/services/matching-engine/internal/domain"
@@ -123,6 +124,11 @@ func toDomainSide(side orderv1.OrderSide) domain.Side {
 	}
 }
 
+// The engine compares against the plain names, not the protobuf enum's.
+func toDomainTimeInForce(tif orderv1.TimeInForce) string {
+	return strings.TrimPrefix(tif.String(), "TIME_IN_FORCE_")
+}
+
 func submitOrderFromProto(req *orderv1.SubmitOrder) domain.SubmitOrder {
 	metadata := req.GetMetadata()
 	return domain.SubmitOrder{
@@ -144,7 +150,7 @@ func submitOrderFromProto(req *orderv1.SubmitOrder) domain.SubmitOrder {
 		QuantityUnits:  req.GetQuantity().GetUnits(),
 		LimitPrice:     req.GetLimitPrice().GetNanos(),
 		Currency:       req.GetLimitPrice().GetCurrency(),
-		TimeInForce:    req.GetTimeInForce().String(),
+		TimeInForce:    toDomainTimeInForce(req.GetTimeInForce()),
 	}
 }
 

@@ -360,3 +360,31 @@ func TestIOCResultPreservesCancellationFact(t *testing.T) {
 		t.Fatalf("IOC terminal fact lost: %v", proto)
 	}
 }
+
+func TestImmediateOrCancelDoesNotRestOverGRPC(t *testing.T) {
+	service := app.NewService()
+	server := &orderExecutionRPCServer{service: service}
+	order := func(id, participant string, side orderv1.OrderSide, quantity string, tif orderv1.TimeInForce) *orderv1.SubmitOrder {
+		return &orderv1.SubmitOrder{
+			Metadata: &orderv1.CommandMetadata{CommandId: "cmd-" + id, OccurredAt: "2026-01-02T03:04:05Z"},
+			OrderId:  id, InstrumentId: "ACME", ParticipantId: participant, AccountId: participant,
+			Side: side, OrderType: orderv1.OrderType_ORDER_TYPE_LIMIT, TimeInForce: tif,
+			Quantity:   &orderv1.OrderQuantity{Units: quantity},
+			LimitPrice: &orderv1.Price{Nanos: "10", Currency: "USD"},
+		}
+	}
+	ctx := context.Background()
+	if _, err := server.SubmitOrder(ctx, order("sell", "a", orderv1.OrderSide_ORDER_SIDE_SELL, "10", orderv1.TimeInForce_TIME_IN_FORCE_DAY)); err != nil {
+		t.Fatal(err)
+	}
+	result, err := server.SubmitOrder(ctx, order("buy", "b", orderv1.OrderSide_ORDER_SIDE_BUY, "25", orderv1.TimeInForce_TIME_IN_FORCE_IOC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.GetCancelled().GetCancelledQuantity().GetUnits(); got != "15" {
+		t.Fatalf("cancelled remainder = %q, want 15", got)
+	}
+	if resting := service.RestingOrders("ACME", domain.SideBuy); resting != 0 {
+		t.Fatalf("%d buy orders resting, want none", resting)
+	}
+}

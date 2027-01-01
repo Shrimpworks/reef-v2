@@ -1,5 +1,8 @@
 package com.reef.platform.api
 
+import com.reef.platform.domain.SubmitOrderCommand
+import com.reef.platform.domain.SubmitOrderResult
+import com.reef.platform.infrastructure.engine.EngineGateway
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
@@ -201,6 +204,64 @@ class PlatformHttpCapturedModeBoundaryTest : PlatformHttpBoundaryTestSupport() {
                 executor.shutdownNow()
                 server.stop(0)
             }
+        }
+    }
+
+    @Test
+    fun aCommandWhoseReplyWasLostCanBeSentAgain() {
+        val echo = EchoOrderEngineGateway()
+        var calls = 0
+        val gateway = object : EngineGateway by echo {
+            override fun submitOrder(command: SubmitOrderCommand): SubmitOrderResult {
+                calls++
+                if (calls == 1) throw IllegalStateException("reply lost")
+                return echo.submitOrder(command)
+            }
+        }
+        val server = testServerWithGateway(gateway = gateway, captureStore = InMemoryCommandCaptureStore())
+        try {
+            seedReferenceData(server.address.port)
+            fun send(body: String) = post(
+                port = server.address.port,
+                path = "/api/v1/orders/submit",
+                headers = mapOf("X-Client-Id" to "client-1", "Idempotency-Key" to "idem-lost-reply"),
+                body = body
+            )
+            val body = validSubmitBody("cmd-lost-reply", "trace-lost-reply", "ord-lost-reply")
+            assertEquals(503, send(body).status)
+            assertEquals(409, send(validSubmitBody("cmd-other", "trace-other", "ord-other")).status)
+            assertEquals(1, calls)
+            assertEquals(200, send(body).status)
+            assertEquals(200, send(body).status)
+            assertEquals(2, calls)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun aQuantityOrPriceThatIsNotPositiveIsRefusedBeforeTheEngine() {
+        val gateway = CountingEngineGateway(EchoOrderEngineGateway())
+        val server = testServerWithGateway(gateway = gateway, captureStore = InMemoryCommandCaptureStore())
+        try {
+            seedReferenceData(server.address.port)
+            val body = validSubmitBody("cmd-not-positive", "trace-not-positive", "ord-not-positive")
+            listOf(
+                body.replace("\"100\"", "\"-1\""),
+                body.replace("\"100\"", "\"0\""),
+                body.replace("\"150250000000\"", "\"-1\"")
+            ).forEachIndexed { index, bad ->
+                val response = post(
+                    port = server.address.port,
+                    path = "/api/v1/orders/submit",
+                    headers = mapOf("X-Client-Id" to "client-1", "Idempotency-Key" to "idem-not-positive-$index"),
+                    body = bad
+                )
+                assertEquals(400, response.status, response.body)
+            }
+            assertEquals(0, gateway.submitCalls)
+        } finally {
+            server.stop(0)
         }
     }
 

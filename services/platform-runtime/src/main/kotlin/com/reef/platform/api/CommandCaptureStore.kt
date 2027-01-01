@@ -165,7 +165,10 @@ class InMemoryCommandCaptureStore : CommandCaptureStore, CommandStatusLookup, Ca
         val commandId = commandId(clientId, route, idempotencyKey, requestPayload)
         var accepted = false
         records.compute(key) { _, existing ->
-            if (existing == null) {
+            // A 503 means no answer came back, so the same request may be sent again: the engine
+            // returns the first result if the lost attempt did arrive.
+            val unanswered = existing?.status == "FAILED" && existing.responseStatus == 503
+            if (existing == null || (unanswered && existing.requestPayload == requestPayload)) {
                 accepted = true
                 CapturedCommand(
                     commandId = commandId,
@@ -507,7 +510,7 @@ class PostgresCommandCaptureStore(
         connection().use { conn ->
             conn.prepareStatement(
                 """
-                INSERT INTO ${names.commandCaptures}(
+                INSERT INTO ${names.commandCaptures} AS captured(
                   client_id,
                   route,
                   idempotency_key,
@@ -516,7 +519,10 @@ class PostgresCommandCaptureStore(
                   status
                 )
                 VALUES (?, ?, ?, ?, ?, 'RECEIVED')
-                ON CONFLICT (client_id, route, idempotency_key) DO NOTHING
+                ON CONFLICT (client_id, route, idempotency_key) DO UPDATE
+                SET status = 'RECEIVED', last_updated_at = NOW()
+                WHERE captured.status = 'FAILED' AND captured.response_status = 503
+                  AND captured.request_payload = EXCLUDED.request_payload
                 """.trimIndent()
             ).use { ps ->
                 ps.setString(1, clientId)

@@ -150,7 +150,8 @@ object PlatformCommandParsers {
         if (value.isBlank()) {
             return null
         }
-        return if (value.toBigDecimalOrNull() == null) "invalid ${fieldMessageName(field)}: $value" else null
+        val number = value.toBigDecimalOrNull()
+        return if (number == null || number.signum() <= 0) "invalid ${fieldMessageName(field)}: $value" else null
     }
 
     private fun timestampValidationError(json: JsonDocument, field: String): String? {
