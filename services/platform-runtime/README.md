@@ -56,6 +56,17 @@ GRADLE_USER_HOME=/tmp/reef-gradle ./gradlew test
 GRADLE_USER_HOME=/tmp/reef-gradle ./gradlew run
 ```
 
+`./gradlew test` skips the tests that need a database. From the repository root, this runs every
+test against a throwaway Postgres, or only the ones you name:
+
+```bash
+./tests/database/run.sh
+./tests/database/run.sh --tests '*OrderViewsTest'
+```
+
+A new database test takes its connection from `TestDatabase`. It then gets a migrated database of its
+own, and is skipped when there is none.
+
 Transport config:
 
 - `PLATFORM_HTTP_SERVER=jdk|netty` selects the runtime HTTP adapter (default `jdk`). The `netty` adapter is currently a measured hot-path adapter for submit/status/internal stats during no-DB ceiling tests.

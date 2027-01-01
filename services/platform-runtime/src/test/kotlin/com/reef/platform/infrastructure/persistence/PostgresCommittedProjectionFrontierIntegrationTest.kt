@@ -1,5 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import com.reef.platform.api.DownstreamProjectionCallerStats
 import com.reef.platform.api.DownstreamProjectionCoverageMetrics
 import com.reef.platform.api.DownstreamProjectionStage
@@ -18,9 +19,9 @@ import kotlin.test.assertTrue
 class PostgresCommittedProjectionFrontierIntegrationTest {
     @Test
     fun continuouslyNonemptyQueuesProveOlderPrefixOnlyAfterBothCommittedStages() {
-        val url = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val user = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val password = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val url = TestDatabase.url
+        val user = TestDatabase.user
+        val password = TestDatabase.password
         val source = RuntimeDataSources.dataSource(url, user, password, "busy-frontier-test")
         val schema = "busy_frontier_${UUID.randomUUID().toString().replace("-", "")}"
         val names = PostgresRuntimeSqlNames(runtimeSchema = schema)
@@ -76,9 +77,9 @@ class PostgresCommittedProjectionFrontierIntegrationTest {
 
     @Test
     fun committedPrefixRequiresAtomicQueueDrainAndSurvivesNewerConcurrentWork() {
-        val url = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val user = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val password = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val url = TestDatabase.url
+        val user = TestDatabase.user
+        val password = TestDatabase.password
         val source = RuntimeDataSources.dataSource(url, user, password, "committed-frontier-test")
         val schema = "frontier_${UUID.randomUUID().toString().replace("-", "")}"
         val names = PostgresRuntimeSqlNames(runtimeSchema = schema)

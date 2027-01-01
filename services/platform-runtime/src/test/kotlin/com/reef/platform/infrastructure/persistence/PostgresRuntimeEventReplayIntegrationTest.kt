@@ -1,5 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import com.reef.platform.domain.RuntimeEvent
 import java.sql.SQLException
 import java.util.UUID
@@ -13,7 +14,7 @@ import kotlin.test.assertFailsWith
 class PostgresRuntimeEventReplayIntegrationTest {
     @Test
     fun legacyRowsWithoutDigestStillValidateSidePayloadOnReplay() {
-        val source = testSource() ?: return
+        val source = testSource()
         val eventId = "pre-migration-${UUID.randomUUID()}"
         val traceId = "trace-${UUID.randomUUID()}"
         try {
@@ -57,7 +58,7 @@ class PostgresRuntimeEventReplayIntegrationTest {
 
     @Test
     fun deterministicTimelineReplayRejectsChangedPayloadWithoutLegacyAllocation() {
-        val source = testSource() ?: return
+        val source = testSource()
         val eventId = "deterministic-${UUID.randomUUID()}"
         val traceId = "trace-${UUID.randomUUID()}"
         try {
@@ -91,7 +92,7 @@ class PostgresRuntimeEventReplayIntegrationTest {
 
     @Test
     fun concurrentIdenticalLegacyTimelineReplayAllocatesOnce() {
-        val source = testSource() ?: return
+        val source = testSource()
         val eventId = "concurrent-${UUID.randomUUID()}"
         val traceId = "trace-${UUID.randomUUID()}"
         val executor = Executors.newFixedThreadPool(2)
@@ -116,7 +117,7 @@ class PostgresRuntimeEventReplayIntegrationTest {
 
     @Test
     fun directReplayKeepsSequenceAndRejectsChangedPayload() {
-        val source = testSource() ?: return
+        val source = testSource()
         val eventId = "direct-${UUID.randomUUID()}"
         val secondEventId = "direct-${UUID.randomUUID()}"
         val traceId = "trace-${UUID.randomUUID()}"
@@ -141,7 +142,7 @@ class PostgresRuntimeEventReplayIntegrationTest {
 
     @Test
     fun timelineReplayRejectsChangedHeaderAndDoesNotFillMissingPayload() {
-        val source = testSource() ?: return
+        val source = testSource()
         val eventId = "timeline-${UUID.randomUUID()}"
         val traceId = "trace-${UUID.randomUUID()}"
         try {
@@ -174,9 +175,9 @@ class PostgresRuntimeEventReplayIntegrationTest {
     }
 
     private fun testSource() = run {
-        val url = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return@run null
-        val user = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return@run null
-        val password = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return@run null
+        val url = TestDatabase.url
+        val user = TestDatabase.user
+        val password = TestDatabase.password
         RuntimeDataSources.dataSource(url, user, password, "event-replay-${UUID.randomUUID()}")
     }
 

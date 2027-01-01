@@ -1,0 +1,59 @@
+package com.reef.platform
+
+import com.reef.platform.infrastructure.persistence.RuntimeDataSources
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.extension.AfterEachCallback
+import org.junit.jupiter.api.extension.ExtensionContext
+import java.sql.DriverManager
+import java.util.UUID
+
+/**
+ * The database for the test that is running. RUNTIME_POSTGRES_JDBC_URL_TEST names a migrated database, which is only
+ * copied: each test that asks gets its own copy, so no test sees what another left behind. Without that setting the
+ * test is skipped, never passed. `tests/database/run.sh` provides everything.
+ */
+object TestDatabase {
+    val user: String get() = setting("RUNTIME_POSTGRES_USER_TEST")
+    val password: String get() = setting("RUNTIME_POSTGRES_PASSWORD_TEST")
+    val url: String @Synchronized get() = copy ?: newCopy().also { copy = it }
+
+    private var copy: String? = null
+
+    /** The value of [name], or the end of the test: it is reported as skipped. */
+    fun setting(name: String): String {
+        val value = System.getenv(name)
+        assumeTrue(!value.isNullOrBlank(), "skipped what needs $name; ./tests/database/run.sh runs it")
+        return value
+    }
+
+    private fun newCopy(): String {
+        val migrated = setting("RUNTIME_POSTGRES_JDBC_URL_TEST")
+        val name = "test_${UUID.randomUUID().toString().replace("-", "")}"
+        onServer(migrated, "CREATE DATABASE $name TEMPLATE \"${databaseIn(migrated)}\"")
+        return withDatabase(migrated, name)
+    }
+
+    @Synchronized
+    private fun drop() {
+        val used = copy ?: return
+        copy = null
+        RuntimeDataSources.snapshots().filter { it.jdbcUrl == used }.forEach {
+            (RuntimeDataSources.dataSource(used, it.username, password, it.poolName.removePrefix("reef-")) as AutoCloseable).close()
+        }
+        onServer(used, "DROP DATABASE ${databaseIn(used)} WITH (FORCE)")
+    }
+
+    private fun onServer(url: String, sql: String) {
+        DriverManager.getConnection(withDatabase(url, "postgres"), user, password).use { c -> c.createStatement().use { it.execute(sql) } }
+    }
+
+    private fun databaseIn(url: String) = url.substringBefore('?').substringAfterLast('/')
+
+    private fun withDatabase(url: String, name: String) =
+        url.substringBefore('?').substringBeforeLast('/') + "/" + name + url.substring(url.substringBefore('?').length)
+
+    /** JUnit finds this by itself, see META-INF/services. */
+    class Cleanup : AfterEachCallback {
+        override fun afterEach(context: ExtensionContext) = drop()
+    }
+}

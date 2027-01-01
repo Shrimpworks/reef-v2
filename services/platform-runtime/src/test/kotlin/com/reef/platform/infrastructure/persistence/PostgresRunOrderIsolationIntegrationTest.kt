@@ -1,5 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import com.reef.platform.domain.PersistedOrder
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -7,11 +8,10 @@ import kotlin.test.assertEquals
 class PostgresRunOrderIsolationIntegrationTest {
     @Test
     fun sameOrderIdPreservesBothRunAcceptances() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") != null, "real Postgres integration requires RUNTIME_POSTGRES_JDBC_URL_TEST")
         val source = RuntimeDataSources.dataSource(
-            requireNotNull(System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST")),
-            requireNotNull(System.getenv("RUNTIME_POSTGRES_USER_TEST")),
-            requireNotNull(System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST")), "run-isolation-test-${java.util.UUID.randomUUID()}"
+            TestDatabase.url,
+            TestDatabase.user,
+            TestDatabase.password, "run-isolation-test-${java.util.UUID.randomUUID()}"
         )
         val schema = "run_isolation_${java.util.UUID.randomUUID().toString().replace("-", "")}"
         try {
@@ -39,11 +39,10 @@ class PostgresRunOrderIsolationIntegrationTest {
 
     @Test
     fun bulkProjectionKeepsRunOrderHistory() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") != null, "real Postgres integration requires RUNTIME_POSTGRES_JDBC_URL_TEST")
         val source = RuntimeDataSources.dataSource(
-            requireNotNull(System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST")),
-            requireNotNull(System.getenv("RUNTIME_POSTGRES_USER_TEST")),
-            requireNotNull(System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST")), "run-isolation-test-${java.util.UUID.randomUUID()}"
+            TestDatabase.url,
+            TestDatabase.user,
+            TestDatabase.password, "run-isolation-test-${java.util.UUID.randomUUID()}"
         )
         val schema = "run_isolation_${java.util.UUID.randomUUID().toString().replace("-", "")}"
         try {
@@ -71,11 +70,10 @@ class PostgresRunOrderIsolationIntegrationTest {
 
     @Test
     fun canonicalReplayPreservesScopedAcceptancesAndFills() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") != null, "real Postgres integration requires RUNTIME_POSTGRES_JDBC_URL_TEST")
         val source = RuntimeDataSources.dataSource(
-            requireNotNull(System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST")),
-            requireNotNull(System.getenv("RUNTIME_POSTGRES_USER_TEST")),
-            requireNotNull(System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST")), "run-isolation-test-${java.util.UUID.randomUUID()}"
+            TestDatabase.url,
+            TestDatabase.user,
+            TestDatabase.password, "run-isolation-test-${java.util.UUID.randomUUID()}"
         )
         val schema = "run_isolation_${java.util.UUID.randomUUID().toString().replace("-", "")}"
         try {

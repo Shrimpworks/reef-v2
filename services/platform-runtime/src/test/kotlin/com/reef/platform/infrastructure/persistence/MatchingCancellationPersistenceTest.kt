@@ -1,5 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import com.reef.platform.api.JsonCodec
 import com.reef.platform.domain.EngineOrderAccepted
 import com.reef.platform.domain.EngineOrderCancelled
@@ -8,8 +9,6 @@ import com.reef.platform.domain.SubmitOrderResult
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import org.junit.jupiter.api.Assumptions.assumeTrue
 
 class MatchingCancellationPersistenceTest {
     @Test
@@ -271,10 +270,9 @@ class MatchingCancellationPersistenceTest {
     }
 
     private fun source(): com.zaxxer.hikari.HikariDataSource {
-        val url = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST")
-        assumeTrue(url != null, "requires isolated Postgres test database")
-        return RuntimeDataSources.dataSource(assertNotNull(url), System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: "matching_test",
-            System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: "matching_test_local", "matching-ioc-${UUID.randomUUID()}") as com.zaxxer.hikari.HikariDataSource
+        val url = TestDatabase.url
+        return RuntimeDataSources.dataSource(url, TestDatabase.user,
+            TestDatabase.password, "matching-ioc-${UUID.randomUUID()}") as com.zaxxer.hikari.HikariDataSource
     }
 
     private fun order(id: String) = PersistedOrder(id, id, "AAPL", "participant", "account", "BUY", "LIMIT", "10", "100", "USD", "IOC", "2026-10-02T01:00:00Z")

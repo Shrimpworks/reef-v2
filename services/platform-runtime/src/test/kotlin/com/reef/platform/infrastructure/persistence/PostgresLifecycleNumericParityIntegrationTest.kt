@@ -1,5 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
@@ -11,9 +12,9 @@ import kotlin.test.assertTrue
 class PostgresLifecycleNumericParityIntegrationTest {
     @Test
     fun incrementalLifecycleMatchesFullRebuildAndRepairsTerminalNumericRows() {
-        val url = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val user = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val password = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val url = TestDatabase.url
+        val user = TestDatabase.user
+        val password = TestDatabase.password
         val source = RuntimeDataSources.dataSource(url, user, password, "lifecycle-parity-test")
         val schema = "lifecycle_parity_${UUID.randomUUID().toString().replace("-", "")}"
         val names = PostgresRuntimeSqlNames(runtimeSchema = schema)

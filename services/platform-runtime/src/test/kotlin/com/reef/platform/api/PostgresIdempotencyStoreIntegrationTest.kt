@@ -1,8 +1,8 @@
 package com.reef.platform.api
 
+import com.reef.platform.TestDatabase
 import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.RuntimeDataSources
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -11,7 +11,6 @@ import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -114,11 +113,10 @@ class PostgresIdempotencyStoreIntegrationTest {
         }
 
     private fun withDatabase(block: (DataSource, PostgresBoundarySqlNames) -> Unit) {
-        val jdbcUrl = System.getenv("RUNTIME_DB_URL_TEST")
-        assumeTrue(!jdbcUrl.isNullOrBlank(), "Postgres test skipped: set RUNTIME_DB_URL_TEST, RUNTIME_DB_USER_TEST, RUNTIME_DB_PASSWORD_TEST")
-        val dbUser = assertNotNull(System.getenv("RUNTIME_DB_USER_TEST"), "RUNTIME_DB_USER_TEST required when DB URL configured")
-        val dbPassword = assertNotNull(System.getenv("RUNTIME_DB_PASSWORD_TEST"), "RUNTIME_DB_PASSWORD_TEST required when DB URL configured")
-        val dataSource = RuntimeDataSources.dataSource(assertNotNull(jdbcUrl), dbUser, dbPassword)
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
+        val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword)
         val names = PostgresBoundarySqlNames("idem_test_${UUID.randomUUID().toString().replace("-", "")}")
         try {
             block(dataSource, names)

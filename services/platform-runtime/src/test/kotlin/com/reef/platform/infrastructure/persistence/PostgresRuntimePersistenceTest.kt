@@ -1,5 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import com.reef.platform.domain.Account
 import com.reef.platform.domain.ExecutionCreated
 import com.reef.platform.domain.EngineOrderAccepted
@@ -23,9 +24,9 @@ import kotlin.test.assertTrue
 class PostgresRuntimePersistenceTest {
     @Test
     fun singleSubmitOutcomePersistsOrderScopeMetadata() {
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val dbUser = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val dbPassword = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
 
         val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword, "runtime-submit-scope-test")
         val persistence = PostgresRuntimePersistence(dataSource)
@@ -80,9 +81,9 @@ class PostgresRuntimePersistenceTest {
 
     @Test
     fun storesPostTradeProfilesAndActiveDefault() {
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val dbUser = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val dbPassword = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
 
         val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword, "runtime-post-trade-profile-test")
         val persistence = PostgresRuntimePersistence(dataSource)
@@ -134,9 +135,9 @@ class PostgresRuntimePersistenceTest {
 
     @Test
     fun storesAndQueriesAcceptedArtifacts() {
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val dbUser = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val dbPassword = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
 
         val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword, "runtime-persistence-test")
         val persistence = PostgresRuntimePersistence(dataSource)
@@ -309,9 +310,9 @@ class PostgresRuntimePersistenceTest {
 
     @Test
     fun acceptedOrderReturnsNullForUnknownOrder() {
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val dbUser = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val dbPassword = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
 
         val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword, "runtime-persistence-test")
         val persistence = PostgresRuntimePersistence(dataSource)
@@ -322,9 +323,9 @@ class PostgresRuntimePersistenceTest {
 
     @Test
     fun validateReferenceDataReportsMissingEntities() {
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val dbUser = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val dbPassword = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
 
         val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword, "runtime-persistence-test")
         val persistence = PostgresRuntimePersistence(dataSource)
@@ -342,9 +343,9 @@ class PostgresRuntimePersistenceTest {
 
     @Test
     fun orderLifecycleStateRebuildsFromAcceptedAndFilledOrders() {
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val dbUser = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val dbPassword = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
 
         val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword, "runtime-persistence-test")
         val persistence = PostgresRuntimePersistence(dataSource)
@@ -388,9 +389,9 @@ class PostgresRuntimePersistenceTest {
     // different instrument.
     @Test
     fun marketDataDepthSnapshotDoesNotRebuildUnrelatedOrderLifecycleState() {
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val dbUser = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val dbPassword = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
 
         val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword, "runtime-persistence-test")
         val persistence = PostgresRuntimePersistence(dataSource)
@@ -436,9 +437,9 @@ class PostgresRuntimePersistenceTest {
     // step.
     @Test
     fun refreshMarketDataSnapshotsDoesNotRebuildUnrelatedOrderLifecycleState() {
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val dbUser = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val dbPassword = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
 
         val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword, "runtime-persistence-test")
         val persistence = PostgresRuntimePersistence(dataSource)

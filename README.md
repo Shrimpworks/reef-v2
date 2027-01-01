@@ -36,6 +36,13 @@ first):
 ./tests/blackbox/run.sh
 ```
 
+The line above for platform-runtime skips the tests that need a database. This runs them all, against
+a Postgres it starts and throws away (needs Docker too, takes about a minute):
+
+```bash
+./tests/database/run.sh
+```
+
 - [Design](docs/design.md)
 - [Review of v1's post-trade design](docs/calcify-review.md)
 - [What comes over from Reef v1](docs/port-map.md)

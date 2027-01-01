@@ -1,5 +1,6 @@
 package com.reef.platform.application.settlement
 
+import com.reef.platform.TestDatabase
 import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.RuntimeDataSources
 import java.time.Instant
@@ -64,9 +65,9 @@ class PostgresSettlementFactStoreIntegrationTest {
     }
 
     private fun withStore(block: (PostgresSettlementFactStore) -> Unit) {
-        val url = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val user = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val password = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val url = TestDatabase.url
+        val user = TestDatabase.user
+        val password = TestDatabase.password
         val source = RuntimeDataSources.dataSource(url, user, password, "settlement-facts-${UUID.randomUUID()}")
         val schema = "settlement_facts_${UUID.randomUUID().toString().replace("-", "")}"
         try {

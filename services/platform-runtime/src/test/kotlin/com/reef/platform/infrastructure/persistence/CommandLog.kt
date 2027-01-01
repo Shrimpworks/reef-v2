@@ -1,7 +1,7 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import com.reef.platform.domain.RuntimeOrderIdentity
-import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -125,9 +125,8 @@ internal fun onEveryStore(histories: Int = 1, once: Boolean = false, check: (Com
 
     run(InMemoryRuntimePersistence(), staged = false)
     run(InMemoryRuntimePersistence(), staged = true)
-    val url = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST")
-    assumeTrue(url != null, "the in-memory store passed; the database checks need RUNTIME_POSTGRES_JDBC_URL_TEST")
-    val source = RuntimeDataSources.dataSource(url!!, System.getenv("RUNTIME_POSTGRES_USER_TEST")!!, System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST")!!, "log-${UUID.randomUUID()}")
+    val url = TestDatabase.url
+    val source = RuntimeDataSources.dataSource(url, TestDatabase.user, TestDatabase.password, "log-${UUID.randomUUID()}")
     val schema = "log_${UUID.randomUUID().toString().replace("-", "")}"
     try {
         val migrated = PostgresRuntimePersistence(source, bootstrapMode = PostgresBootstrapMode.Validate)

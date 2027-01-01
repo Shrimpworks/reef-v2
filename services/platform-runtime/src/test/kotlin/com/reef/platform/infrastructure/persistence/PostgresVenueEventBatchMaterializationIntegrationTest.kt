@@ -1,5 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 import java.sql.Connection
@@ -21,7 +22,7 @@ import kotlin.test.assertTrue
 class PostgresVenueEventBatchMaterializationIntegrationTest {
     @Test
     fun rejectsSamePartitionSequenceFromAnotherBatch() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         val persistence = PostgresRuntimePersistence(dataSource = dataSource, bootstrapMode = PostgresBootstrapMode.Validate)
         val suffix = UUID.randomUUID().toString()
         val partition = uniquePartition(suffix, 13)
@@ -36,9 +37,9 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
     @Test
     fun materializesVenueEventBatchIdempotentlyWhenMigratedPostgresIsAvailable() {
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val dbUser = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val dbPassword = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
 
         val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword)
         val persistence = PostgresRuntimePersistence(
@@ -77,9 +78,9 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
     @Test
     fun projectsMaterializedSubmitOutcomesWhenMigratedPostgresIsAvailable() {
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val dbUser = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val dbPassword = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
 
         val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword)
         val projectionDataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword)
@@ -127,14 +128,14 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
     @Test
     fun retainsDirtyWorkAcrossUncleanPostgresRestart() {
-        val container = System.getenv("REEF_F02_CRASH_TEST_CONTAINER") ?: return
+        val container = TestDatabase.setting("REEF_F02_CRASH_TEST_CONTAINER")
         require(container.startsWith("reef-f02-crash-")) { "crash test requires a disposable container" }
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: error("missing crash-test JDBC URL")
-        val port = System.getenv("REEF_F02_CRASH_TEST_PORT") ?: error("missing disposable PostgreSQL port")
+        val jdbcUrl = TestDatabase.url
+        val port = TestDatabase.setting("REEF_F02_CRASH_TEST_PORT")
         require(jdbcUrl.startsWith("jdbc:postgresql://127.0.0.1:$port/")) {
             "crash test requires the disposable PostgreSQL connection"
         }
-        val dataSource = migratedDataSourceOrNull() ?: error("missing crash-test database credentials")
+        val dataSource = migratedDataSource()
         val persistence = PostgresRuntimePersistence(dataSource = dataSource, bootstrapMode = PostgresBootstrapMode.Validate)
         val suffix = UUID.randomUUID().toString()
         val projectionName = "runtime-normalized-f02-$suffix"
@@ -159,8 +160,8 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
         val restartedDataSource = RuntimeDataSources.dataSource(
             jdbcUrl,
-            System.getenv("RUNTIME_POSTGRES_USER_TEST"),
-            System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST"),
+            TestDatabase.user,
+            TestDatabase.password,
             "f02-restarted-$suffix"
         )
         val restarted = PostgresRuntimePersistence(
@@ -178,8 +179,8 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         restartDisposableCrashTestPostgres(container, jdbcUrl)
         val finalDataSource = RuntimeDataSources.dataSource(
             jdbcUrl,
-            System.getenv("RUNTIME_POSTGRES_USER_TEST"),
-            System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST"),
+            TestDatabase.user,
+            TestDatabase.password,
             "f02-final-$suffix"
         )
         val finalPersistence = PostgresRuntimePersistence(
@@ -214,8 +215,8 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
                 try {
                     DriverManager.getConnection(
                         jdbcUrl,
-                        System.getenv("RUNTIME_POSTGRES_USER_TEST"),
-                        System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST")
+                        TestDatabase.user,
+                        TestDatabase.password
                     ).use { connection ->
                         connection.createStatement().use { statement -> statement.execute("SELECT 1") }
                     }
@@ -246,9 +247,9 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
     @Test
     fun projectsExecutionsAndTradesCarriedInResultPayloadWhenMigratedPostgresIsAvailable() {
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val dbUser = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val dbPassword = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
 
         val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword)
         val persistence = PostgresRuntimePersistence(
@@ -279,7 +280,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
     @Test
     fun canonicalBatchIdentityMatchesPostgresEncodingWhenMigratedPostgresIsAvailable() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         val candidates = listOf(
             ProjectionBatchIdentityCandidate(3, 844424930131969, "command-a", "batch-a", "SubmitOrder", "payload-hash-a"),
             ProjectionBatchIdentityCandidate(7, 1970324836974593, "command-b", "batch-b", "CancelOrder", "payload-hash-b")
@@ -314,7 +315,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
     @Test
     fun compatBootstrapPreservesMigratedSameStoreClaimWrapperWhenPostgresIsAvailable() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         assertTrue(projectCommandOutcomesFunctionDefinition(dataSource).contains("runtime_claim_projection_batch_v1"))
 
         PostgresRuntimePersistence(
@@ -327,7 +328,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
     @Test
     fun sameStoreProjectionAppliesTheMembershipClaimedBeforeConcurrentMaterialization() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         val persistence = PostgresRuntimePersistence(
             dataSource = dataSource,
             bootstrapMode = PostgresBootstrapMode.Validate
@@ -423,7 +424,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
     @Test
     fun sameStoreProjectionUsesConfiguredRetryHorizon() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         val horizonMs = 1_234L
         val persistence = PostgresRuntimePersistence(
             dataSource = dataSource,
@@ -459,7 +460,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
     @Test
     fun sameStoreExactDuplicateClaimSkipsEffectsAfterWatermarkRewind() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         val persistence = PostgresRuntimePersistence(
             dataSource = dataSource,
             bootstrapMode = PostgresBootstrapMode.Validate
@@ -493,7 +494,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
     @Test
     fun ambiguousCommitDoesNotRepeatProjectionEffectsWhenMigratedPostgresIsAvailable() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         val suffix = UUID.randomUUID().toString()
         val orderId = "submit-order-$suffix"
         val projectionDataSource = CommitAmbiguityOnceDataSource(dataSource) {
@@ -536,7 +537,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
     @Test
     fun retryPastItsDatabaseDeadlineIsFencedWhenMigratedPostgresIsAvailable() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         val projectionDataSource = CommitAmbiguityOnceDataSource(dataSource, delayAfterCommitMs = 1_100)
         val persistence = PostgresRuntimePersistence(
             dataSource = dataSource,
@@ -560,11 +561,11 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
     @Test
     fun separatedStoreDeadlineFencesCandidatesPausedBeforeTheirClaim() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         val projectionDataSource = RuntimeDataSources.dataSource(
-            System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST"),
-            System.getenv("RUNTIME_POSTGRES_USER_TEST"),
-            System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST")
+            TestDatabase.url,
+            TestDatabase.user,
+            TestDatabase.password
         )
         val pausingCanonicalDataSource = PauseAfterCandidateReadDataSource(dataSource)
         val env = projectionRetryEnv(horizonMs = 500)
@@ -728,10 +729,10 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         error("projection claim did not reach the advisory-lock test hook")
     }
 
-    private fun migratedDataSourceOrNull(): DataSource? {
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return null
-        val dbUser = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return null
-        val dbPassword = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return null
+    private fun migratedDataSource(): DataSource {
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
         return RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword)
     }
 

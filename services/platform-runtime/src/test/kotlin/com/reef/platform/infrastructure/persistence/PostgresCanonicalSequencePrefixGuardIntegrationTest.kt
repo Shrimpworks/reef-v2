@@ -1,5 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
@@ -10,9 +11,9 @@ import kotlin.test.assertEquals
 class PostgresCanonicalSequencePrefixGuardIntegrationTest {
     @Test
     fun duplicateAfterGapAndMixedNamespaceCannotAdvanceSelectedPrefix() {
-        val url = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val user = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val password = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val url = TestDatabase.url
+        val user = TestDatabase.user
+        val password = TestDatabase.password
         val dataSource = RuntimeDataSources.dataSource(url, user, password, "prefix-guard-test")
         val schema = "prefix_guard_${UUID.randomUUID().toString().replace("-", "")}"
         val base = 281474976710656L

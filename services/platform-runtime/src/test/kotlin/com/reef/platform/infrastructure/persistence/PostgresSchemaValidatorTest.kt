@@ -1,21 +1,22 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import java.sql.DriverManager
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class PostgresSchemaValidatorTest {
-    private fun connect(): java.sql.Connection? {
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return null
-        val dbUser = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return null
-        val dbPassword = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return null
+    private fun connect(): java.sql.Connection {
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
         return DriverManager.getConnection(jdbcUrl, dbUser, dbPassword)
     }
 
     @Test
     fun validatePassesSilentlyWhenAllTablesFunctionsAndColumnsExist() {
-        val conn = connect() ?: return
+        val conn = connect()
         conn.use {
             PostgresSchemaValidator.validate(it, PostgresSchemaRequirements.runtime(PostgresRuntimeSqlNames()))
         }
@@ -23,7 +24,7 @@ class PostgresSchemaValidatorTest {
 
     @Test
     fun validateThrowsWithMissingTableName() {
-        val conn = connect() ?: return
+        val conn = connect()
         conn.use {
             val requirement = PostgresSchemaRequirement(
                 tables = listOf(PostgresSchemaObject.parse("runtime.does_not_exist_table"))
@@ -38,7 +39,7 @@ class PostgresSchemaValidatorTest {
 
     @Test
     fun validateThrowsWithMissingFunctionName() {
-        val conn = connect() ?: return
+        val conn = connect()
         conn.use {
             val requirement = PostgresSchemaRequirement(
                 tables = emptyList(),
@@ -53,7 +54,7 @@ class PostgresSchemaValidatorTest {
 
     @Test
     fun validateThrowsWithMissingColumnName() {
-        val conn = connect() ?: return
+        val conn = connect()
         conn.use {
             val table = PostgresSchemaObject.parse("runtime.runtime_events")
             val requirement = PostgresSchemaRequirement(
@@ -69,7 +70,7 @@ class PostgresSchemaValidatorTest {
 
     @Test
     fun validateThrowsWithExpectedTypeSuffixWhenColumnTypeMismatches() {
-        val conn = connect() ?: return
+        val conn = connect()
         conn.use {
             val table = PostgresSchemaObject.parse("runtime.runtime_events")
             val requirement = PostgresSchemaRequirement(

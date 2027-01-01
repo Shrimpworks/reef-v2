@@ -1,5 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import com.reef.platform.application.OrderApplicationService
 import com.reef.platform.application.settlement.PostgresSettlementFactStore
 import com.reef.platform.application.settlement.PostgresSettlementSqlNames
@@ -10,21 +11,19 @@ import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import org.junit.jupiter.api.Assumptions.assumeTrue
 
 class MatchingFactsReconciliationIntegrationTest {
     @Test
     fun realMatchingFactsSurviveDurableRetryAndSettlementReplay() {
-        val url = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST")
-        val engineUrl = System.getenv("MATCHING_ENGINE_URL_TEST")
-        assumeTrue(url != null && engineUrl != null, "requires isolated Postgres and matching engine")
+        val url = TestDatabase.url
+        val engineUrl = TestDatabase.setting("MATCHING_ENGINE_URL_TEST")
         val key = UUID.randomUUID().toString().replace("-", "")
-        val source = RuntimeDataSources.dataSource(assertNotNull(url), System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: "matching_test",
-            System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: "matching_test_local", "matching-reconcile-$key") as com.zaxxer.hikari.HikariDataSource
+        val source = RuntimeDataSources.dataSource(url, TestDatabase.user,
+            TestDatabase.password, "matching-reconcile-$key") as com.zaxxer.hikari.HikariDataSource
         source.use {
             val names = PostgresRuntimeSqlNames("matching_$key", "matching_auth_$key", "matching_admin_$key")
             val store = PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat)
-            val service = OrderApplicationService(EngineClient(assertNotNull(engineUrl)), store)
+            val service = OrderApplicationService(EngineClient(engineUrl), store)
             service.createInstrument(Instrument("AAPL", "AAPL", "USD"))
             service.createRole(RoleDefinition("trader", listOf(Permission.ORDER_SUBMIT)))
             service.assignRole(ActorRoleBinding("actor", "trader"))

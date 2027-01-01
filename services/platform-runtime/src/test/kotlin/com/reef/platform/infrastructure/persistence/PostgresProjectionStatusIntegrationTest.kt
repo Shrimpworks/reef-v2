@@ -1,5 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
@@ -12,9 +13,9 @@ import kotlin.test.assertEquals
 class PostgresProjectionStatusIntegrationTest {
     @Test
     fun indexedStatusPreservesSparsePartitionsMissingWatermarksFiltersAndErrorSentinel() {
-        val url = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return
-        val user = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return
-        val password = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return
+        val url = TestDatabase.url
+        val user = TestDatabase.user
+        val password = TestDatabase.password
         val canonical = RuntimeDataSources.dataSource(url, user, password, "status-canonical")
         val projection = RuntimeDataSources.dataSource(url, user, password, "status-projection")
         val schema = "status_${UUID.randomUUID().toString().replace("-", "")}"

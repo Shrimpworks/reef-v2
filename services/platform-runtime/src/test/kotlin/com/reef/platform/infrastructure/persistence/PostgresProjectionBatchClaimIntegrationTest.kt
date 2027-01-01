@@ -1,5 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import com.reef.platform.api.JsonCodec
 import java.sql.Connection
 import java.sql.SQLException
@@ -16,7 +17,7 @@ import kotlin.test.assertTrue
 class PostgresProjectionBatchClaimIntegrationTest {
     @Test
     fun rollbackRemovesClaimAndEffectsBeforeRetryWhenMigratedPostgresIsAvailable() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         val fixture = fixture("rollback")
 
         dataSource.connection.use { conn ->
@@ -48,7 +49,7 @@ class PostgresProjectionBatchClaimIntegrationTest {
 
     @Test
     fun incompleteCommittedClaimFailsClosedWhenMigratedPostgresIsAvailable() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         val fixture = fixture("incomplete")
 
         dataSource.connection.use { conn ->
@@ -66,7 +67,7 @@ class PostgresProjectionBatchClaimIntegrationTest {
 
     @Test
     fun identityMismatchFailsBeforeClaimInsertionWhenMigratedPostgresIsAvailable() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         val fixture = fixture("identity-conflict").copy(identity = "0".repeat(64))
 
         dataSource.connection.use { conn ->
@@ -79,7 +80,7 @@ class PostgresProjectionBatchClaimIntegrationTest {
 
     @Test
     fun cleanupRequiresExpiredDeadlineAndStrictlyAdvancedWatermarkWhenMigratedPostgresIsAvailable() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         val fixture = fixture("cleanup")
 
         dataSource.connection.use { conn ->
@@ -104,13 +105,13 @@ class PostgresProjectionBatchClaimIntegrationTest {
 
     @Test
     fun cleanupSkipsLockedExpiredClaimsAndCleansOtherEligibleClaims() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         assertCleanupSkipsLockedClaims(dataSource)
     }
 
     @Test
     fun compatBootstrapPreservesSkipLockedCleanup() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         dataSource.connection.use { conn ->
             conn.createStatement().use { ProjectionBatchClaimBootstrap.install(it, PostgresRuntimeSqlNames()) }
         }
@@ -157,7 +158,7 @@ class PostgresProjectionBatchClaimIntegrationTest {
 
     @Test
     fun cleanupRetainsAuthorityUntilEveryStaleSelectorDeadlineHasExpired() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         val fixture = fixture("staggered-cleanup")
         val retryHorizonMs = 1_000L
         val firstSelectorDeadline = databaseNow(dataSource).plusMillis(retryHorizonMs)
@@ -191,7 +192,7 @@ class PostgresProjectionBatchClaimIntegrationTest {
 
     @Test
     fun completionRejectsResultCountThatDoesNotMatchClaimedMembership() {
-        val dataSource = migratedDataSourceOrNull() ?: return
+        val dataSource = migratedDataSource()
         val fixture = fixture("completion-count")
 
         dataSource.connection.use { conn ->
@@ -352,10 +353,10 @@ class PostgresProjectionBatchClaimIntegrationTest {
         }
     }
 
-    private fun migratedDataSourceOrNull(): DataSource? {
-        val jdbcUrl = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return null
-        val dbUser = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return null
-        val dbPassword = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return null
+    private fun migratedDataSource(): DataSource {
+        val jdbcUrl = TestDatabase.url
+        val dbUser = TestDatabase.user
+        val dbPassword = TestDatabase.password
         return RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword)
     }
 

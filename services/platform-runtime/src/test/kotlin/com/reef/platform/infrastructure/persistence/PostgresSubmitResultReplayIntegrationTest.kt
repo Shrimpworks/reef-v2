@@ -1,5 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import java.sql.Connection
 import java.sql.SQLException
 import java.util.UUID
@@ -15,7 +16,7 @@ import kotlin.test.assertTrue
 class PostgresSubmitResultReplayIntegrationTest {
     @Test
     fun identicalReplaySucceedsAndChangedResultFails() {
-        val source = testSource() ?: return
+        val source = testSource()
         val commandId = UUID.randomUUID().toString()
         try {
             source.connection.use { conn ->
@@ -39,7 +40,7 @@ class PostgresSubmitResultReplayIntegrationTest {
 
     @Test
     fun concurrentConflictingInsertIsRejectedAfterUniqueKeyWait() {
-        val source = testSource() ?: return
+        val source = testSource()
         val commandId = UUID.randomUUID().toString()
         val executor = Executors.newSingleThreadExecutor()
         try {
@@ -121,9 +122,9 @@ class PostgresSubmitResultReplayIntegrationTest {
     }
 
     private fun testSource() = run {
-        val url = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") ?: return@run null
-        val user = System.getenv("RUNTIME_POSTGRES_USER_TEST") ?: return@run null
-        val password = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST") ?: return@run null
+        val url = TestDatabase.url
+        val user = TestDatabase.user
+        val password = TestDatabase.password
         RuntimeDataSources.dataSource(url, user, password, "submit-replay-${UUID.randomUUID()}")
     }
 

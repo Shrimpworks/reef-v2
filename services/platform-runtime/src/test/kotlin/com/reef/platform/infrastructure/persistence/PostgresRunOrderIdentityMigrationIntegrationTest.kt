@@ -1,5 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.reef.platform.TestDatabase
 import com.reef.platform.domain.*
 import java.nio.file.Files
 import java.nio.file.Path
@@ -10,13 +11,12 @@ import kotlin.test.assertEquals
 class PostgresRunOrderIdentityMigrationIntegrationTest {
     @Test
     fun externalCanonicalHistoryRebuildsFreshStoreWithoutRewritingLegacyFacts() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") != null)
         val legacySchema = "legacy_projection_${UUID.randomUUID().toString().replace("-", "")}"
         val freshSchema = "fresh_projection_${UUID.randomUUID().toString().replace("-", "")}"
         val source = RuntimeDataSources.dataSource(
-            requireNotNull(System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST")),
-            requireNotNull(System.getenv("RUNTIME_POSTGRES_USER_TEST")),
-            requireNotNull(System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST")), legacySchema
+            TestDatabase.url,
+            TestDatabase.user,
+            TestDatabase.password, legacySchema
         )
         val directory = Path.of("../../scripts/dev/db/migrations/runtime")
         val retainedOutcomes = listOf("run-a", "run-b").map { run ->
@@ -87,9 +87,8 @@ class PostgresRunOrderIdentityMigrationIntegrationTest {
 
     @Test
     fun upgradeRecoversCanonicalAcceptancesAndPreservesUnprovenLegacyEvents() {
-        org.junit.jupiter.api.Assumptions.assumeTrue(System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST") != null)
         val schema = "order_upgrade_${UUID.randomUUID().toString().replace("-", "")}"
-        val source = RuntimeDataSources.dataSource(requireNotNull(System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST")), requireNotNull(System.getenv("RUNTIME_POSTGRES_USER_TEST")), requireNotNull(System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST")), schema)
+        val source = RuntimeDataSources.dataSource(TestDatabase.url, TestDatabase.user, TestDatabase.password, schema)
         val directory = Path.of("../../scripts/dev/db/migrations/runtime")
         fun schemaSql(sql: String) = sql.replace(Regex("\\bruntime\\b"), schema)
         try {

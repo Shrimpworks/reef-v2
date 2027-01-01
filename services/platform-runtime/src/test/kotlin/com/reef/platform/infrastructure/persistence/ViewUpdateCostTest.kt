@@ -1,6 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
-import org.junit.jupiter.api.Assumptions.assumeTrue
+import com.reef.platform.TestDatabase
 import java.sql.Connection
 import java.util.UUID
 import javax.sql.DataSource
@@ -77,9 +77,8 @@ class ViewUpdateCostTest {
     }
 
     private fun database(): DataSource {
-        val url = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST")
-        assumeTrue(url != null, "needs RUNTIME_POSTGRES_JDBC_URL_TEST")
-        return RuntimeDataSources.dataSource(url!!, System.getenv("RUNTIME_POSTGRES_USER_TEST")!!, System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST")!!, "cost-$tag")
+        val url = TestDatabase.url
+        return RuntimeDataSources.dataSource(url, TestDatabase.user, TestDatabase.password, "cost-$tag")
     }
 
     private fun Connection.run(sql: String) = createStatement().use { it.execute(sql.trimIndent()) }

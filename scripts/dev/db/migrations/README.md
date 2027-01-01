@@ -61,15 +61,11 @@ lifecycle. Earlier execution context is preserved in [projection task plan](http
 
 ## Disposable dirty-queue crash regression
 
-Run `bun scripts/dev/projection-dirty-crash-test.mjs` from repository root when
-checking dirty-queue durability across an unclean PostgreSQL restart. Harness
-creates disposable `postgres:16-alpine` container, applies current runtime/auth/
-admin/command-log migrations, and runs
 `PostgresVenueEventBatchMaterializationIntegrationTest.retainsDirtyWorkAcrossUncleanPostgresRestart`
-through service-local Gradle wrapper. Requires Docker and JVM toolchain. Default
-loopback port is `25437`; `REEF_F02_CRASH_TEST_PORT` accepts `20000`–`65535`.
-Harness removes only container it created and its attached volumes in cleanup.
-It does not establish throughput or full-system recovery qualification.
+checks dirty-queue durability across an unclean PostgreSQL restart. It runs with
+every other database test in `./tests/database/run.sh`, which kills and restarts
+only the container it created. It does not establish throughput or full-system
+recovery qualification.
 
 Earlier observations and limits remain in [F02 investigation](https://github.com/dills122/reef-records/blob/ecd00e479853bcb9fd842b33f017289f37499226/records/reef/docs/research/PROJECTION_DIRTY_RECOVERY_F02_2026-09-26.md).
 
