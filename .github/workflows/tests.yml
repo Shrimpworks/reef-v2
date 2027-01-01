@@ -63,6 +63,30 @@ jobs:
         working-directory: services/platform-runtime
       - run: ./tests/blackbox/run.sh
 
+  images:
+    name: Docker images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: docker compose -f compose.base.yml -f compose.local.yml build matching-engine platform-api
+      - run: docker build -t reef-simulator services/simulator
+      # An image can build and still not run: the one for platform-runtime has only the parts of Java listed in it.
+      - run: ./tests/blackbox/run.sh
+        env:
+          ENGINE_CMD: >-
+            docker run --rm --network host
+            -e MATCHING_ENGINE_ENABLE_GRPC -e MATCHING_ENGINE_GRPC_ADDR -e MATCHING_ENGINE_ADDR
+            reef-matching-engine
+          INTAKE_CMD: >-
+            docker run --rm --network host
+            -e MATCHING_ENGINE_GRPC_TARGET -e EXTERNAL_API_COMMAND_CAPTURE_MODE -e PLATFORM_LEGACY_MUTATION_ROUTES_ENABLED
+            reef-platform-runtime
+      - run: docker run --rm reef-simulator -h
+
   scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 10
