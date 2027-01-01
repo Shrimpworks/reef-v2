@@ -30,6 +30,16 @@ same number of commands, with no failures. The slowest 1% took 102 to 110 ms.
 Again inside the spread, so no change. Nothing failed or went missing. The slowest 1% took 98 to 118 ms
 before and 100 to 112 ms after.
 
+**Refusing orders the engine would misread** (same machine, same method, same day):
+
+| | Run 1 | Run 2 | Run 3 | Average |
+|---|---|---|---|---|
+| Before | 6,443 | 7,256 | 7,271 | 6,990 |
+| After | 7,791 | 7,838 | 7,769 | 7,799 |
+
+No slower. The change only adds a few checks per order, so it does not explain the higher figures; do
+not read them as a speed-up. Nothing failed or went missing.
+
 These are for comparing two versions on one machine. They are not a claim about capacity.
 
 ## Run it

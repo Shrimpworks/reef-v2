@@ -126,6 +126,11 @@ class JsonDocument internal constructor(
         return root.has(key)
     }
 
+    fun isTextOrAbsent(key: String): Boolean {
+        val value = root.get(key) ?: return true
+        return value.isNull || value.isTextual
+    }
+
     fun string(key: String): String {
         val value = root.get(key) ?: return ""
         if (value.isNull) return ""
