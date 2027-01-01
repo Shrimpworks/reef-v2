@@ -1,6 +1,7 @@
 # Reef v2 design
 
-**Second draft, 31 December 2026. The three open decisions are settled. Intake and matching are built; the rest is design.**
+**Second draft, updated 1 January 2027. The three open decisions are settled. Intake, the log and matching are
+v1's, carried over and running; the rest is design.**
 
 Reef is a simulator of an institutional trading venue and its post-trade, run across several
 machines. You can follow one trade through it, watch it under load, and kill a machine without
@@ -51,7 +52,7 @@ A visitor can:
 
 | Stage | Language | Split by | Holds |
 |---|---|---|---|
-| Intake | Kotlin | nothing (run several) | its record of commands, until the log holds it |
+| Intake | Kotlin | nothing (run several) | recent idempotency keys |
 | Matching | Go | instrument | order books, command ids already seen |
 | Post-trade | Kotlin | market | positions, obligations, ledger |
 | Control | Kotlin | one writer per market | cycle schedule |
@@ -163,21 +164,24 @@ The checker requires:
 
 ## Build order
 
-Bring v1's working parts over one at a time, put tests round each, then prune. Modules talk only
+Bring v1's working parts over as they are, put tests round each, then prune. Nothing is rewritten
+unless it has to be, and no cut ships if it costs [throughput](throughput.md). Modules talk only
 through a written contract, so any one can be replaced.
 
 | Step | Builds | State |
 |---|---|---|
 | Matching | v1's engine and contract, with model-based and fuzz tests | Done |
-| Intake | Its own service and record of commands, with black-box tests any intake must pass | Done |
-| Prune | Decide which carried-over code goes | Next |
-| The log | Kafka between intake and matching | |
+| Intake and the log | v1's streaming intake and its Kafka-protocol log, with black-box tests any intake must pass | Done |
+| Prune | Calcify is out. Next: unused run modes and bot code | Under way |
+| Checks on the fast path | Roles, and whether the participant and instrument exist | |
+| Kafka 4 | Apache Kafka in place of v1's Redpanda; same protocol | |
 | Post-trade | Calcify's ledger core as its own module, then netting, fails and a checker | |
 | Kill it | Three brokers, standby, takeover | |
 | Visitor | Follow a trade, watch load, kill button | |
 
-Until the log is in, intake keeps a local journal and calls matching over gRPC, so the rules above
-about one log and one ordered input are targets. A matching restart loses its books.
+Intake can also call matching directly over gRPC. That path checks everything and answers with the
+result, but is slower, and a matching restart loses its books. The fast path answers once the log has
+the command, and matching rebuilds its books from the log.
 
 Later, one at a time: allocation and affirmation, pre-trade credit, margin and default, settlement
 calendars, splitting inside a market.
@@ -195,11 +199,16 @@ ones about 27 euros a month.
 
 ```text
 contracts/   protobuf: the only thing the languages share
-engine/      Go: matching
-intake/      Kotlin
-posttrade/   Kotlin: ledger core, post-trade processor, control, projector
+services/    v1's layout, kept so its scripts work unchanged
+  platform-runtime/   Kotlin: intake
+  matching-engine/    Go
+  simulator/          Go: traffic
+scripts/     migrations, load runs, benchmark checks
+packages/    scenario definitions
 tests/       black-box tests across services
-scenarios/   traffic and market scripts
+
+still to come:
+posttrade/   Kotlin: ledger core, post-trade processor, control, projector
 check/       the checker, written apart from what it checks
 deploy/      compose, multi-machine scripts
 web/         the viewer
@@ -228,7 +237,7 @@ Accepted on 31 December 2026.
 
 ## Risks and unknowns
 
-- **Nothing has run,** and no source validates this combination. The parts are established; the whole
+- **Nothing after the trade has run,** and no source validates this combination. The parts are established; the whole
   is our design.
 - **One market is one thread** in post-trade, and one busy instrument is one thread in matching.
 - **The fingerprint** took about 40% of ledger CPU and 350 bytes of memory a trade in Calcify.

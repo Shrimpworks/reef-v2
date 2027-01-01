@@ -3,31 +3,37 @@
 A simulator of an institutional trading venue and its post-trade, run across several machines. Follow
 one trade through it, watch it under load, and kill a machine without losing anything.
 
-**Status: intake and matching run and are tested. Everything after the trade is design.**
+**Status: intake and matching are v1's own, carried over, fixed and tested. Everything after the trade is design.**
 
-| Module | What it is |
+| Folder | What it is |
 |---|---|
 | [`contracts/`](contracts/README.md) | The messages and rules intake and matching share |
-| `engine/` | Matching, in Go |
-| [`intake/`](intake/README.md) | Checks, records and forwards commands, in Kotlin |
+| [`services/platform-runtime/`](services/platform-runtime/README.md) | Intake: checks commands and publishes them, in Kotlin |
+| [`services/matching-engine/`](services/matching-engine/README.md) | Matching, in Go |
+| `services/simulator/` | Traffic for tests and load runs, in Go |
 | `tests/blackbox/` | HTTP tests any intake must pass |
+| `scripts/` | v1's database migrations, load runs and benchmark checks |
+
+The fast path is HTTP, then a Kafka-protocol log, then matching reading from that log. See
+[throughput](docs/throughput.md) for what it does and how to measure it.
 
 ## Run the tests
 
 Needs Go 1.26, JDK 21 and Node.
 
 ```bash
-(cd engine && go test ./...)
+(cd services/matching-engine && go test ./...)
 ```
 
 ```bash
-(cd intake && ./gradlew installDist test)
+(cd services/platform-runtime && ./gradlew installDist test)
 ```
 
-Both services together, with the link between them broken on purpose in one test:
+Both services together, with the link between them broken on purpose in one test (run the line above
+first):
 
 ```bash
-INTAKE_CMD="env INTAKE_SETUP_ROUTES_ENABLED=true INTAKE_DATA_DIR=$(mktemp -d) $PWD/intake/build/install/intake/bin/intake" ./tests/blackbox/run.sh
+./tests/blackbox/run.sh
 ```
 
 - [Design](docs/design.md)

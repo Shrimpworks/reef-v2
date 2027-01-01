@@ -1,0 +1,40 @@
+# Throughput of intake and matching
+
+What is counted: an order command accepted over HTTP, written to the log, matched, and its result
+stored in Postgres. All three counts must agree. Order views and post-trade are not included.
+
+## Results
+
+**v1, on a 16-CPU server:** 9,999 a second for 5 minutes, twice, with nothing lost (v1's runs C5 and
+H1, in its `THROUGHPUT_BASELINES.md`). That has **not** been repeated for v2.
+
+**v2 against v1, on a 4-CPU, 15 GB cloud container** (1 January 2027). The load generator, broker and
+databases share those four CPUs, so the limit here is the machine. Six fresh runs, alternating, 10,000 a
+second offered for 30 seconds after a 30 second warm-up, 256 workers:
+
+| | Run 1 | Run 2 | Run 3 | Average |
+|---|---|---|---|---|
+| v1, unchanged | 6,665 | 6,961 | 7,134 | 6,920 |
+| v2, Calcify removed and bugs fixed | 7,176 | 7,039 | 6,975 | 7,063 |
+
+The gap is inside the spread between runs, so read it as no change. Every run matched and stored the
+same number of commands, with no failures. The slowest 1% took 102 to 110 ms.
+
+These are for comparing two versions on one machine. They are not a claim about capacity.
+
+## Run it
+
+Needs Docker, Go and Node.
+
+```bash
+DEV_COMPOSE_PROFILES=redpanda,venue-event-materializer DEV_STRESS_RATES=7500,10000 DEV_STRESS_DURATION=30s DEV_STRESS_SWEEP_WORKERS=256 node scripts/dev/venue-event-materializer-stress.mjs
+```
+
+The figures above used images built beforehand (`DEV_COMPOSE_BUILD=0`, with
+`REEF_PLATFORM_RUNTIME_IMAGE` and `REEF_MATCHING_ENGINE_IMAGE` naming them) and empty databases each
+time.
+
+## Rule
+
+A change to this path, including a deletion, is compared with the version before it, at least three
+runs each, alternating. A drop beyond the spread does not ship.
