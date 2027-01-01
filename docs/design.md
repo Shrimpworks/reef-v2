@@ -99,11 +99,14 @@ trades a second on an older Xeon and about 10,000 on a newer EPYC. Not re-run.
   copies. Losing one machine is safe. Losing power to all three at once can lose confirmed records.
 - **Do not rest on the transaction alone.** Each output carries its source position, a per-writer
   sequence number and the writer's epoch. A reader drops repeats, refuses an older epoch and stops on
-  a gap.
+  a gap. The epoch comes from whatever picks the primary, not from Kafka's producer epoch, which can
+  go up at every commit.
 - **Standby:** each partition has a primary and a hot standby that reads the same input and builds
   the same state without writing. After every decision the two can compare state fingerprints.
-- **Takeover:** one authority picks the primary. The new one fences the old, reads the last committed
-  input position, applies up to it, then writes. The standby keeps any output past that position. A
+- **Takeover:** one authority picks the primary. The new one fences the old, then takes the log's
+  high watermark and reads committed records up to it (a committed reader's own "end" can stop short
+  while another writer has a transaction open). It applies up to the last committed input position,
+  then writes. The standby keeps any output past that position. A
   restarted old primary must not claim the partition again by itself.
 - **Unsure outcome:** after an aborted or unknown commit, throw away memory and rebuild.
 - **Cold start:** replay from the log. Snapshots come when runs get long enough to need them.
