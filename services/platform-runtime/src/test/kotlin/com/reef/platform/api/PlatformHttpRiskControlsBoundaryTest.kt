@@ -218,20 +218,14 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
     }
 
     @Test
-    fun accountRiskControlRejectsThenClearAllowsCapturedAckCommand() {
-        val commandLogStore = InMemoryCommandLogStore()
-        val captureStore = CommandLogCommandCaptureStore(
-            delegate = NoopCommandCaptureStore(),
-            commandLogStore = commandLogStore,
-            commandProcessingMode = CommandProcessingMode.CapturedAck
-        )
+    fun accountRiskControlRejectsThenClearAllowsTheNextCommand() {
+        val captureStore = InMemoryCommandCaptureStore()
         val accountRiskStore = RecordingAccountRiskStore()
         accountRiskStore.upsertControl("BOT", "bot-1", AccountRiskDecision.DISABLED_BOT, "disabled", "", "", "")
         val gateway = CountingEngineGateway(EchoOrderEngineGateway())
         val server = testServerWithGateway(
             gateway = gateway,
             captureStore = captureStore,
-            commandProcessingMode = CommandProcessingMode.CapturedAck,
             accountRiskCheck = accountRiskStore
         )
         try {
@@ -276,9 +270,9 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
                 )
             )
 
-            assertEquals(202, accepted.status)
-            assertContains(accepted.body, "\"commandId\":\"cmd-risk-smoke-accept\"")
-            assertEquals(0, gateway.submitCalls)
+            assertEquals(200, accepted.status)
+            assertContains(accepted.body, "\"orderId\":\"ord-risk-smoke-accept\"")
+            assertEquals(1, gateway.submitCalls)
             assertEquals(
                 200,
                 get(
@@ -293,13 +287,8 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
     }
 
     @Test
-    fun commandCircuitBreakerRejectsThenResetAllowsCapturedAckCommand() {
-        val commandLogStore = InMemoryCommandLogStore()
-        val captureStore = CommandLogCommandCaptureStore(
-            delegate = NoopCommandCaptureStore(),
-            commandLogStore = commandLogStore,
-            commandProcessingMode = CommandProcessingMode.CapturedAck
-        )
+    fun commandCircuitBreakerRejectsThenResetAllowsTheNextCommand() {
+        val captureStore = InMemoryCommandCaptureStore()
         val breakerStore = RecordingCommandCircuitBreakerStore()
         breakerStore.setBreaker("INSTRUMENT", "AAPL", true, "halted")
         val rejectionLog = RecordingBoundaryRejectionLog()
@@ -307,7 +296,6 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
         val server = testServerWithGateway(
             gateway = gateway,
             captureStore = captureStore,
-            commandProcessingMode = CommandProcessingMode.CapturedAck,
             commandCircuitBreakerCheck = breakerStore,
             boundaryRejectionLog = rejectionLog
         )
@@ -347,9 +335,9 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
                 body = validSubmitBody("cmd-breaker-smoke-accept", "trace-breaker-smoke-accept", "ord-breaker-smoke-accept")
             )
 
-            assertEquals(202, accepted.status)
-            assertContains(accepted.body, "\"commandId\":\"cmd-breaker-smoke-accept\"")
-            assertEquals(0, gateway.submitCalls)
+            assertEquals(200, accepted.status)
+            assertContains(accepted.body, "\"orderId\":\"ord-breaker-smoke-accept\"")
+            assertEquals(1, gateway.submitCalls)
             assertEquals(
                 200,
                 get(
@@ -364,13 +352,8 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
     }
 
     @Test
-    fun instrumentPriceCollarRejectsThenClearAllowsCapturedAckCommand() {
-        val commandLogStore = InMemoryCommandLogStore()
-        val captureStore = CommandLogCommandCaptureStore(
-            delegate = NoopCommandCaptureStore(),
-            commandLogStore = commandLogStore,
-            commandProcessingMode = CommandProcessingMode.CapturedAck
-        )
+    fun instrumentPriceCollarRejectsThenClearAllowsTheNextCommand() {
+        val captureStore = InMemoryCommandCaptureStore()
         val collarStore = RecordingInstrumentPriceCollarStore()
         collarStore.setCollar("AAPL", "150000000000", "151000000000", "USD", "regular band")
         val rejectionLog = RecordingBoundaryRejectionLog()
@@ -378,7 +361,6 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
         val server = testServerWithGateway(
             gateway = gateway,
             captureStore = captureStore,
-            commandProcessingMode = CommandProcessingMode.CapturedAck,
             instrumentPriceCollarCheck = collarStore,
             boundaryRejectionLog = rejectionLog
         )
@@ -424,9 +406,9 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
                 body = validSubmitBody("cmd-collar-smoke-accept", "trace-collar-smoke-accept", "ord-collar-smoke-accept")
             )
 
-            assertEquals(202, accepted.status)
-            assertContains(accepted.body, "\"commandId\":\"cmd-collar-smoke-accept\"")
-            assertEquals(0, gateway.submitCalls)
+            assertEquals(200, accepted.status)
+            assertContains(accepted.body, "\"orderId\":\"ord-collar-smoke-accept\"")
+            assertEquals(1, gateway.submitCalls)
             assertEquals(
                 200,
                 get(

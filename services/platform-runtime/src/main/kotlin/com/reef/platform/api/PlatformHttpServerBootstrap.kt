@@ -97,7 +97,6 @@ internal fun defaultBoundary(): ServerBoundaryDeps {
         idempotencyRetentionPolicy = hooks.idempotencyRetentionPolicy,
         commandCaptureStore = hooks.commandCaptureStore,
         commandStatusLookup = hooks.commandCaptureStore as? CommandStatusLookup,
-        capturedCommandQueue = hooks.commandCaptureStore as? CapturedCommandQueue,
         streamCommandIntakeStore = if (hooks.commandProcessingMode == CommandProcessingMode.StreamAck) {
             StreamCommandIntakeFactory.defaultStore()
         } else {

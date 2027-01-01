@@ -6,7 +6,6 @@ import { printStreamProfileSummary, validateStreamProfile } from "./stream-profi
 export const STACK_PROFILES = new Set([
   "default",
   "runtime-nodb",
-  "captured-ack",
   "stream-ack",
   "stream-direct-nodb",
 ]);
@@ -41,9 +40,6 @@ export function applyStackProfile(profile = "default") {
     case "runtime-nodb":
       applyRuntimeNoDbProfile();
       return [];
-    case "captured-ack":
-      applyCapturedAckProfile();
-      return [];
     case "stream-ack":
       applyStreamAckProfile();
       return [bootstrapCommandStream];
@@ -60,9 +56,7 @@ function applyRuntimeNoDbProfile() {
   setValue("RUNTIME_PERSISTENCE", "noop");
   setValue("EXTERNAL_API_IDEMPOTENCY_STORE", "inmemory");
   setValue("EXTERNAL_API_COMMAND_CAPTURE_MODE", "disabled");
-  setValue("EXTERNAL_API_COMMAND_LOG_MODE", "disabled");
   setDefault("EXTERNAL_API_COMMAND_PROCESSING_MODE", "sync-result");
-  setValue("EXTERNAL_API_COMMAND_ASYNC_WORKER_ENABLED", "false");
   setValue("STREAM_ACK_INTAKE_STORE", "inmemory");
   setValue("STREAM_ACK_WORKER_ENABLED", "false");
   setValue("STREAM_ACK_PROJECTOR_ENABLED", "false");
@@ -72,7 +66,6 @@ function applyRuntimeNoDbProfile() {
   console.log(`  runtimePersistence=${env("RUNTIME_PERSISTENCE")}`);
   console.log(`  idempotencyStore=${env("EXTERNAL_API_IDEMPOTENCY_STORE")}`);
   console.log(`  commandCapture=${env("EXTERNAL_API_COMMAND_CAPTURE_MODE")}`);
-  console.log(`  commandLog=${env("EXTERNAL_API_COMMAND_LOG_MODE")}`);
   console.log(`  processingMode=${env("EXTERNAL_API_COMMAND_PROCESSING_MODE")}`);
   console.log(`  httpServer=${env("PLATFORM_HTTP_SERVER", "jdk")}`);
   console.log(`  streamIntakeStore=${env("STREAM_ACK_INTAKE_STORE")}`);
@@ -80,49 +73,9 @@ function applyRuntimeNoDbProfile() {
   console.log(`  streamProjector=${env("STREAM_ACK_PROJECTOR_ENABLED")}`);
 }
 
-function applyCapturedAckProfile() {
-  setValue("EXTERNAL_API_COMMAND_LOG_MODE", "postgres");
-  setValue("EXTERNAL_API_COMMAND_PROCESSING_MODE", "captured-ack");
-  setDefault("EXTERNAL_API_COMMAND_CAPTURE_MODE", "disabled");
-  setDefault("EXTERNAL_API_COMMAND_LOG_PAYLOAD_MODE", "side-table");
-  setValue("EXTERNAL_API_COMMAND_ASYNC_WORKER_ENABLED", "true");
-  setDefault("EXTERNAL_API_COMMAND_ASYNC_WORKER_THREADS", "4");
-  setDefault("EXTERNAL_API_COMMAND_ASYNC_WORKER_BATCH_SIZE", "250");
-  setDefault("EXTERNAL_API_COMMAND_ASYNC_WORKER_POLL_MS", "5");
-  setDefault("EXTERNAL_API_COMMAND_ASYNC_WORKER_LEASE_MS", "60000");
-  setDefault("EXTERNAL_API_COMMAND_ASYNC_WORKER_DEDICATED_RUNTIME_POOL_ENABLED", "false");
-  setDefault(
-    "EXTERNAL_API_COMMAND_INTAKE_MAX_ACTIVE_COMMANDS",
-    String(
-      Math.max(
-        1,
-        parsePositiveInt(env("EXTERNAL_API_COMMAND_ASYNC_WORKER_THREADS"), 4) *
-          parsePositiveInt(env("EXTERNAL_API_COMMAND_ASYNC_WORKER_BATCH_SIZE"), 250) *
-          2,
-      ),
-    ),
-  );
-  setDefault("EXTERNAL_API_COMMAND_INTAKE_BACKPRESSURE_SAMPLE_MS", "100");
-
-  console.log("captured-ack runtime settings:");
-  console.log(`  commandLog=${env("EXTERNAL_API_COMMAND_LOG_MODE")}`);
-  console.log(`  commandLogPayload=${env("EXTERNAL_API_COMMAND_LOG_PAYLOAD_MODE")}`);
-  console.log(`  legacyCommandCapture=${env("EXTERNAL_API_COMMAND_CAPTURE_MODE")}`);
-  console.log(`  processingMode=${env("EXTERNAL_API_COMMAND_PROCESSING_MODE")}`);
-  console.log(`  asyncWorker=${env("EXTERNAL_API_COMMAND_ASYNC_WORKER_ENABLED")}`);
-  console.log(`  asyncThreads=${env("EXTERNAL_API_COMMAND_ASYNC_WORKER_THREADS")}`);
-  console.log(`  asyncBatchSize=${env("EXTERNAL_API_COMMAND_ASYNC_WORKER_BATCH_SIZE")}`);
-  console.log(`  asyncPollMs=${env("EXTERNAL_API_COMMAND_ASYNC_WORKER_POLL_MS")}`);
-  console.log(`  asyncLeaseMs=${env("EXTERNAL_API_COMMAND_ASYNC_WORKER_LEASE_MS")}`);
-  console.log(`  asyncDedicatedRuntimePool=${env("EXTERNAL_API_COMMAND_ASYNC_WORKER_DEDICATED_RUNTIME_POOL_ENABLED")}`);
-  console.log(`  intakeMaxActive=${env("EXTERNAL_API_COMMAND_INTAKE_MAX_ACTIVE_COMMANDS")}`);
-  console.log(`  intakeBackpressureSampleMs=${env("EXTERNAL_API_COMMAND_INTAKE_BACKPRESSURE_SAMPLE_MS")}`);
-}
-
 function applyStreamAckProfile() {
   setValue("EXTERNAL_API_COMMAND_PROCESSING_MODE", "stream-ack");
   setDefault("EXTERNAL_API_COMMAND_CAPTURE_MODE", "disabled");
-  setDefault("EXTERNAL_API_COMMAND_LOG_MODE", "disabled");
   setDefault("STREAM_ACK_LOG_PROVIDER", "jetstream");
   setDefault("STREAM_ACK_COMMAND_STREAM", "REEF_COMMANDS");
   setDefault("STREAM_ACK_SUBJECT_PREFIX", "reef.cmd.v1");
@@ -244,7 +197,6 @@ function applyStreamDirectNoDbProfile() {
   setValue("RUNTIME_PERSISTENCE", "noop");
   setValue("EXTERNAL_API_IDEMPOTENCY_STORE", "inmemory");
   setValue("EXTERNAL_API_COMMAND_CAPTURE_MODE", "disabled");
-  setValue("EXTERNAL_API_COMMAND_LOG_MODE", "disabled");
   setValue("STREAM_ACK_INTAKE_STORE", "inmemory");
   setDefault("STREAM_ACK_INMEMORY_INTAKE_MAX_ENTRIES", "100000");
   setDefault("STREAM_ACK_INMEMORY_INTAKE_SHARDS", "256");
@@ -445,9 +397,4 @@ function appendProfiles(raw, additions) {
     profiles.add(addition);
   }
   return [...profiles].join(",");
-}
-
-function parsePositiveInt(value, fallback) {
-  const parsed = Number.parseInt(String(value ?? ""), 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }

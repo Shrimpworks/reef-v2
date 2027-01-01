@@ -65,11 +65,11 @@ object RuntimeDataSources {
 
     private fun defaultMaximumPoolSize(poolName: String, globalDefault: Int): Int {
         return when (poolName) {
-            "command-log", "default" -> globalDefault
-            "runtime", "async-runtime" -> globalDefault.coerceAtMost(16)
+            "default" -> globalDefault
+            "runtime" -> globalDefault.coerceAtMost(16)
             "stream-intake" -> globalDefault.coerceAtLeast(32)
             "stream-runtime" -> globalDefault.coerceAtLeast(24)
-            "runtime-projection", "async-runtime-projection" -> globalDefault.coerceAtMost(16)
+            "runtime-projection" -> globalDefault.coerceAtMost(16)
             "stream-runtime-projection" -> globalDefault.coerceAtLeast(24)
             "command-capture", "idempotency" -> globalDefault.coerceAtMost(8)
             "admin-runtime" -> globalDefault.coerceAtMost(4)
@@ -80,10 +80,9 @@ object RuntimeDataSources {
     private fun defaultMinimumIdle(poolName: String, globalDefault: Int, maximumPoolSize: Int): Int {
         val roleDefault = when (poolName) {
             "default" -> globalDefault
-            "command-log" -> globalDefault.coerceAtMost(8)
-            "runtime", "async-runtime" -> globalDefault.coerceAtMost(4)
+            "runtime" -> globalDefault.coerceAtMost(4)
             "stream-intake", "stream-runtime", "stream-runtime-projection" -> globalDefault.coerceAtLeast(8)
-            "runtime-projection", "async-runtime-projection" -> globalDefault.coerceAtMost(4)
+            "runtime-projection" -> globalDefault.coerceAtMost(4)
             else -> globalDefault.coerceAtMost(2)
         }
         return roleDefault.coerceIn(0, maximumPoolSize)

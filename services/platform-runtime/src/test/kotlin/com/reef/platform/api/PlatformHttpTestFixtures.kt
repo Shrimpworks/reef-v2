@@ -30,13 +30,6 @@ internal class RecordingCommandCaptureStore : CommandCaptureStore {
         lastReceivedPayload = requestPayload
     }
 
-    override fun markProcessing(
-        clientId: String,
-        route: String,
-        idempotencyKey: String
-    ) {
-    }
-
     override fun markCompleted(
         clientId: String,
         route: String,

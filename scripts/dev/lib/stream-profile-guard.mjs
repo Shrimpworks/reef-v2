@@ -19,7 +19,6 @@ export function validateStreamProfile(profileName, options = {}) {
   expect("RUNTIME_PERSISTENCE", "noop", issues);
   expect("EXTERNAL_API_IDEMPOTENCY_STORE", "inmemory", issues);
   expect("EXTERNAL_API_COMMAND_CAPTURE_MODE", "disabled", issues);
-  expect("EXTERNAL_API_COMMAND_LOG_MODE", "disabled", issues);
   expect("STREAM_ACK_INTAKE_STORE", "inmemory", issues);
   expect("PLATFORM_HTTP_SERVER", "netty", issues);
   expect("MATCHING_ENGINE_DIRECT_STREAM_ENABLED", "true", issues);

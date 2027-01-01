@@ -14,27 +14,22 @@ import kotlin.test.assertTrue
 class PlatformHttpReadApiBoundaryTest : PlatformHttpBoundaryTestSupport() {
     @Test
     fun defaultMemoryCanonicalProjectorUsesConfiguredCapturedSource() {
-        val sources = listOf(
-            InMemoryCommandCaptureStore(),
-            CommandLogCommandCaptureStore(InMemoryCommandCaptureStore(), InMemoryCommandLogStore())
-        )
-        sources.forEach { captured ->
-            val persistence = InMemoryRuntimePersistence()
-            val api = PlatformApi(OrderApplicationService(runtimePersistence = persistence))
-            val server = PlatformHttpServer(
-                port = 0, api = api, boundary = ExternalApiBoundary(),
-                idempotencyStore = InMemoryIdempotencyStore(),
-                idempotencyRetentionPolicy = DefaultIdempotencyRetentionPolicy(),
-                commandCaptureStore = captured
-            ).start()
-            try {
-                com.reef.platform.infrastructure.persistence.assertCanonicalRunOrderLifecycleIsolation(persistence) { commandId, payload ->
-                    val route = if (JsonCodec.parseObject(payload).string("commandType") == "CancelOrder") "/orders/cancel" else "/orders/modify"
-                    captured.reserveReceived("client", route, commandId, commandId, payload)
-                }
-            } finally {
-                server.stop(0)
+        val captured = InMemoryCommandCaptureStore()
+        val persistence = InMemoryRuntimePersistence()
+        val api = PlatformApi(OrderApplicationService(runtimePersistence = persistence))
+        val server = PlatformHttpServer(
+            port = 0, api = api, boundary = ExternalApiBoundary(),
+            idempotencyStore = InMemoryIdempotencyStore(),
+            idempotencyRetentionPolicy = DefaultIdempotencyRetentionPolicy(),
+            commandCaptureStore = captured
+        ).start()
+        try {
+            com.reef.platform.infrastructure.persistence.assertCanonicalRunOrderLifecycleIsolation(persistence) { commandId, payload ->
+                val route = if (JsonCodec.parseObject(payload).string("commandType") == "CancelOrder") "/orders/cancel" else "/orders/modify"
+                captured.reserveReceived("client", route, commandId, commandId, payload)
             }
+        } finally {
+            server.stop(0)
         }
     }
 

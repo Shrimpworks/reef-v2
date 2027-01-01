@@ -186,7 +186,7 @@ fun defaultBoundaryHooks(
         boundaryRejectionLog = boundaryRejectionLog,
         idempotencyStore = idempotencyStore,
         idempotencyRetentionPolicy = retentionPolicy,
-        commandCaptureStore = defaultCommandCaptureStore(commandProcessingMode, lookup),
+        commandCaptureStore = defaultCommandCaptureStore(lookup),
         commandProcessingMode = commandProcessingMode
     )
 }

@@ -70,8 +70,6 @@ const dbDiagnosticsSchemas = parseCsvStrings(
   env("DEV_STRESS_DB_SCHEMAS", env("DEV_STRESS_DB_SCHEMA", defaultDiagnosticSchemas.join(","))),
 );
 const dbDiagnosticsLogSince = env("DEV_STRESS_DB_LOG_SINCE", "30m");
-const captureCommandAccounting = env("DEV_STRESS_CAPTURE_COMMAND_ACCOUNTING", "1") !== "0";
-const failOnAccountingGap = env("DEV_STRESS_FAIL_ON_ACCOUNTING_GAP", "0") === "1";
 const captureHotPath = env("DEV_STRESS_CAPTURE_HOT_PATH", "1") !== "0";
 const captureStreamAckHealth = env("DEV_STRESS_CAPTURE_STREAM_ACK_HEALTH", "1") !== "0";
 const captureStreamAckWorkerStats = env("DEV_STRESS_CAPTURE_STREAM_ACK_WORKERS", "0") === "1";
@@ -439,7 +437,6 @@ async function runStressStep({ runtimeUrl, duration, workers, rate, rateSchedule
   console.log(`step rate=${rate} rps workers=${workers} runId=${runId}`);
   const runtimeBefore = captureStreamAckProjectorStats ? await collectBenchmarkRuntimeSnapshot() : null;
   const timingBefore = captureVenueEventMaterializerStats ? await sampleMaterializerTiming() : [];
-  const beforeAccounting = captureCommandAccounting ? await sampleCommandAccounting(runtimeUrl, runId) : null;
   const beforeStreamAckHealth = captureStreamAckHealth ? await sampleStreamAckHealth(runtimeUrl) : null;
   const beforeStreamWorkers = captureStreamAckWorkerStats ? await sampleStreamAckWorkers() : null;
   const beforeProjector = captureStreamAckProjectorStats ? await sampleStreamAckProjectors() : null;
@@ -500,10 +497,6 @@ async function runStressStep({ runtimeUrl, duration, workers, rate, rateSchedule
       { cwd: "services/simulator" },
     );
   } finally {
-    if (captureCommandAccounting) {
-      const afterAccounting = await sampleCommandAccounting(runtimeUrl, runId);
-      attachCommandAccounting({ reportOut, duration, runId, beforeAccounting, afterAccounting });
-    }
     if (captureStreamAckHealth) {
       const afterStreamAckHealth = await sampleStreamAckHealth(runtimeUrl);
       attachStreamAckHealth({ reportOut, beforeStreamAckHealth, afterStreamAckHealth });
@@ -602,7 +595,6 @@ async function buildStressRunMetadata() {
       minSuccessRatePct,
     },
     diagnostics: {
-      commandAccounting: captureCommandAccounting,
       hotPath: captureHotPath,
       dbDiagnostics: captureDbDiagnostics,
       streamAckHealth: captureStreamAckHealth,
@@ -660,15 +652,6 @@ function inferStressRunProfile() {
   if (captureStreamDirectStats) return "direct-nodb";
   if (captureStreamAckWorkerStats || captureStreamAckProjectorStats) return "stream-ack";
   return "custom";
-}
-
-async function sampleCommandAccounting(runtimeUrl, runId) {
-  const encodedRunId = encodeURIComponent(runId);
-  return requestAppProbe({
-    name: "runtime.commandAccounting",
-    url: `${runtimeUrl}/internal/commands/accounting?runId=${encodedRunId}`,
-    captureJson: true,
-  });
 }
 
 async function sampleStreamAckHealth(runtimeUrl) {
@@ -1993,61 +1976,6 @@ function streamWorkerPartitionDeltas(before, after, durationSeconds) {
     .sort((a, b) => a.partition - b.partition);
 }
 
-function attachCommandAccounting({ reportOut, duration, runId, beforeAccounting, afterAccounting }) {
-  try {
-    const report = JSON.parse(readFileSync(reportOut, "utf8"));
-    const before = beforeAccounting?.json ?? null;
-    const after = afterAccounting?.json ?? null;
-    const durationSeconds = Number(report.durationSeconds ?? 0) || parseDurationSeconds(duration);
-    const delta = commandAccountingDelta(before, after, durationSeconds);
-    report.commandAccounting = {
-      runId,
-      before,
-      after,
-      delta,
-      probes: {
-        before: accountingProbeSummary(beforeAccounting),
-        after: accountingProbeSummary(afterAccounting),
-      },
-    };
-    writeFileSync(reportOut, JSON.stringify(report, null, 2));
-    if (delta) {
-      console.log(
-        `  command-accounting acceptedDelta=${delta.acceptedDelta} terminalDelta=${delta.terminalDelta} active=${delta.activeAfter} gap=${delta.accountingGapAfter} completedRps=${delta.completedRps.toFixed(2)}`,
-      );
-      if (failOnAccountingGap && delta.accountingGapAfter !== 0) {
-        throw new Error(`command accounting gap for run ${runId}: ${delta.accountingGapAfter}`);
-      }
-    }
-  } catch (error) {
-    if (failOnAccountingGap) {
-      throw error;
-    }
-    console.warn(`  command-accounting unavailable: ${error?.message ?? error}`);
-  }
-}
-
-function commandAccountingDelta(before, after, durationSeconds) {
-  if (!before?.available || !after?.available) return null;
-  const acceptedDelta = Number(after.accepted ?? 0) - Number(before.accepted ?? 0);
-  const completedDelta = Number(after.completed ?? 0) - Number(before.completed ?? 0);
-  const failedDelta = Number(after.failed ?? 0) - Number(before.failed ?? 0);
-  const terminalDelta = completedDelta + failedDelta;
-  return {
-    acceptedDelta,
-    completedDelta,
-    failedDelta,
-    terminalDelta,
-    activeAfter: Number(after.active ?? 0),
-    receivedAfter: Number(after.received ?? 0),
-    processingAfter: Number(after.processing ?? 0),
-    staleProcessingAfter: Number(after.staleProcessing ?? 0),
-    accountingGapAfter: Number(after.accountingGap ?? 0),
-    acceptedRps: durationSeconds > 0 ? acceptedDelta / durationSeconds : 0,
-    completedRps: durationSeconds > 0 ? terminalDelta / durationSeconds : 0,
-  };
-}
-
 function accountingProbeSummary(probe) {
   if (!probe) return null;
   return {
@@ -2238,7 +2166,6 @@ async function sampleAppEndpoints(sampledAt, runtimeUrl, engineUrl) {
     { name: "runtime.metrics", url: `${runtimeUrl}/actuator/prometheus` },
     { name: "runtime.hotPath", url: `${runtimeUrl}/internal/perf/hot-path`, captureJson: true },
     { name: "runtime.dbPools", url: `${runtimeUrl}/internal/perf/db-pools`, captureJson: true },
-    { name: "runtime.asyncCommands", url: `${runtimeUrl}/internal/commands/async/stats`, captureJson: true },
     { name: "runtime.streamAckHealth", url: `${runtimeUrl}/internal/stream-ack/health`, captureJson: true },
     { name: "runtime.streamAckWorkers", url: `${runtimeUrl}/internal/stream-ack/worker/stats`, captureJson: true },
     ...streamAckProjectorUrls.flatMap((baseUrl, index) => [

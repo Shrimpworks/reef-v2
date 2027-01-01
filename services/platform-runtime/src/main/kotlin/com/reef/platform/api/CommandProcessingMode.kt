@@ -2,10 +2,7 @@ package com.reef.platform.api
 
 enum class CommandProcessingMode(val configValue: String) {
     SyncResult("sync-result"),
-    CapturedSyncEngine("captured-sync-engine"),
-    CapturedAck("captured-ack"),
-    StreamAck("stream-ack"),
-    AcceptedAsync("accepted-async");
+    StreamAck("stream-ack");
 
     companion object {
         fun from(raw: String?): CommandProcessingMode {

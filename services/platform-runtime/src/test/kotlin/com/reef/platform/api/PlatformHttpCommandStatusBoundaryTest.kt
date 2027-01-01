@@ -14,43 +14,6 @@ import kotlin.test.assertTrue
 
 class PlatformHttpCommandStatusBoundaryTest : PlatformHttpBoundaryTestSupport() {
     @Test
-    fun apiV1CommandStatusEndpointReturnsCapturedCommandState() {
-        val commandLogStore = InMemoryCommandLogStore()
-        val captureStore = CommandLogCommandCaptureStore(
-            delegate = NoopCommandCaptureStore(),
-            commandLogStore = commandLogStore,
-            commandProcessingMode = CommandProcessingMode.CapturedSyncEngine
-        )
-        val server = testServerWithGateway(
-            gateway = EchoOrderEngineGateway(),
-            captureStore = captureStore,
-            commandProcessingMode = CommandProcessingMode.CapturedSyncEngine
-        )
-        try {
-            val response = post(
-                port = server.address.port,
-                path = "/api/v1/orders/submit",
-                headers = mapOf(
-                    "X-Client-Id" to "client-1",
-                    "Idempotency-Key" to "idem-status-1"
-                ),
-                body = validSubmitBody("cmd-status-1", "trace-status-1", "ord-status-1")
-            )
-            val status = get(server.address.port, "/api/v1/commands/cmd-status-1", headers = apiReadHeaders())
-
-            assertEquals(200, response.status)
-            assertEquals(200, status.status)
-            assertContains(status.body, "\"commandId\":\"cmd-status-1\"")
-            assertContains(status.body, "\"status\":\"COMPLETED\"")
-            assertContains(status.body, "\"internalStatus\":\"COMPLETED\"")
-            assertContains(status.body, "\"processingMode\":\"captured-sync-engine\"")
-            assertContains(status.body, "\"responseStatus\":200")
-        } finally {
-            server.stop(0)
-        }
-    }
-
-    @Test
     fun apiV1CommandStatusEndpointPrefersCanonicalCommandOutcome() {
         val persistence = InMemoryRuntimePersistence()
         persistence.materializeVenueEventBatch(
@@ -60,16 +23,10 @@ class PlatformHttpCommandStatusBoundaryTest : PlatformHttpBoundaryTestSupport() 
                 resultStatus = "accepted"
             )
         )
-        val commandLogStore = InMemoryCommandLogStore()
-        val captureStore = CommandLogCommandCaptureStore(
-            delegate = NoopCommandCaptureStore(),
-            commandLogStore = commandLogStore,
-            commandProcessingMode = CommandProcessingMode.CapturedSyncEngine
-        )
+        val captureStore = InMemoryCommandCaptureStore()
         val server = testServerWithGateway(
             gateway = EchoOrderEngineGateway(),
             captureStore = captureStore,
-            commandProcessingMode = CommandProcessingMode.CapturedSyncEngine,
             runtimePersistence = persistence
         )
         try {
@@ -222,16 +179,10 @@ class PlatformHttpCommandStatusBoundaryTest : PlatformHttpBoundaryTestSupport() 
 
     @Test
     fun apiV1CommandStatusRejectsMismatchedReadPrincipal() {
-        val commandLogStore = InMemoryCommandLogStore()
-        val captureStore = CommandLogCommandCaptureStore(
-            delegate = NoopCommandCaptureStore(),
-            commandLogStore = commandLogStore,
-            commandProcessingMode = CommandProcessingMode.CapturedSyncEngine
-        )
+        val captureStore = InMemoryCommandCaptureStore()
         val server = testServerWithGateway(
             gateway = EchoOrderEngineGateway(),
-            captureStore = captureStore,
-            commandProcessingMode = CommandProcessingMode.CapturedSyncEngine
+            captureStore = captureStore
         )
         try {
             val submit = post(
@@ -309,12 +260,7 @@ class PlatformHttpCommandStatusBoundaryTest : PlatformHttpBoundaryTestSupport() 
 
     @Test
     fun apiV1CommandStatusUsesHeaderScopeForStreamCancelReference() {
-        val commandLogStore = InMemoryCommandLogStore()
-        val captureStore = CommandLogCommandCaptureStore(
-            delegate = NoopCommandCaptureStore(),
-            commandLogStore = commandLogStore,
-            commandProcessingMode = CommandProcessingMode.StreamAck
-        )
+        val captureStore = InMemoryCommandCaptureStore()
         val publisher = RecordingStreamCommandPublisher()
         val server = testServerWithGateway(
             gateway = EchoOrderEngineGateway(),
@@ -411,12 +357,7 @@ class PlatformHttpCommandStatusBoundaryTest : PlatformHttpBoundaryTestSupport() 
 
     @Test
     fun apiV1CommandStatusUsesAuthenticatedTokenScopeForParticipantStatus() {
-        val commandLogStore = InMemoryCommandLogStore()
-        val captureStore = CommandLogCommandCaptureStore(
-            delegate = NoopCommandCaptureStore(),
-            commandLogStore = commandLogStore,
-            commandProcessingMode = CommandProcessingMode.CapturedSyncEngine
-        )
+        val captureStore = InMemoryCommandCaptureStore()
         val boundary = ExternalApiBoundary(
             authHook = StaticTokenAuthHook(
                 mapOf(
@@ -433,8 +374,7 @@ class PlatformHttpCommandStatusBoundaryTest : PlatformHttpBoundaryTestSupport() 
         val server = testServerWithGateway(
             gateway = EchoOrderEngineGateway(),
             boundary = boundary,
-            captureStore = captureStore,
-            commandProcessingMode = CommandProcessingMode.CapturedSyncEngine
+            captureStore = captureStore
         )
         try {
             val submit = post(
@@ -508,36 +448,8 @@ class PlatformHttpCommandStatusBoundaryTest : PlatformHttpBoundaryTestSupport() 
     }
 
     @Test
-    fun capturedModesRequireCommandStatusLookup() {
-        val server = testServerWithGateway(
-            gateway = EchoOrderEngineGateway(),
-            captureStore = NoopCommandCaptureStore(),
-            commandProcessingMode = CommandProcessingMode.CapturedAck
-        )
-        try {
-            val response = post(
-                port = server.address.port,
-                path = "/api/v1/orders/submit",
-                headers = mapOf(
-                    "X-Client-Id" to "client-1",
-                    "Idempotency-Key" to "idem-no-status"
-                ),
-                body = validSubmitBody("cmd-no-status", "trace-no-status", "ord-no-status")
-            )
-
-            assertEquals(503, response.status)
-            assertContains(response.body, "\"error\":\"command status unavailable\"")
-        } finally {
-            server.stop(0)
-        }
-    }
-
-    @Test
     fun apiV1CommandStatusEndpointReturnsNotFoundForUnknownCommand() {
-        val captureStore = CommandLogCommandCaptureStore(
-            delegate = NoopCommandCaptureStore(),
-            commandLogStore = InMemoryCommandLogStore()
-        )
+        val captureStore = InMemoryCommandCaptureStore()
         val server = testServerWithGateway(
             gateway = EchoOrderEngineGateway(),
             captureStore = captureStore

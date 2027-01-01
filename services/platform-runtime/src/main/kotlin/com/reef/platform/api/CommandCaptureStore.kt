@@ -3,7 +3,6 @@ package com.reef.platform.api
 import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.PostgresSchemaRequirements
 import com.reef.platform.infrastructure.persistence.PostgresSchemaValidator
-import com.reef.platform.infrastructure.diagnostics.HotPathMetrics
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.util.UUID
@@ -34,13 +33,6 @@ interface CommandCaptureStore {
         requestPayload: String
     )
 
-    fun markProcessing(
-        clientId: String,
-        route: String,
-        idempotencyKey: String
-    ) {
-    }
-
     fun markCompleted(
         clientId: String,
         route: String,
@@ -66,16 +58,6 @@ data class CommandCaptureReceipt(
     companion object {
         val Accepted = CommandCaptureReceipt(accepted = true)
     }
-}
-
-interface CapturedCommandQueue {
-    fun claimReceivedCommands(limit: Int): List<CommandLogRecord>
-    fun statusCounts(): Map<CommandLogStatus, Long>
-    fun accountingSnapshot(runId: String = ""): CommandLogAccountingSnapshot
-    fun markCommandProcessing(commandId: String)
-    fun markCommandCompleted(commandId: String, responseStatus: Int, responsePayloadJson: String)
-    fun markCommandFailed(commandId: String, responseStatus: Int, errorMessage: String)
-    fun markCommandTerminal(updates: List<CommandTerminalUpdate>)
 }
 
 class NoopCommandCaptureStore : CommandCaptureStore {
@@ -278,176 +260,6 @@ class InMemoryCommandCaptureStore : CommandCaptureStore, CommandStatusLookup, Ca
             participantId = commandStatusParticipantId(requestPayload),
             source = "command_capture"
         )
-    }
-}
-
-class CommandLogCommandCaptureStore(
-    private val delegate: CommandCaptureStore,
-    private val commandLogStore: CommandLogStore,
-    private val commandProcessingMode: CommandProcessingMode = CommandProcessingMode.SyncResult,
-    private val clock: () -> Instant = { Instant.now() }
-) : CommandCaptureStore, CommandStatusLookup, CapturedCommandQueue, CapturedCommandPayloadLookup {
-    override fun reserveReceived(
-        clientId: String,
-        route: String,
-        idempotencyKey: String,
-        correlationId: String,
-        requestPayload: String
-    ): CommandCaptureReceipt {
-        val record = HotPathMetrics.time("api.commandCapture.buildRecord") {
-            newCommandLogRecord(clientId, route, idempotencyKey, correlationId, requestPayload)
-        }
-        val appendResult = HotPathMetrics.time("api.commandLog.append") {
-            commandLogStore.append(record)
-        }
-        if (!appendResult.appended) {
-            return CommandCaptureReceipt(
-                accepted = false,
-                existingCommandStatus = appendResult.record.toStatusView(commandProcessingMode)
-            )
-        }
-        delegate.captureReceived(clientId, route, idempotencyKey, correlationId, requestPayload)
-        return CommandCaptureReceipt.Accepted
-    }
-
-    override fun captureReceived(
-        clientId: String,
-        route: String,
-        idempotencyKey: String,
-        correlationId: String,
-        requestPayload: String
-    ) {
-        reserveReceived(clientId, route, idempotencyKey, correlationId, requestPayload)
-    }
-
-    override fun markProcessing(clientId: String, route: String, idempotencyKey: String) {
-        commandLogStore.findByIdempotency(clientId, route, idempotencyKey)?.let { record ->
-            commandLogStore.markProcessing(record.commandId)
-        }
-        delegate.markProcessing(clientId, route, idempotencyKey)
-    }
-
-    override fun markCompleted(
-        clientId: String,
-        route: String,
-        idempotencyKey: String,
-        responseStatus: Int,
-        responsePayload: String
-    ) {
-        commandLogStore.findByIdempotency(clientId, route, idempotencyKey)?.let { record ->
-            commandLogStore.markCompleted(record.commandId, responseStatus, payloadJson(responsePayload))
-        }
-        delegate.markCompleted(clientId, route, idempotencyKey, responseStatus, responsePayload)
-    }
-
-    override fun markFailed(
-        clientId: String,
-        route: String,
-        idempotencyKey: String,
-        responseStatus: Int,
-        errorClass: String,
-        errorMessage: String
-    ) {
-        commandLogStore.findByIdempotency(clientId, route, idempotencyKey)?.let { record ->
-            commandLogStore.markFailed(record.commandId, responseStatus, errorMessage)
-        }
-        delegate.markFailed(clientId, route, idempotencyKey, responseStatus, errorClass, errorMessage)
-    }
-
-    override fun capturedCommandPayloadJson(commandId: String): String? {
-        return commandLogStore.findByCommandId(commandId)?.payloadJson
-    }
-
-    override fun findCommandStatus(commandId: String): CommandStatusView? {
-        return commandLogStore.findByCommandId(commandId)?.toStatusView(commandProcessingMode)
-    }
-
-    override fun findCommandStatus(clientId: String, route: String, idempotencyKey: String): CommandStatusView? {
-        return commandLogStore.findByIdempotency(clientId, route, idempotencyKey)?.toStatusView(commandProcessingMode)
-    }
-
-    override fun claimReceivedCommands(limit: Int): List<CommandLogRecord> {
-        return commandLogStore.claimReceived(limit)
-    }
-
-    override fun statusCounts(): Map<CommandLogStatus, Long> {
-        return commandLogStore.statusCounts()
-    }
-
-    override fun accountingSnapshot(runId: String): CommandLogAccountingSnapshot {
-        return commandLogStore.accountingSnapshot(runId)
-    }
-
-    override fun markCommandProcessing(commandId: String) {
-        commandLogStore.markProcessing(commandId)
-    }
-
-    override fun markCommandCompleted(commandId: String, responseStatus: Int, responsePayloadJson: String) {
-        commandLogStore.markCompleted(commandId, responseStatus, responsePayloadJson)
-    }
-
-    override fun markCommandFailed(commandId: String, responseStatus: Int, errorMessage: String) {
-        commandLogStore.markFailed(commandId, responseStatus, errorMessage)
-    }
-
-    override fun markCommandTerminal(updates: List<CommandTerminalUpdate>) {
-        commandLogStore.markTerminal(updates)
-    }
-
-    private fun commandId(clientId: String, route: String, idempotencyKey: String, payload: JsonDocument?): String {
-        return commandIdFromParsedPayloadOrKey(clientId, route, idempotencyKey, payload)
-    }
-
-    private fun newCommandLogRecord(
-        clientId: String,
-        route: String,
-        idempotencyKey: String,
-        correlationId: String,
-        requestPayload: String
-    ): CommandLogRecord {
-        val parsedPayload = parsePayloadOrNull(requestPayload)
-        return CommandLogRecord(
-            commandId = commandId(clientId, route, idempotencyKey, parsedPayload),
-            clientId = clientId,
-            route = route,
-            idempotencyKey = idempotencyKey,
-            traceId = parsedPayload?.string("traceId").orEmpty().ifBlank { correlationId },
-            correlationId = parsedPayload?.string("correlationId").orEmpty().ifBlank { correlationId },
-            actorId = parsedPayload?.string("actorId").orEmpty().ifBlank { clientId },
-            commandType = commandType(route),
-            runId = parsedPayload?.string("runId").orEmpty()
-                .ifBlank { parsedPayload?.string("scenarioRunId").orEmpty() },
-            runKind = parsedPayload?.string("runKind").orEmpty(),
-            scenarioId = parsedPayload?.string("scenarioId").orEmpty(),
-            receivedAt = clock(),
-            payloadJson = payloadJson(requestPayload, parsedPayload)
-        )
-    }
-
-    private fun parsePayloadOrNull(requestPayload: String): JsonDocument? {
-        return try {
-            JsonCodec.parseObject(requestPayload)
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-    }
-
-    private fun payloadJson(requestPayload: String, parsedPayload: JsonDocument?): String {
-        if (parsedPayload != null) return requestPayload
-        return JsonCodec.writeObject("rawPayload" to requestPayload)
-    }
-
-    private fun payloadJson(requestPayload: String): String {
-        return payloadJson(requestPayload, parsePayloadOrNull(requestPayload))
-    }
-
-    private fun commandType(route: String): String {
-        return when {
-            route.endsWith("/orders/submit") -> "SubmitOrder"
-            route.endsWith("/orders/cancel") -> "CancelOrder"
-            route.endsWith("/orders/modify") -> "ModifyOrder"
-            else -> "UnknownCommand"
-        }
     }
 }
 
@@ -714,40 +526,19 @@ class PostgresCommandCaptureStore(
     private fun connection() = dataSource.connection
 }
 
-fun defaultCommandCaptureStore(
-    commandProcessingMode: CommandProcessingMode = CommandProcessingMode.fromEnv()
-): CommandCaptureStore {
-    return defaultCommandCaptureStore(commandProcessingMode) { key -> System.getenv(key) }
+fun defaultCommandCaptureStore(): CommandCaptureStore {
+    return defaultCommandCaptureStore { key -> System.getenv(key) }
 }
 
 internal fun defaultCommandCaptureStore(
-    commandProcessingMode: CommandProcessingMode = CommandProcessingMode.SyncResult,
     lookup: (String) -> String?
 ): CommandCaptureStore {
     val mode = (lookup("EXTERNAL_API_COMMAND_CAPTURE_MODE") ?: "postgres").trim().lowercase()
-    val captureStore = when (mode) {
+    return when (mode) {
         "disabled", "off", "none" -> NoopCommandCaptureStore()
         "inmemory" -> InMemoryCommandCaptureStore()
         else -> {
             PostgresCommandCaptureStore(runtimeDbDataSourceFromEnv("command-capture", lookup))
         }
-    }
-    return when (val commandLogMode = (lookup("EXTERNAL_API_COMMAND_LOG_MODE") ?: "disabled").trim().lowercase()) {
-        "disabled", "off", "none" -> captureStore
-        "inmemory" -> CommandLogCommandCaptureStore(
-            delegate = captureStore,
-            commandLogStore = InMemoryCommandLogStore(),
-            commandProcessingMode = commandProcessingMode
-        )
-        "postgres" -> {
-            CommandLogCommandCaptureStore(
-                delegate = captureStore,
-                commandLogStore = PostgresCommandLogStore(
-                    runtimeDbDataSourceFromEnv("command-log", lookup)
-                ),
-                commandProcessingMode = commandProcessingMode
-            )
-        }
-        else -> throw IllegalArgumentException("Unsupported EXTERNAL_API_COMMAND_LOG_MODE: $commandLogMode")
     }
 }

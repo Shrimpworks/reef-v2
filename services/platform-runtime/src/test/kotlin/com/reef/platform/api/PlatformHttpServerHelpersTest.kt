@@ -131,6 +131,5 @@ class PlatformHttpServerHelpersTest {
         assertEquals(100L, deps.streamCommandBackpressureSampleMs)
         assertEquals(CommandProcessingMode.SyncResult, deps.commandProcessingMode)
         assertTrue(deps.commandStatusLookup === deps.commandCaptureStore)
-        assertEquals(null, deps.capturedCommandQueue)
     }
 }

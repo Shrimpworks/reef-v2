@@ -89,9 +89,7 @@ External boundary config:
 - `EXTERNAL_API_REFERENCE_DATA_CACHE_TTL_MS` (default `1000`) bounds how long submit hot paths reuse instrument/participant/account validation results before rechecking persistence.
 - `EXTERNAL_API_IDEMPOTENCY_STORE=inmemory|postgres` (default `inmemory`)
 - `EXTERNAL_API_COMMAND_CAPTURE_MODE=postgres|inmemory|disabled` (default `postgres`)
-- `EXTERNAL_API_COMMAND_LOG_MODE=disabled|postgres|inmemory` (default `disabled`; `postgres` appends inbound `/api/v1` commands to `command_log.commands`)
-- `EXTERNAL_API_COMMAND_PROCESSING_MODE=sync-result|captured-sync-engine|captured-ack|stream-ack|accepted-async` (default `sync-result`; captured modes require command-log capture, `stream-ack` requires the configured JetStream or Kafka-compatible durable provider, and `accepted-async` is an in-memory no-DB isolation mode)
-- `EXTERNAL_API_ACCEPTED_ASYNC_LANES`, `EXTERNAL_API_ACCEPTED_ASYNC_QUEUE_CAPACITY`, `EXTERNAL_API_ACCEPTED_ASYNC_IN_FLIGHT_PER_LANE`, and `EXTERNAL_API_ACCEPTED_ASYNC_OFFER_TIMEOUT_MS` tune the no-DB accepted-async submit intake. The default in-flight window is `32` per lane to avoid flooding the engine stream. `EXTERNAL_API_ACCEPTED_ASYNC_OFFER_TIMEOUT_MS` above `0` blocks the calling HTTP application thread waiting for lane capacity; `EXTERNAL_API_ACCEPTED_ASYNC_OFFER_WAIT_MAX_CONCURRENCY` (default `8`) bounds how many application threads can be parked in that wait at once, so a backpressure spike fails fast as `429` instead of exhausting the shared HTTP thread pool. `EXTERNAL_API_ACCEPTED_ASYNC_STATUS_RETENTION_MAX_RECORDS` (default `1000000`) and `EXTERNAL_API_ACCEPTED_ASYNC_STATUS_RETENTION_TTL_MS` (default `900000`) bound in-memory command status/idempotency retention.
+- `EXTERNAL_API_COMMAND_PROCESSING_MODE=sync-result|stream-ack` (default `sync-result`, which waits for the engine; `stream-ack` is the fast path and requires the configured JetStream or Kafka-compatible durable provider)
 - `RUNTIME_PERSISTENCE=inmemory|postgres|noop` (`noop` is benchmark-only: keeps reference/auth setup data but drops command outcomes, orders, trades, events, canonical facts, and projections)
 - `STREAM_ACK_INTAKE_STORE=postgres|inmemory` selects stream-ack idempotency/intake reservation storage. For no-DB long soaks with `inmemory`, keep `STREAM_ACK_INMEMORY_INTAKE_MAX_ENTRIES` positive to bound replay-window memory and use `STREAM_ACK_INMEMORY_INTAKE_SHARDS` to reduce monitor contention.
 - `STREAM_ACK_PUBLISHER=stream|log|noop` selects the stream-ack publisher override. `noop` is benchmark-only and must not be used for durable acceptance claims because the response no longer proves broker append.
@@ -100,7 +98,7 @@ External boundary config:
 - `RUNTIME_DB_BOOTSTRAP_MODE=compat|validate` (Docker/local default `validate`; use `compat` only for local repair/debug)
 
 Command status lookup:
-- `GET /api/v1/commands/{commandId}` returns command status when command-log capture is enabled.
+- `GET /api/v1/commands/{commandId}` returns command status from the materialized outcome, the event batch, the stream reference or the command capture, whichever is furthest along.
 
 Operational stats endpoint:
 - `GET /internal/boundary/abuse/stats` (returns breaker mode/config and counters: `trips`, `blocks`, `releases`, `activeBlockedClients`)

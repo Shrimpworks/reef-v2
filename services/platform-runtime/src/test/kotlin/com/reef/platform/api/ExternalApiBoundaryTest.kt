@@ -477,9 +477,8 @@ class ExternalApiBoundaryTest {
         val hooks = defaultBoundaryHooks(
             mapLookup(
                 "EXTERNAL_API_DEPLOYMENT_PROFILE" to "test",
-                "EXTERNAL_API_COMMAND_PROCESSING_MODE" to "captured-ack",
-                "EXTERNAL_API_COMMAND_CAPTURE_MODE" to "inmemory",
-                "EXTERNAL_API_COMMAND_LOG_MODE" to "disabled"
+                "EXTERNAL_API_COMMAND_PROCESSING_MODE" to "stream-ack",
+                "EXTERNAL_API_COMMAND_CAPTURE_MODE" to "inmemory"
             )
         )
 
@@ -492,7 +491,7 @@ class ExternalApiBoundaryTest {
         assertTrue(hooks.boundaryRejectionLog is NoopBoundaryRejectionLog)
         assertTrue(hooks.idempotencyStore is InMemoryIdempotencyStore)
         assertTrue(hooks.commandCaptureStore is InMemoryCommandCaptureStore)
-        assertEquals(CommandProcessingMode.CapturedAck, hooks.commandProcessingMode)
+        assertEquals(CommandProcessingMode.StreamAck, hooks.commandProcessingMode)
     }
 
     @Test
@@ -525,7 +524,6 @@ class ExternalApiBoundaryTest {
                 "EXTERNAL_API_ACCOUNT_RISK_BACKPRESSURE_ACCOUNTS" to "slow-account",
                 "EXTERNAL_API_ACCOUNT_RISK_DISABLED_BOTS" to "disabled-bot",
                 "EXTERNAL_API_COMMAND_CAPTURE_MODE" to "inmemory",
-                "EXTERNAL_API_COMMAND_LOG_MODE" to "disabled",
                 "EXTERNAL_API_IDEMPOTENCY_STORE" to "inmemory",
                 "EXTERNAL_API_BOUNDARY_REJECTION_LOG" to "off"
             ),

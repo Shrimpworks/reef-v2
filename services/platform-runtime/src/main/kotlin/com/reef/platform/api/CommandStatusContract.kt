@@ -4,6 +4,13 @@ import com.reef.platform.infrastructure.persistence.CanonicalCommandOutcome
 import com.reef.platform.infrastructure.persistence.CanonicalCommandResult
 import com.reef.platform.infrastructure.persistence.VenueEventBatchCommandReference
 
+enum class CommandLogStatus {
+    RECEIVED,
+    PROCESSING,
+    COMPLETED,
+    FAILED
+}
+
 data class CommandStatusView(
     val commandId: String,
     val clientId: String,
@@ -99,22 +106,6 @@ object CommandStatusResponse {
             CommandLogStatus.FAILED -> "FAILED"
         }
     }
-}
-
-fun CommandLogRecord.toStatusView(processingMode: CommandProcessingMode): CommandStatusView {
-    return CommandStatusView(
-        commandId = commandId,
-        clientId = clientId,
-        route = route,
-        idempotencyKey = idempotencyKey,
-        status = status,
-        processingMode = processingMode,
-        responseStatus = responseStatus,
-        responsePayloadJson = responsePayloadJson,
-        lastError = lastError,
-        participantId = commandStatusParticipantId(payloadJson),
-        source = "command_log"
-    )
 }
 
 fun StreamCommandReference.toStatusView(): CommandStatusView {

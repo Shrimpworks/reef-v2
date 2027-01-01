@@ -36,15 +36,6 @@ internal data class ProjectionDiagnosticsConfig(
 internal class DiagnosticsGateway(
     private val runtimeRole: PlatformRuntimeRole,
     private val commandProcessingMode: CommandProcessingMode,
-    private val acceptedAsyncCommandIntake: AcceptedAsyncCommandIntake?,
-    private val capturedCommandQueue: CapturedCommandQueue?,
-    private val asyncCommandWorkerEnabled: Boolean,
-    private val asyncCommandWorkerThreads: Int,
-    private val asyncCommandWorkerBatchSize: Int,
-    private val asyncCommandWorkerPollMs: Long,
-    private val commandIntakeMaxActive: Long,
-    private val commandIntakeMaxStaleProcessing: Long,
-    private val commandIntakeBackpressureSampleMs: Long,
     private val streamCommandHealthCheck: StreamCommandHealthCheck?,
     private val streamCommandConfig: StreamCommandConfig,
     private val streamCommandMaxStorageUtilization: Double,
@@ -125,113 +116,6 @@ internal class DiagnosticsGateway(
         )
         if (includeProjectedCount) fields.add("projectedCount" to status.projectedCount)
         return JsonCodec.writeObject(*fields.toTypedArray())
-    }
-    fun asyncCommandStatsJson(): String {
-        val acceptedAsyncStats = acceptedAsyncCommandIntake?.stats()
-        val queueCounts = capturedCommandQueue
-            ?.statusCounts()
-            ?.mapKeys { (status, _) -> status.name }
-            ?: emptyMap()
-        val counts = CommandLogStatus.values().associate { status ->
-            status.name to (queueCounts[status.name] ?: 0L)
-        }
-        val metrics = AsyncCommandProcessorMetrics.snapshot()
-        return JsonCodec.writeObject(
-            "enabled" to asyncCommandWorkerEnabled,
-            "processingMode" to commandProcessingMode.configValue,
-            "workerThreads" to asyncCommandWorkerThreads,
-            "batchSize" to asyncCommandWorkerBatchSize,
-            "pollIntervalMs" to asyncCommandWorkerPollMs,
-            "acceptedAsync" to if (acceptedAsyncStats == null) {
-                mapOf("enabled" to false)
-            } else {
-                mapOf(
-                    "enabled" to acceptedAsyncStats.enabled,
-                    "laneCount" to acceptedAsyncStats.laneCount,
-                    "activeLaneCount" to acceptedAsyncStats.activeLaneCount,
-                    "queueCapacityPerLane" to acceptedAsyncStats.queueCapacityPerLane,
-                    "inFlightPerLane" to acceptedAsyncStats.inFlightPerLane,
-                    "queued" to acceptedAsyncStats.queued,
-                    "maxLaneDepth" to acceptedAsyncStats.maxLaneDepth,
-                    "inFlight" to acceptedAsyncStats.inFlight,
-                    "completedWaiting" to acceptedAsyncStats.completedWaiting,
-                    "maxOldestInFlightAgeMs" to acceptedAsyncStats.maxOldestInFlightAgeMs,
-                    "saturatedLaneCount" to acceptedAsyncStats.saturatedLaneCount,
-                    "received" to acceptedAsyncStats.received,
-                    "duplicates" to acceptedAsyncStats.duplicates,
-                    "backpressured" to acceptedAsyncStats.backpressured,
-                    "processing" to acceptedAsyncStats.processing,
-                    "completed" to acceptedAsyncStats.completed,
-                    "failed" to acceptedAsyncStats.failed,
-                    "retainedStatuses" to acceptedAsyncStats.retainedStatuses,
-                    "retentionMaxRecords" to acceptedAsyncStats.retentionMaxRecords,
-                    "retentionTtlMs" to acceptedAsyncStats.retentionTtlMs,
-                    "retentionEvicted" to acceptedAsyncStats.retentionEvicted,
-                    "terminalStatusMaxRecords" to acceptedAsyncStats.terminalStatusMaxRecords,
-                    "terminalStatusTtlMs" to acceptedAsyncStats.terminalStatusTtlMs,
-                    "retainedTerminalStatusRecords" to acceptedAsyncStats.retainedTerminalStatusRecords,
-                    "retainedStatusRecords" to acceptedAsyncStats.retainedStatusRecords,
-                    "statusRecordsEvicted" to acceptedAsyncStats.statusRecordsEvicted,
-                    "lastReceivedAt" to acceptedAsyncStats.lastReceivedAt,
-                    "lastCompletedAt" to acceptedAsyncStats.lastCompletedAt,
-                    "lastFailedAt" to acceptedAsyncStats.lastFailedAt,
-                    "lanes" to acceptedAsyncStats.lanes.map { lane ->
-                        mapOf(
-                            "lane" to lane.lane,
-                            "queued" to lane.queued,
-                            "inFlight" to lane.inFlight,
-                            "completedWaiting" to lane.completedWaiting,
-                            "oldestInFlightAgeMs" to lane.oldestInFlightAgeMs,
-                            "windowSaturated" to lane.windowSaturated,
-                            "received" to lane.received,
-                            "backpressured" to lane.backpressured,
-                            "processing" to lane.processing,
-                            "completed" to lane.completed,
-                            "failed" to lane.failed
-                        )
-                    }
-                )
-            },
-            "intakeBackpressure" to mapOf(
-                "maxActiveCommands" to commandIntakeMaxActive,
-                "maxStaleProcessing" to commandIntakeMaxStaleProcessing,
-                "sampleMs" to commandIntakeBackpressureSampleMs
-            ),
-            "queue" to counts,
-            "metrics" to mapOf(
-                "claimed" to metrics.claimed,
-                "completed" to metrics.completed,
-                "failed" to metrics.failed,
-                "emptyPolls" to metrics.emptyPolls,
-                "lastClaimedAt" to metrics.lastClaimedAt,
-                "lastCompletedAt" to metrics.lastCompletedAt,
-                "lastFailedAt" to metrics.lastFailedAt
-            )
-        )
-    }
-
-    fun commandAccountingJson(runId: String): String {
-        val snapshot = capturedCommandQueue?.accountingSnapshot(runId)
-        if (snapshot == null) {
-            return JsonCodec.writeObject(
-                "available" to false,
-                "runId" to runId,
-                "error" to "captured command queue unavailable"
-            )
-        }
-        return JsonCodec.writeObject(
-            "available" to true,
-            "runId" to snapshot.runId,
-            "accepted" to snapshot.accepted,
-            "received" to snapshot.received,
-            "processing" to snapshot.processing,
-            "completed" to snapshot.completed,
-            "failed" to snapshot.failed,
-            "active" to snapshot.active,
-            "terminal" to snapshot.terminal,
-            "accountingGap" to snapshot.accountingGap,
-            "staleProcessing" to snapshot.staleProcessing
-        )
     }
 
     fun dbPoolStatsJson(): String {

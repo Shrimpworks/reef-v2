@@ -80,23 +80,21 @@ class PostgresRunOrderIsolationIntegrationTest {
         val schema = "run_isolation_${java.util.UUID.randomUUID().toString().replace("-", "")}"
         try {
         val persistence = PostgresRuntimePersistence(source, PostgresRuntimeSqlNames(runtimeSchema = schema), PostgresBootstrapMode.Compat)
-        val commandLog = com.reef.platform.api.PostgresCommandLogStore(source, bootstrapMode = PostgresBootstrapMode.Validate)
         val capturedIds = mutableListOf<String>()
         try {
             assertCanonicalRunOrderLifecycleIsolation(persistence) { commandId, payload ->
-                commandLog.append(
-                    com.reef.platform.api.CommandLogRecord(
-                        commandId = commandId, clientId = "run-isolation", route = "/orders/shared",
-                        idempotencyKey = commandId, traceId = commandId, correlationId = commandId,
-                        actorId = "actor", commandType = com.reef.platform.api.JsonCodec.parseObject(payload).string("commandType"), receivedAt = java.time.Instant.now(),
-                        payloadJson = payload
-                    )
-                )
+                source.connection.use { connection ->
+                    connection.prepareStatement("INSERT INTO command_log.command_payloads (command_id, payload_json) VALUES (?, ?::jsonb)").use { statement ->
+                        statement.setString(1, commandId)
+                        statement.setString(2, payload)
+                        statement.executeUpdate()
+                    }
+                }
                 capturedIds += commandId
             }
         } finally {
             source.connection.use { connection ->
-                connection.prepareStatement("DELETE FROM command_log.commands WHERE command_id = ?").use { statement ->
+                connection.prepareStatement("DELETE FROM command_log.command_payloads WHERE command_id = ?").use { statement ->
                     capturedIds.forEach { statement.setString(1, it); statement.addBatch() }
                     statement.executeBatch()
                 }
@@ -107,5 +105,4 @@ class PostgresRunOrderIsolationIntegrationTest {
             (source as? AutoCloseable)?.close()
         }
     }
-
 }

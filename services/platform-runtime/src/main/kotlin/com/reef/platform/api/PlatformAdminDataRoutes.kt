@@ -43,8 +43,6 @@ internal class PlatformAdminDataRoutes(
         addAll(listOf(
         "/internal/perf/hot-path",
         "/internal/perf/db-pools",
-        "/internal/commands/async/stats",
-        "/internal/commands/accounting",
         "/internal/stream-ack/health",
         "/internal/stream-ack/worker/stats",
         "/internal/venue-event-materializer/stats",
@@ -75,10 +73,6 @@ internal class PlatformAdminDataRoutes(
             }
             "/internal/perf/hot-path" -> hotPathMetrics(method)
             "/internal/perf/db-pools" -> getOnly(method) { diagnosticsGateway.dbPoolStatsJson() }
-            "/internal/commands/async/stats" -> getOnly(method) { diagnosticsGateway.asyncCommandStatsJson() }
-            "/internal/commands/accounting" -> getOnly(method) {
-                diagnosticsGateway.commandAccountingJson(queryValue(query, "runId"))
-            }
             "/internal/stream-ack/health" -> getOnly(method) { diagnosticsGateway.streamCommandHealthJson() }
             "/internal/stream-ack/worker/stats" -> getOnly(method) { diagnosticsGateway.streamCommandWorkerStatsJson() }
             "/internal/venue-event-materializer/timing" -> getOnly(method) { diagnosticsGateway.venueEventMaterializerTimingJson() }

@@ -20,6 +20,16 @@ second offered for 30 seconds after a 30 second warm-up, 256 workers:
 The gap is inside the spread between runs, so read it as no change. Every run matched and stored the
 same number of commands, with no failures. The slowest 1% took 102 to 110 ms.
 
+**Removing the unused run modes** (same machine, same method, later the same day):
+
+| | Run 1 | Run 2 | Run 3 | Average |
+|---|---|---|---|---|
+| Before | 7,132 | 6,011 | 6,546 | 6,563 |
+| After | 7,140 | 6,290 | 7,199 | 6,876 |
+
+Again inside the spread, so no change. Nothing failed or went missing. The slowest 1% took 98 to 118 ms
+before and 100 to 112 ms after.
+
 These are for comparing two versions on one machine. They are not a claim about capacity.
 
 ## Run it
