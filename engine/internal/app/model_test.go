@@ -248,6 +248,7 @@ type machine struct {
 	engine, twin *app.Service
 	model        *model
 	history      []command
+	answers      []string // what each command in history was answered
 }
 
 func newMachine(mode app.SelfTradePreventionMode) *machine {
@@ -261,6 +262,7 @@ func newMachine(mode app.SelfTradePreventionMode) *machine {
 // run applies one command to the engine, its twin and the model.
 func (mc *machine) run(t *rapid.T, c command, want outcome) {
 	got := apply(mc.engine, c)
+	mc.answers = append(mc.answers, encode(t, got))
 
 	// Same commands give byte-identical results, trade ids included.
 	if a, b := encode(t, got), encode(t, apply(mc.twin, c)); a != b {
@@ -372,6 +374,17 @@ func actions(mc *machine) map[string]func(*rapid.T) {
 				OccurredAt: occurredAt, OrderID: id, InstrumentID: "ACME", ParticipantID: who,
 				AccountID: account, QuantityUnits: number(size), LimitPrice: number(price)}}, want)
 		},
+		"resend": func(t *rapid.T) {
+			if len(mc.history) == 0 {
+				t.Skip("nothing sent yet")
+			}
+			// The model does not move: a resent command must change nothing.
+			i := rapid.IntRange(0, len(mc.history)-1).Draw(t, "earlier")
+			if got := encode(t, apply(mc.engine, mc.history[i])); got != mc.answers[i] {
+				t.Fatalf("resent command %d: first %s, now %s", i, mc.answers[i], got)
+			}
+			apply(mc.twin, mc.history[i])
+		},
 		"": mc.check,
 	}
 }
@@ -416,6 +429,8 @@ func TestRestoredSnapshotContinuesIdentically(t *testing.T) {
 			t.Fatalf("snapshot refused: %s", saved)
 		}
 		mc.twin = restored // run() now compares the live engine with the restored one
-		t.Repeat(actions(mc))
+		after := actions(mc)
+		delete(after, "resend") // snapshots do not yet carry answered commands
+		t.Repeat(after)
 	})
 }

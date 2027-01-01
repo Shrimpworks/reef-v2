@@ -132,16 +132,19 @@ func TestMatchFactsReplaySnapshotAndRollbackExactly(t *testing.T) {
 
 func TestTradeIdentitySurvivesMatcherOrderIDReuse(t *testing.T) {
 	service := NewService(WithTerminalOrderRetentionLimit(1))
-	match := func() domain.SubmitOrderResult {
-		service.SubmitOrder(regressionOrder("buy", domain.SideBuy, "1"))
-		return service.SubmitOrder(regressionOrder("sell", domain.SideSell, "1"))
+	// Each round is a new command: the same command id again would be a resend.
+	match := func(round string) domain.SubmitOrderResult {
+		buy, sell := regressionOrder("buy", domain.SideBuy, "1"), regressionOrder("sell", domain.SideSell, "1")
+		buy.CommandID, sell.CommandID = buy.CommandID+round, sell.CommandID+round
+		service.SubmitOrder(buy)
+		return service.SubmitOrder(sell)
 	}
-	first := match()
+	first := match("-1")
 	// Evict both earlier terminal records from this lane before ID reuse.
 	sweeper := regressionOrder("sweeper", domain.SideBuy, "1")
 	sweeper.TimeInForce = "IOC"
 	service.SubmitOrder(sweeper)
-	second := match()
+	second := match("-2")
 	if len(first.Trades) != 1 || len(second.Trades) != 1 || first.Trades[0].TradeID == second.Trades[0].TradeID {
 		t.Fatalf("reused IDs collided: %#v %#v", first, second)
 	}

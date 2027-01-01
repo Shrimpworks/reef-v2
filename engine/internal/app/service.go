@@ -19,6 +19,7 @@ import (
 )
 
 type Service struct {
+	answers           sync.Map // retryKey -> *retryEntry, see retry.go
 	booksMu           sync.RWMutex
 	books             map[string]*orderBook
 	orderIndex        *orderIndex
@@ -197,7 +198,10 @@ func NewService(options ...Option) *Service {
 }
 
 func (s *Service) SubmitOrder(cmd domain.SubmitOrder) domain.SubmitOrderResult {
-	return withCommandOutcomeEventID(s.submitOrder(cmd, nil), cmd.CommandID)
+	key := retryKey{cmd.RunID, cmd.ParticipantID, cmd.CommandID}
+	return s.answerOnce(key, submitContent(cmd), cmd.OrderID, cmd.OccurredAt, func() domain.SubmitOrderResult {
+		return withCommandOutcomeEventID(s.submitOrder(cmd, nil), cmd.CommandID)
+	})
 }
 
 func (s *Service) SubmitOrderInBatch(rollback *BatchRollback, cmd domain.SubmitOrder) domain.SubmitOrderResult {
@@ -309,7 +313,10 @@ func (s *Service) submitOrder(cmd domain.SubmitOrder, rollback *BatchRollback) d
 }
 
 func (s *Service) CancelOrder(cmd domain.CancelOrder) domain.SubmitOrderResult {
-	return withCommandOutcomeEventID(s.cancelOrder(cmd, nil), cmd.CommandID)
+	key := retryKey{cmd.RunID, cmd.ParticipantID, cmd.CommandID}
+	return s.answerOnce(key, cancelContent(cmd), cmd.OrderID, cmd.OccurredAt, func() domain.SubmitOrderResult {
+		return withCommandOutcomeEventID(s.cancelOrder(cmd, nil), cmd.CommandID)
+	})
 }
 
 func (s *Service) CancelOrderInBatch(rollback *BatchRollback, cmd domain.CancelOrder) domain.SubmitOrderResult {
@@ -356,7 +363,10 @@ func (s *Service) cancelOrder(cmd domain.CancelOrder, rollback *BatchRollback) d
 }
 
 func (s *Service) ModifyOrder(cmd domain.ModifyOrder) domain.SubmitOrderResult {
-	return withCommandOutcomeEventID(s.modifyOrder(cmd, nil), cmd.CommandID)
+	key := retryKey{cmd.RunID, cmd.ParticipantID, cmd.CommandID}
+	return s.answerOnce(key, modifyContent(cmd), cmd.OrderID, cmd.OccurredAt, func() domain.SubmitOrderResult {
+		return withCommandOutcomeEventID(s.modifyOrder(cmd, nil), cmd.CommandID)
+	})
 }
 
 func (s *Service) ModifyOrderInBatch(rollback *BatchRollback, cmd domain.ModifyOrder) domain.SubmitOrderResult {

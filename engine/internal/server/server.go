@@ -123,6 +123,25 @@ func toDomainSide(side orderv1.OrderSide) domain.Side {
 	}
 }
 
+// The engine compares against the short names, not the wire enum names.
+func toDomainTimeInForce(tif orderv1.TimeInForce) string {
+	switch tif {
+	case orderv1.TimeInForce_TIME_IN_FORCE_DAY:
+		return "DAY"
+	case orderv1.TimeInForce_TIME_IN_FORCE_IOC:
+		return "IOC"
+	default:
+		return ""
+	}
+}
+
+func toDomainOrderType(orderType orderv1.OrderType) string {
+	if orderType == orderv1.OrderType_ORDER_TYPE_LIMIT {
+		return "LIMIT"
+	}
+	return ""
+}
+
 func submitOrderFromProto(req *orderv1.SubmitOrder) domain.SubmitOrder {
 	metadata := req.GetMetadata()
 	return domain.SubmitOrder{
@@ -140,11 +159,11 @@ func submitOrderFromProto(req *orderv1.SubmitOrder) domain.SubmitOrder {
 		ParticipantID:  req.GetParticipantId(),
 		AccountID:      req.GetAccountId(),
 		Side:           toDomainSide(req.GetSide()),
-		OrderType:      req.GetOrderType().String(),
+		OrderType:      toDomainOrderType(req.GetOrderType()),
 		QuantityUnits:  req.GetQuantity().GetUnits(),
 		LimitPrice:     req.GetLimitPrice().GetNanos(),
 		Currency:       req.GetLimitPrice().GetCurrency(),
-		TimeInForce:    req.GetTimeInForce().String(),
+		TimeInForce:    toDomainTimeInForce(req.GetTimeInForce()),
 	}
 }
 
