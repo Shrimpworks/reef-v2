@@ -319,11 +319,9 @@ interface RuntimePersistence {
         lifecycleEvents: List<RuntimeEvent>
     ) {
         saveSubmitResult(commandId, result)
-        if (acceptedOrder != null) {
-            saveAcceptedOrder(acceptedOrder)
-            saveExecutions(result.executions)
-            saveTrades(result.trades)
-        }
+        if (acceptedOrder != null) saveAcceptedOrder(acceptedOrder)
+        saveExecutions(result.executions) // a change of an order can trade too
+        saveTrades(result.trades)
         saveEvents(lifecycleEvents)
     }
     fun persistSubmitOutcome(outcome: PersistableSubmitOutcome) {

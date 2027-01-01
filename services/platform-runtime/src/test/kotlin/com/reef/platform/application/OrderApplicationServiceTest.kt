@@ -12,7 +12,9 @@ import com.reef.platform.domain.Instrument
 import com.reef.platform.domain.ModifyOrderCommand
 import com.reef.platform.domain.Participant
 import com.reef.platform.domain.Permission
+import com.reef.platform.domain.PersistedOrder
 import com.reef.platform.domain.RoleDefinition
+import com.reef.platform.domain.RuntimeOrderIdentity
 import com.reef.platform.domain.SubmitOrderCommand
 import com.reef.platform.domain.SubmitOrderResult
 import com.reef.platform.domain.TradeCreated
@@ -300,6 +302,26 @@ class OrderApplicationServiceTest {
 
         assertNotNull(accepted.accepted)
         assertEquals(1, gateway.submitCalls)
+    }
+
+    @Test
+    fun anAcceptedChangeShowsTheNewTermsAndItsFills() {
+        val persistence = InMemoryRuntimePersistence()
+        val engine = object : EngineGateway by RecordingEngineGateway() {
+            override fun modifyOrder(command: ModifyOrderCommand) = SubmitOrderResult(
+                accepted = EngineOrderAccepted("evt-${command.commandId}", command.orderId, "eng-${command.orderId}", command.occurredAt),
+                executions = listOf(ExecutionCreated("fill", "fill", command.orderId, "AAPL", "3", "100", "USD", command.occurredAt))
+            )
+        }
+        val service = OrderApplicationService(engine, persistence)
+        seedOrderAuthorization(service, "trader-1")
+        persistence.saveAcceptedOrder(PersistedOrder("ord-1", "eng-ord-1", "AAPL", "participant-1", "account-1", "BUY", "LIMIT", "10", "100", "USD", "DAY", "2026-03-14T18:00:00Z", runId = "run-1"))
+
+        service.modifyOrder(ModifyOrderCommand("cmd-modify", "trace", "", "", "trader-1", "2026-03-14T18:00:01Z", "ord-1", "12", "105", runId = "run-1"))
+
+        while (persistence.projectOrderLifecycleState(10) > 0) Unit
+        val shown = persistence.orderLifecycleState(RuntimeOrderIdentity("run-1", "ord-1"))
+        assertEquals(listOf("PARTIALLY_FILLED", "9", "3", "105"), shown?.let { listOf(it.status, it.remainingQuantityUnits, it.filledQuantityUnits, it.limitPrice) })
     }
 
     @Test

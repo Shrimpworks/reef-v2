@@ -15,7 +15,7 @@ internal fun CanonicalCommandOutcome.toPersistableSubmitOutcome(
     val resultPayload = JsonCodec.parseLegacyObjectOrEmpty(resultPayloadJson)
     val embeddedAcceptedOrder = resultPayload.obj("acceptedOrder")
     val commandPayload = JsonCodec.parseLegacyObjectOrEmpty(commandPayloadJson)
-    val runtimeRunId = commandPayload.string("runId").ifBlank { embeddedAcceptedOrder.string("runId") }
+    val runtimeRunId = commandPayload.string("runId").ifBlank { embeddedAcceptedOrder.string("runId") }.ifBlank { resultPayload.string("runId") }
     val traceId = commandPayload.string("traceId").ifBlank { commandId }
     val causationId = commandPayload.string("causationId").ifBlank { commandId }
     val correlationId = commandPayload.string("correlationId").ifBlank { commandId }

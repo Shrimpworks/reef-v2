@@ -31,6 +31,7 @@ type laneBroker struct {
 	log       []logEntry
 	committed int                  // offset of the next command to process
 	visible   []CommandOutcomeFact // published results, in order
+	batches   []VenueEventBatch    // the same, as they were published
 }
 
 func (b *laneBroker) commit(batch VenueEventBatch, deliveries []CommandDelivery) error {
@@ -40,6 +41,7 @@ func (b *laneBroker) commit(batch VenueEventBatch, deliveries []CommandDelivery)
 		}
 	}
 	b.visible = append(b.visible, batch.Outcomes...)
+	b.batches = append(b.batches, batch)
 	b.committed += len(deliveries)
 	return nil
 }
@@ -352,7 +354,7 @@ func TestLaneAgreesWithDirectCalls(t *testing.T) {
 			}
 		}
 		for i, got := range l.broker.visible {
-			got.Result.AcceptedOrder = nil // only the fast path adds this copy of the order
+			got.Result.AcceptedOrder, got.Result.RunID = nil, "" // only the fast path adds these, for its readers
 			if a, b := asJSON(t, got.Result), asJSON(t, want[i]); a != b {
 				t.Fatalf("command %d %s:\nfast path %s\ndirect    %s", i, l.broker.log[i].data, a, b)
 			}

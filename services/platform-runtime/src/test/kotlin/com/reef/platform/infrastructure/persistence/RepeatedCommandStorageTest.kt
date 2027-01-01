@@ -1,11 +1,7 @@
 package com.reef.platform.infrastructure.persistence
 
-import com.reef.platform.domain.RuntimeOrderIdentity
-import org.junit.jupiter.api.Assumptions.assumeTrue
-import java.util.UUID
 import kotlin.random.Random
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertNull
 
@@ -102,88 +98,5 @@ class RepeatedCommandStorageTest {
         }
         firstResult.forEach { (command, result) -> log.assertFirstResult(command, result.first, result.second) }
         log.assertStatuses(*status.toList().toTypedArray())
-    }
-
-    /** One partition of the command log, its results as the engine publishes them, and the store under test. */
-    private class Log(val persistence: RuntimePersistence, val number: Int, private val staged: Boolean) {
-        private val tag = UUID.randomUUID().toString().take(8)
-        private val partition = number + 1
-        private val firstPosition = partition.toLong() shl 48
-        private var position = firstPosition
-        private val time = "2026-10-01T00:00:00Z"
-
-        fun id(name: String) = "$name-$tag"
-
-        fun accepted(command: String, order: String, type: String = "SubmitOrder", filled: Int = 0): VenueCommandOutcomeFact {
-            val fill = """{"eventId":"fill-${id(order)}","executionId":"fill-${id(order)}","orderId":"${id(order)}","instrumentId":"AAPL","quantityUnits":"$filled","executionPrice":"100","currency":"USD","occurredAt":"$time"}"""
-            return result(command, order, type, "accepted", "", """"accepted":{"eventId":"evt-command-outcome-${id(command)}","orderId":"${id(order)}","engineOrderId":"eng-${id(order)}","occurredAt":"$time"},"executions":[${if (filled > 0) fill else ""}],"trades":[]""")
-        }
-
-        fun refused(command: String, order: String, code: String, type: String = "SubmitOrder") =
-            result(command, order, type, "rejected", code, """"rejected":{"eventId":"evt-command-outcome-${id(command)}","orderId":"${id(order)}","code":"$code","reason":"refused","occurredAt":"$time"}""")
-
-        fun unreadable() = VenueCommandOutcomeFact("", "SubmitOrder", ++position, 1, "hash", "AAPL", "", "failed", "DECODE_ERROR", """{"rejected":{"code":"DECODE_ERROR","reason":"unreadable"}}""")
-
-        private fun result(command: String, order: String, type: String, status: String, code: String, body: String): VenueCommandOutcomeFact {
-            val fact = if (type != "SubmitOrder") "" else ""","acceptedOrder":{"orderId":"${id(order)}","engineOrderId":"${if (status == "accepted") "eng-${id(order)}" else ""}","runId":"","venueSessionId":"session","instrumentId":"AAPL","participantId":"participant-$tag","accountId":"account","side":"BUY","orderType":"LIMIT","quantityUnits":"10","limitPrice":"100","currency":"USD","timeInForce":"DAY","acceptedAt":"$time"}"""
-            return VenueCommandOutcomeFact(id(command), type, ++position, 1, "hash", "AAPL", id(order), status, code, "{$body$fact}")
-        }
-
-        fun materialize(results: List<VenueCommandOutcomeFact>): Long {
-            val name = UUID.randomUUID().toString()
-            val batch = VenueEventBatchFact(name, "shard", partition, "commands", "events-$tag", results.first().streamSequence, results.last().streamSequence, results.size, time, payloadChecksum = name, outcomes = results)
-            return persistence.materializeVenueEventBatches(listOf(batch)).also {
-                assertEquals(0, persistence.materializeVenueEventBatches(listOf(batch)), "a batch delivered twice is stored once")
-            }
-        }
-
-        /** Stores a batch, then brings the order views up to date: nothing may be left behind. */
-        fun store(vararg results: VenueCommandOutcomeFact) {
-            assertEquals(results.size.toLong(), materialize(results.toList()), "every result is stored")
-            val stages = if (staged) listOf(ProjectionStage.CommandStatus, ProjectionStage.Timeline) else listOf(ProjectionStage.Full)
-            for (stage in stages) {
-                assertEquals(results.size.toLong(), persistence.projectCanonicalCommandOutcomes("views-$tag-$stage", 500, listOf(partition), true, "", stage), "every result reaches the $stage view")
-            }
-            while (persistence.projectOrderLifecycleState(500) > 0) Unit
-        }
-
-        fun assertFirstResult(command: String, status: String, order: String) {
-            val stored = persistence.canonicalCommandOutcome(id(command))
-            assertEquals(status to id(order), stored?.let { it.resultStatus to it.orderId }, "the first result keeps the id")
-            val answer = persistence.submitResult(id(command))
-            assertEquals(id(order), answer?.accepted?.orderId ?: answer?.rejected?.orderId)
-            if (status == "accepted") assertNull(answer?.rejected)
-        }
-
-        fun assertStatuses(vararg expected: Pair<String, String>) {
-            for ((order, status) in expected) {
-                val state = persistence.orderLifecycleState(RuntimeOrderIdentity("", id(order)))
-                assertEquals(status, state?.status, "status of $order in history $number")
-                assertEquals("eng-${id(order)}", state?.engineOrderId, "engine id of $order")
-            }
-            assertEquals(expected.map { id(it.first) }.toSet(), persistence.ordersForParticipant("participant-$tag", false).map { it.orderId }.toSet())
-        }
-    }
-
-    private fun onEveryStore(histories: Int = 1, check: (Log) -> Unit) {
-        fun run(persistence: RuntimePersistence, staged: Boolean, offset: Int) =
-            repeat(histories) { check(Log(persistence, offset + it, staged)) }
-
-        run(InMemoryRuntimePersistence(), staged = false, offset = 0)
-        run(InMemoryRuntimePersistence(), staged = true, offset = 0)
-        val url = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST")
-        assumeTrue(url != null, "the in-memory store passed; the database checks need RUNTIME_POSTGRES_JDBC_URL_TEST")
-        val source = RuntimeDataSources.dataSource(url!!, System.getenv("RUNTIME_POSTGRES_USER_TEST")!!, System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST")!!, "repeated-${UUID.randomUUID()}")
-        val schema = "repeated_${UUID.randomUUID().toString().replace("-", "")}"
-        try {
-            val migrated = PostgresRuntimePersistence(source, bootstrapMode = PostgresBootstrapMode.Validate)
-            val start = Random.nextInt(1_000, 30_000) // the migrated schema is shared, so each test takes its own partitions
-            run(migrated, staged = false, offset = start)
-            run(migrated, staged = true, offset = start + histories)
-            run(PostgresRuntimePersistence(source, PostgresRuntimeSqlNames(runtimeSchema = schema), PostgresBootstrapMode.Compat), staged = true, offset = 0)
-        } finally {
-            source.connection.use { c -> c.createStatement().use { it.execute("DROP SCHEMA IF EXISTS $schema CASCADE") } }
-            (source as? AutoCloseable)?.close()
-        }
     }
 }

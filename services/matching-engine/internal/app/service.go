@@ -463,6 +463,8 @@ func (s *Service) modifyOrder(cmd domain.ModifyOrder, rollback *BatchRollback) d
 	s.refreshOrderStatus(rollback, record)
 
 	result := acceptedResult("modified", cmd.OrderID, now)
+	result.QuantityUnits = strconv.FormatInt(quantityUnits, 10)
+	result.LimitPrice = strconv.FormatInt(limitPrice, 10)
 
 	if resetPriority && record.RemainingQuantity > 0 {
 		incoming := book.book.NewRestingOrder(cmd.OrderID, record.LimitPrice)

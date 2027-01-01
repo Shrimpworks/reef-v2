@@ -246,7 +246,8 @@ class InMemoryRuntimePersistence(
 
     override fun saveAcceptedOrder(order: PersistedOrder) {
         synchronized(lock) {
-        orders[order.identity] = order
+        // A refused order with a taken id must not replace the real one.
+        if (order.engineOrderId.isNotEmpty() || orders[order.identity]?.engineOrderId.isNullOrEmpty()) orders[order.identity] = order
         orderLifecycleDirty.add(order.identity)
         }
     }
@@ -875,7 +876,7 @@ class InMemoryRuntimePersistence(
         val orderEvents = events
             .filter { it.orderIdentity == order.identity }
             .sortedWith(compareBy<RuntimeEvent> { it.occurredAt }.thenBy { it.sequenceNumber }.thenBy { it.eventId })
-        val latestModify = orderEvents.lastOrNull { it.eventType == "OrderModified" }
+        val latestModify = events.lastOrNull { it.eventType == "OrderModified" && it.orderIdentity == order.identity }
         val currentQuantity = jsonString(latestModify?.payloadJson.orEmpty(), "quantityUnits")
             .ifBlank { order.quantityUnits }
         val currentLimitPrice = jsonString(latestModify?.payloadJson.orEmpty(), "limitPrice")
@@ -883,7 +884,7 @@ class InMemoryRuntimePersistence(
         val quantity = currentQuantity.toBigDecimalOrNull() ?: BigDecimal.ZERO
         val remainingQuantity = (quantity - filledQuantity).coerceAtLeast(BigDecimal.ZERO)
         val cancelled = orderEvents.any { it.eventType == "OrderCancelled" }
-        val rejected = orderEvents.any { it.eventType == "OrderRejected" }
+        val rejected = orderEvents.any { it.eventType == "OrderRejected" } && orderEvents.none { it.eventType == "OrderAccepted" }
         val status = when {
             rejected -> "REJECTED"
             cancelled -> "CANCELLED"

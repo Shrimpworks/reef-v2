@@ -115,6 +115,7 @@ tasks.check {
 val runtimeOrderIdentityMigrations = files(
     "../../scripts/dev/db/migrations/runtime/0073_runtime_order_run_identity.sql",
     "../../scripts/dev/db/migrations/runtime/0074_matching_ioc_cancellation.sql",
+    "../../scripts/dev/db/migrations/runtime/0079_order_views_follow_the_engine.sql",
 )
 val verifyRuntimeOrderIdentityMigration = tasks.register("verifyRuntimeOrderIdentityMigration") {
     group = "verification"

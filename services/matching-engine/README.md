@@ -237,3 +237,5 @@ identity; rejected stream audit rows do not block migration or restart. Provisio
 authoritative non-USD reference values before
 retrying migration; never silently relabel historical facts. Old result rows retain
 legacy fallback; do not recompute historical outcomes into existing namespaces.
+`0079` makes order views follow results in log order. It does not repair views or
+stored results written before it: a database that holds wrong rows needs a reset.

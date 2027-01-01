@@ -549,7 +549,12 @@ class OrderApplicationService(
             result = result,
             acceptedEventType = "OrderModified",
             rejectedEventType = "OrderModifyRejected",
-            runId = command.runId
+            runId = command.runId,
+            acceptedPayloadJson = JsonCodec.writeObject(
+                "commandId" to command.commandId,
+                "quantityUnits" to command.quantityUnits,
+                "limitPrice" to command.limitPrice
+            )
         )
     }
 
@@ -562,7 +567,8 @@ class OrderApplicationService(
         result: SubmitOrderResult,
         acceptedEventType: String,
         rejectedEventType: String,
-        runId: String
+        runId: String,
+        acceptedPayloadJson: String = commandPayload(commandId)
     ): PersistableSubmitOutcome {
         val events = mutableListOf<RuntimeEvent>()
         appendLifecycleEvent(
@@ -575,11 +581,15 @@ class OrderApplicationService(
             accepted = result.accepted,
             rejected = result.rejected,
             acceptedEventType = acceptedEventType,
-            rejectedEventType = rejectedEventType
+            rejectedEventType = rejectedEventType,
+            acceptedPayloadJson = acceptedPayloadJson
         )
         return PersistableSubmitOutcome(
             commandId = commandId,
-            result = result,
+            result = result.copy(
+                executions = result.executions.map { it.copy(runId = runId) },
+                trades = result.trades.map { it.copy(runId = runId) }
+            ),
             acceptedOrder = null,
             lifecycleEvents = events.map { it.copy(runId = runId) }
         )
@@ -595,7 +605,8 @@ class OrderApplicationService(
         accepted: EngineOrderAccepted?,
         rejected: EngineOrderRejected?,
         acceptedEventType: String,
-        rejectedEventType: String
+        rejectedEventType: String,
+        acceptedPayloadJson: String
     ) {
         if (accepted != null) {
             events.add(
@@ -608,7 +619,7 @@ class OrderApplicationService(
                     correlationId = correlationId,
                     occurredAt = accepted.occurredAt,
                     actorId = actorId,
-                    payloadJson = commandPayload(commandId)
+                    payloadJson = acceptedPayloadJson
                 )
             )
             return

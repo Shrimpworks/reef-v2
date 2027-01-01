@@ -2009,6 +2009,7 @@ class PostgresRuntimePersistence(
                       FROM ${names.runtimeEvents}
                       WHERE event_type = 'OrderModified'
                       ORDER BY run_id, order_id,
+                        CASE WHEN producer = 'venue-event-batch-projector' THEN sequence_number END DESC NULLS LAST,
                         occurred_at_ts DESC NULLS LAST,
                         occurred_at DESC,
                         sequence_number DESC,
@@ -2019,7 +2020,7 @@ class PostgresRuntimePersistence(
                       SELECT
                         run_id, order_id,
                         BOOL_OR(event_type = 'OrderCancelled') AS cancelled,
-                        BOOL_OR(event_type = 'OrderRejected') AS rejected,
+                        BOOL_OR(event_type = 'OrderRejected') AND NOT BOOL_OR(event_type = 'OrderAccepted') AS rejected,
                         COALESCE(MAX(NULLIF(occurred_at, '')), '') AS last_event_at
                       FROM ${names.runtimeEvents}
                       GROUP BY run_id, order_id
@@ -2672,6 +2673,7 @@ class PostgresRuntimePersistence(
                   client_order_id = EXCLUDED.client_order_id,
                   run_id = EXCLUDED.run_id,
                   venue_session_id = EXCLUDED.venue_session_id
+                WHERE EXCLUDED.engine_order_id <> '' OR ${names.orders}.engine_order_id = ''
                 """.trimIndent()
             ).use { ps ->
                 ps.setString(1, order.orderId)

@@ -50,6 +50,21 @@ not read them as a speed-up. Nothing failed or went missing.
 Inside the spread, so no change. Nothing failed or went missing. The extra work only happens in a batch
 that holds a repeat, and these runs hold none.
 
+**Naming the run and the new terms in cancel and change results** (same machine, same method):
+
+| | Run 1 | Run 2 | Run 3 | Run 4 | Run 5 | Run 6 | Average |
+|---|---|---|---|---|---|---|---|
+| Before | 7,864 | 8,234 | 7,635 | 7,334 | 7,931 | 7,767 | 7,794 |
+| After | 7,927 | 7,691 | 7,228 | 7,423 | 7,712 | 7,750 | 7,622 |
+
+Three runs each left room for doubt, so there are six, half of them with the order swapped. The
+averages are 2% apart, inside the spread. The engine alone (`BenchmarkLaneProcessOnce`, median of
+five) does 31,993 order pairs a second before and 32,219 after. Nothing failed or went missing.
+
+The same change touches the projector, which these runs leave out. One projector with batches of 500
+puts about 1,165 results a second into the order views before and 1,350 after (three runs each, within
+3% of each other). Views therefore fall behind while orders arrive faster than that.
+
 These are for comparing two versions on one machine. They are not a claim about capacity.
 
 ## Run it

@@ -30,6 +30,20 @@ arrived. It resends the same command and never reports it as refused on its own.
 
 **Determinism.** The same commands in the same order give the same results, trade ids included.
 
+## Results in the log
+
+Fed from the log, the engine publishes its results as JSON batches.
+[`samples/engine-results.json`](samples/engine-results.json) holds real ones, with the orders the
+engine then had. The engine's tests check that it still publishes exactly these, and the runtime's
+tests check that the order views built from them show those orders.
+
+- Every result names its run: `acceptedOrder.runId` for a new order, `runId` for a cancel or a change.
+  An accepted change also carries the order's new `quantityUnits` (the new total, filled units
+  included) and `limitPrice`.
+- A reader needs nothing else: results alone give every order's status, size, price and fills.
+- The position in the log is the order of events. `occurredAt` is the client's clock and promises
+  nothing.
+
 ## Not promised yet
 
 Called directly over gRPC, the engine keeps its books and its answers in memory. A restart loses

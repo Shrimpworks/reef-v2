@@ -157,4 +157,9 @@ type SubmitOrderResult struct {
 	AcceptedOrder *AcceptedOrderFact `json:"acceptedOrder,omitempty"`
 	Executions    []ExecutionCreated `json:"executions,omitempty"`
 	Trades        []TradeCreated     `json:"trades,omitempty"`
+	// What a cancel or a change was about, for readers that see only results: the
+	// run of its order and, if a change was accepted, the order's new terms.
+	RunID         string `json:"runId,omitempty"`
+	QuantityUnits string `json:"quantityUnits,omitempty"`
+	LimitPrice    string `json:"limitPrice,omitempty"`
 }

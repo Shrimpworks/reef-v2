@@ -649,13 +649,15 @@ func (p *Processor) processDelivery(rollback *app.BatchRollback, delivery Comman
 		// rejects without mutating even if its payload claims another book.
 		command.VenueSessionID = venueSessionID
 		command.InstrumentID = instrumentID
+		result := p.service.ModifyOrderInBatch(rollback, command)
+		result.RunID = command.RunID
 		return processedOutcome{
 			RunID:          command.RunID,
 			CommandID:      command.CommandID,
 			VenueSessionID: venueSessionID,
 			InstrumentID:   instrumentID,
 			OrderID:        command.OrderID,
-			Result:         p.service.ModifyOrderInBatch(rollback, command),
+			Result:         result,
 		}, true
 	case "CancelOrder":
 		command, decodeErr := decodeCommand[domain.CancelOrder](delivery.Data(), "cancel")
@@ -667,13 +669,15 @@ func (p *Processor) processDelivery(rollback *app.BatchRollback, delivery Comman
 		}
 		command.VenueSessionID = venueSessionID
 		command.InstrumentID = instrumentID
+		result := p.service.CancelOrderInBatch(rollback, command)
+		result.RunID = command.RunID
 		return processedOutcome{
 			RunID:          command.RunID,
 			CommandID:      command.CommandID,
 			VenueSessionID: venueSessionID,
 			InstrumentID:   instrumentID,
 			OrderID:        command.OrderID,
-			Result:         p.service.CancelOrderInBatch(rollback, command),
+			Result:         result,
 		}, true
 	default:
 		return processedOutcome{CommandID: bestEffortCommandID(delivery.Data())}, false
