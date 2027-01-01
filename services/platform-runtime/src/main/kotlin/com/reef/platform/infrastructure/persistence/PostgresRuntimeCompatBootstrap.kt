@@ -2099,7 +2099,7 @@ internal object PostgresRuntimeCompatBootstrap {
         }
         if (bootstrapMode == PostgresBootstrapMode.Compat) {
             canonicalConnection().use { conn ->
-                val sql = listOf("0073_runtime_order_run_identity.sql", "0074_matching_ioc_cancellation.sql", "0079_order_views_follow_the_engine.sql").joinToString("\n") { migration ->
+                val sql = listOf("0073_runtime_order_run_identity.sql", "0074_matching_ioc_cancellation.sql", "0079_order_views_follow_the_engine.sql", "0080_order_state_work_per_order.sql").joinToString("\n") { migration ->
                     requireNotNull(javaClass.getResourceAsStream("/db/$migration")) {
                         "missing runtime bootstrap migration: $migration"
                     }.bufferedReader().use { it.readText() }

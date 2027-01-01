@@ -61,11 +61,49 @@ Three runs each left room for doubt, so there are six, half of them with the ord
 averages are 2% apart, inside the spread. The engine alone (`BenchmarkLaneProcessOnce`, median of
 five) does 31,993 order pairs a second before and 32,219 after. Nothing failed or went missing.
 
-The same change touches the projector, which these runs leave out. One projector with batches of 500
-puts about 1,165 results a second into the order views before and 1,350 after (three runs each, within
-3% of each other). Views therefore fall behind while orders arrive faster than that.
-
 These are for comparing two versions on one machine. They are not a claim about capacity.
+
+## Order views
+
+The runs above leave the order views off. With them on, the whole stack on the same 4-CPU machine, one
+view updater for all 16 partitions, 20 seconds of 1,000 orders a second to warm up and then 20 seconds
+of 3,000:
+
+| | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Before: views complete after the last order | 49 s | 41 s | 49 s |
+| After | 18 s | 18 s | 18 s |
+| Before: orders a second let in | 2,991 | 2,998 | 2,998 |
+| After | 2,997 | 2,998 | 2,997 |
+
+Offered 10,000 a second instead, intake takes all it can get and the views fall behind in both versions.
+Orders a second let in, alternating: 4,129, 4,060 and 3,923 before; 4,726, 4,022 and 4,251 after. So the
+change costs intake nothing. Having the views on does: the runs without them reach over 7,000, because
+everything shares the same four processors.
+
+What changed, both in the database:
+
+- **The state of an order** (0080). The fills and events of a whole batch were added up again for every
+  order in it. The orders stayed locked meanwhile, so whoever wanted to add results for them waited.
+- **Taking the next batch** (0081) when views and results share one database. Every waiting result was
+  read to take the first few, so it got slower the further the views were behind: with 120,000 waiting,
+  a batch of 500 took about 410 ms. It now takes 130 ms, as it does with 3,000 waiting.
+
+Without the rest of the stack, 88,638 results of a real run go into the views at:
+
+| | Before | After |
+|---|---|---|
+| One updater, two runs each | 1,490 to 1,770 a second | 2,060 to 2,220 |
+| Four updaters, three runs each | 2,930 to 5,590 | 6,320 to 6,550 |
+
+An earlier version of this page gave 1,350 for one updater. That was measured with views and results in
+one database, which is not how the stack is set up by default.
+
+**More updaters** keep up better but need processors of their own. With the 16 partitions split over
+the four updaters (`STREAM_ACK_PROJECTOR_0_PARTITIONS=0,1,2,3` and so on) the views were complete 2
+seconds after the last order, but in two of three runs only about 2,400 orders a second came in instead
+of 3,000. So on a machine this small the split stays off. With the usual 64 partitions all four have
+work already.
 
 ## Run it
 
@@ -74,6 +112,10 @@ Needs Docker, Go and Node.
 ```bash
 DEV_COMPOSE_PROFILES=redpanda,venue-event-materializer DEV_STRESS_RATES=7500,10000 DEV_STRESS_DURATION=30s DEV_STRESS_SWEEP_WORKERS=256 node scripts/dev/venue-event-materializer-stress.mjs
 ```
+
+For the order views add `STREAM_ACK_PROJECTOR_ENABLED=true`, `STREAM_ACK_PROJECTION_SOURCE=venue-event-batch`
+and `ORDER_LIFECYCLE_PROJECTOR_ENABLED=true`. The runs above also set both updaters' batch size to 1000 and
+their poll time to 10 ms.
 
 The figures above used images built beforehand (`DEV_COMPOSE_BUILD=0`, with
 `REEF_PLATFORM_RUNTIME_IMAGE` and `REEF_MATCHING_ENGINE_IMAGE` naming them) and empty databases each

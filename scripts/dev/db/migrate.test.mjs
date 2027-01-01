@@ -93,6 +93,8 @@ test("discovers deterministic domain migrations", async () => {
       "runtime/0077_calcify_finite_finance_topic_roles.sql",
       "runtime/0078_store_repeated_command_outcomes.sql",
       "runtime/0079_order_views_follow_the_engine.sql",
+      "runtime/0080_order_state_work_per_order.sql",
+      "runtime/0081_take_a_batch_without_reading_the_backlog.sql",
     ],
   );
   assert.ok(migrations.some((migration) => migration.id === "admin/0002_post_trade_profiles.sql"));
