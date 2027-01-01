@@ -19,8 +19,6 @@ class PostgresMarketDataIndexedProjectionIntegrationTest {
         try {
             PostgresRuntimePersistence(source, PostgresRuntimeSqlNames(runtimeSchema = s), PostgresBootstrapMode.Compat)
             source.connection.use { c ->
-                c.exec("CREATE TABLE $s.market_data_snapshot_dirty(instrument_id TEXT PRIMARY KEY,dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
-                c.exec("CREATE TABLE $s.order_lifecycle_dirty(order_id TEXT PRIMARY KEY,dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
                 val indexes = Files.readString(dir.resolve("0028_typed_top_of_book_facts.sql"))
                 for (side in listOf("bid", "ask")) {
                     val start = indexes.indexOf("CREATE INDEX IF NOT EXISTS idx_order_lifecycle_state_book_${side}_native")
@@ -72,8 +70,6 @@ class PostgresMarketDataIndexedProjectionIntegrationTest {
         try {
             PostgresRuntimePersistence(source, PostgresRuntimeSqlNames(runtimeSchema = schema), PostgresBootstrapMode.Compat)
             source.connection.use { c ->
-                c.exec("CREATE TABLE $schema.market_data_snapshot_dirty(instrument_id TEXT PRIMARY KEY,dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
-                c.exec("CREATE TABLE IF NOT EXISTS $schema.order_lifecycle_dirty(order_id TEXT PRIMARY KEY,dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
                 val candidate = dir.resolve("0057_market_data_idle_metadata.sql")
                 val sql = Files.readString(if (Files.exists(candidate)) candidate else dir.resolve("0055_market_data_indexed_currency.sql"))
                 val start = sql.indexOf("CREATE OR REPLACE FUNCTION runtime.runtime_project_market_data_snapshots(")

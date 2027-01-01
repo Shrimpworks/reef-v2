@@ -3,13 +3,12 @@ package com.reef.platform.infrastructure.persistence
 import com.reef.platform.api.DownstreamProjectionCallerStats
 import com.reef.platform.api.DownstreamProjectionCoverageMetrics
 import com.reef.platform.api.DownstreamProjectionStage
+import com.reef.platform.domain.PersistedOrder
 import java.sql.Connection
 import java.time.Instant
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -28,8 +27,6 @@ class PostgresCommittedProjectionFrontierIntegrationTest {
         try {
             val persistence = PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat)
             source.connection.use { c ->
-                c.exec("CREATE TABLE ${names.orderLifecycleDirty}(order_id TEXT PRIMARY KEY,dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
-                c.exec("CREATE TABLE ${names.marketDataSnapshotDirty}(instrument_id TEXT PRIMARY KEY,dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
                 c.exec("INSERT INTO ${names.projectionWatermarks}(projection_name,partition_id,last_partition_seq) VALUES ('prefix',0,41)")
                 c.exec("INSERT INTO ${names.orderLifecycleDirty}(order_id) VALUES ('old')")
             }
@@ -88,8 +85,6 @@ class PostgresCommittedProjectionFrontierIntegrationTest {
         try {
             val persistence = PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat)
             source.connection.use { conn ->
-                conn.exec("CREATE TABLE IF NOT EXISTS ${names.orderLifecycleDirty} (order_id TEXT PRIMARY KEY, dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
-                conn.exec("CREATE TABLE IF NOT EXISTS ${names.marketDataSnapshotDirty} (instrument_id TEXT PRIMARY KEY, dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
                 conn.exec("INSERT INTO ${names.projectionWatermarks} (projection_name, partition_id, last_partition_seq) VALUES ('prefix', 0, 41)")
                 conn.exec("INSERT INTO ${names.orderLifecycleDirty} (order_id) VALUES ('order-1')")
             }
@@ -139,37 +134,19 @@ class PostgresCommittedProjectionFrontierIntegrationTest {
             source.connection.use { drain ->
                 drain.autoCommit = false
                 drain.exec("DELETE FROM ${names.orderLifecycleDirty} WHERE order_id = 'order-1'")
-                val started = CountDownLatch(1)
-                val redirtyPid = AtomicInteger()
+                val drainPid = drain.int("SELECT pg_backend_pid()")
                 val executor = Executors.newSingleThreadExecutor()
                 try {
-                    val redirty = executor.submit {
-                        source.connection.use { conn ->
-                            conn.exec("SET statement_timeout = '5s'")
-                            conn.createStatement().use { statement ->
-                                statement.executeQuery("SELECT pg_backend_pid()").use { rs ->
-                                    rs.next()
-                                    redirtyPid.set(rs.getInt(1))
-                                }
-                            }
-                            started.countDown()
-                            conn.exec("INSERT INTO ${names.orderLifecycleDirty} (order_id) VALUES ('order-1') ON CONFLICT (order_id) DO NOTHING")
-                        }
-                    }
-                    assertTrue(started.await(5, TimeUnit.SECONDS))
+                    // The service marks the order itself: a copy of its SQL here went stale once already.
+                    val redirty = executor.submit { persistence.saveAcceptedOrder(order("order-1")) }
                     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
                     var blocked = false
                     while (!blocked && System.nanoTime() < deadline) {
-                        source.connection.use { observer ->
-                            observer.createStatement().use { statement ->
-                                statement.executeQuery("SELECT wait_event_type FROM pg_stat_activity WHERE pid = ${redirtyPid.get()}").use { rs ->
-                                    blocked = rs.next() && rs.getString(1) == "Lock"
-                                }
-                            }
-                        }
+                        if (redirty.isDone) redirty.get() // shows its error, if that is why it does not wait
+                        blocked = source.connection.use { it.int("SELECT count(*) FROM pg_stat_activity WHERE $drainPid = ANY(pg_blocking_pids(pid))") } > 0
                         if (!blocked) Thread.sleep(10)
                     }
-                    assertTrue(blocked, "actual ON CONFLICT DO NOTHING re-dirty must wait for deleting transaction")
+                    assertTrue(blocked, "marking the order again must wait for the deleting transaction")
                     assertEquals(1, persistence.projectionDirtyQueueStats().orderLifecyclePending)
                     drain.commit()
                     redirty.get(5, TimeUnit.SECONDS)
@@ -201,6 +178,14 @@ class PostgresCommittedProjectionFrontierIntegrationTest {
             DownstreamProjectionCallerStats(1, 0, 0, 1, 1, mapOf("newer-active-caller" to 1)),
             Instant.now().plusSeconds(1).toString()
         )
+
+    private fun order(id: String) = PersistedOrder(
+        orderId = id, engineOrderId = "engine", instrumentId = "AAPL", participantId = "participant", accountId = "account",
+        side = "BUY", orderType = "LIMIT", quantityUnits = "10", limitPrice = "12", currency = "USD", timeInForce = "DAY",
+        acceptedAt = "2026-09-24T00:00:00Z"
+    )
+
+    private fun Connection.int(sql: String) = createStatement().use { s -> s.executeQuery(sql).use { it.next(); it.getInt(1) } }
 
     private fun Connection.exec(sql: String) = createStatement().use { it.execute(sql) }
 }
