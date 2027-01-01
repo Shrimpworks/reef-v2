@@ -52,11 +52,9 @@ Schedule recovery separately from migration and performance measurements:
    metadata, repeat-rebuild equivalence, and final drained queues before resuming.
    Empty queues or matching row counts alone are insufficient.
 
-Existing routes are `POST /api/v1/orders/lifecycle-state`, followed by
-`POST /api/v1/market-data/snapshots?projectionName=...&sourceProjectionName=...`.
-Use existing deployment external-client authorization (`X-Client-Id`, configured
-bearer token, required `Idempotency-Key`); do not disable auth or substitute an
-admin token for external-client credentials. Full market refresh does not rebuild
+The routes are `POST /admin/v1/projections/order-lifecycle/rebuild`, followed by
+`POST /admin/v1/projections/market-data/rebuild?projectionName=...&sourceProjectionName=...`.
+They need an admin token or the session of a trusted operator. Full market refresh does not rebuild
 lifecycle. Earlier execution context is preserved in [projection task plan](https://github.com/dills122/reef-records/blob/ecd00e479853bcb9fd842b33f017289f37499226/records/reef/.planning/sustained-10k/task_plan.md); use current routes and validation requirements above.
 
 ## Disposable dirty-queue crash regression

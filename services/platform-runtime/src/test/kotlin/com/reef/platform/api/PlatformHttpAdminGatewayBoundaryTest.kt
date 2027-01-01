@@ -20,7 +20,8 @@ class PlatformHttpAdminGatewayBoundaryTest : PlatformHttpBoundaryTestSupport() {
             AdminGatewayRoute(
                 "/reference/instruments",
                 "admin",
-                setOf(AdminServiceTokenFamily.Admin)
+                setOf(AdminServiceTokenFamily.Admin),
+                setOf(AdminIdentityService.RoleOperator, AdminIdentityService.RolePlatformAdmin)
             ),
             adminGatewayRouteFor("/admin/v1/reference/instruments", "POST")
         )
@@ -569,6 +570,89 @@ class PlatformHttpAdminGatewayBoundaryTest : PlatformHttpBoundaryTestSupport() {
             val trustedWithoutRole = post(server.address.port, "/admin/v1/risk/account-controls", headers, "{}")
             assertEquals(403, trustedWithoutRole.status, trustedWithoutRole.body)
             assertContains(trustedWithoutRole.body, "admin role required")
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    /** Anybody with a GitHub account can sign in. What they may do depends on their role. */
+    @Test
+    fun setupThroughASessionNeedsTheRightRole() {
+        val reference = mapOf(
+            "/admin/v1/reference/instruments" to """{"instrumentId":"MSFT","symbol":"MSFT","assetClass":"US_EQ","currency":"USD"}""",
+            "/admin/v1/reference/participants" to """{"participantId":"participant-new","name":"New"}""",
+            "/admin/v1/reference/accounts" to """{"accountId":"account-new","participantId":"participant-new","accountType":"HOUSE"}"""
+        )
+        val rights = mapOf(
+            "/admin/v1/auth/roles" to """{"roleId":"new_role","permissions":"order.submit"}""",
+            "/admin/v1/auth/actor-roles" to """{"actorId":"somebody","roleId":"new_role"}"""
+        )
+        val auth = testAdminAuth()
+        fun session(id: Long, name: String, prepare: (String) -> Unit): Map<String, String> {
+            val user = auth.identityService.ensureGitHubUser(GitHubUserIdentity(id, name))
+            prepare(user.reefUserId)
+            return mapOf("Cookie" to "reef_admin_session=${auth.authService.createSession(user.reefUserId).token}")
+        }
+        val stranger = session(1, "stranger") {}
+        val trusted = session(2, "trusted") { auth.identityService.updateTrustState("admin-cli", it, AdminTrustState.Trusted) }
+        val operator = session(3, "operator") { grantTrustedOperator(auth, it) }
+        val platformAdmin = session(4, "platform-admin") { grantTrustedPlatformAdmin(auth, it) }
+        val server = testServerWithGateway(
+            gateway = StaticAcceptedEngineGateway(),
+            adminAuthService = auth.authService,
+            adminIdentityService = auth.identityService,
+            adminGitHubOAuthClient = FakeAdminGitHubOAuthClient()
+        )
+        try {
+            fun expect(status: Int, who: Map<String, String>, routes: Map<String, String>) = routes.forEach { (path, body) ->
+                assertEquals(status, post(server.address.port, path, who, body).status, "POST $path")
+                assertEquals(status, get(server.address.port, path, who).status, "GET $path")
+            }
+            expect(403, stranger, reference + rights)
+            expect(403, trusted, reference + rights)
+            expect(200, operator, reference)
+            expect(403, operator, rights)
+            expect(200, platformAdmin, reference + rights)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun rebuildingTheViewsIsForOperatorsOnly() {
+        val rebuilds = listOf("/admin/v1/projections/order-lifecycle/rebuild", "/admin/v1/projections/market-data/rebuild")
+        val auth = testAdminAuth()
+        val stranger = auth.identityService.ensureGitHubUser(GitHubUserIdentity(1, "stranger"))
+        val session = auth.authService.createSession(stranger.reefUserId)
+        val token = auth.authService.issueServiceToken(AdminServiceTokenFamily.Admin, "setup-admin", ttl = null)
+        val server = testServerWithGateway(
+            gateway = StaticAcceptedEngineGateway(),
+            adminAuthService = auth.authService,
+            adminIdentityService = auth.identityService,
+            adminGitHubOAuthClient = FakeAdminGitHubOAuthClient()
+        )
+        try {
+            val port = server.address.port
+            rebuilds.forEach { path ->
+                assertEquals(401, post(port, path, emptyMap(), "").status, path)
+                assertEquals(403, post(port, path, mapOf("Cookie" to "reef_admin_session=${session.token}"), "").status, path)
+                assertEquals(404, get(port, path, mapOf("Authorization" to "Bearer ${token.token}")).status, path)
+                val done = post(port, path, mapOf("Authorization" to "Bearer ${token.token}"), "")
+                assertEquals(200, done.status, done.body)
+            }
+            val market = post(
+                port,
+                "${rebuilds.last()}?projectionName=mine&sourceProjectionName=theirs",
+                mapOf("Authorization" to "Bearer ${token.token}"),
+                ""
+            )
+            assertContains(market.body, "\"projectionName\":\"mine\",\"sourceProjectionName\":\"theirs\"")
+
+            // Any client could start these before.
+            val client = mapOf("X-Client-Id" to "client-1", "Idempotency-Key" to "idem-rebuild")
+            listOf("/api/v1/orders/lifecycle-state", "/api/v1/market-data/snapshots").forEach { path ->
+                assertEquals(404, post(port, path, client, "").status, path)
+            }
         } finally {
             server.stop(0)
         }

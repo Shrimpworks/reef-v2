@@ -450,7 +450,6 @@ internal class AdminSessionAuth(
         reefUserId: String,
         route: AdminGatewayRoute
     ): PlatformHotPathResponse? {
-        if (route.sessionRoles.isEmpty()) return null
         val identity = adminIdentityService
             ?: return PlatformHotPathResponse(403, JsonCodec.writeObject("error" to "admin identity service is required"))
         val user = identity.user(reefUserId)

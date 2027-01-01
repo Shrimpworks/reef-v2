@@ -49,7 +49,7 @@ internal data class AdminGatewayRoute(
     val internalPath: String,
     val fallbackTokenFamily: String,
     val serviceTokenFamilies: Set<AdminServiceTokenFamily>,
-    val sessionRoles: Set<String> = emptySet()
+    val sessionRoles: Set<String>
 )
 
 private val adminGatewayPlatformAdminRoles = setOf(AdminIdentityService.RolePlatformAdmin)
@@ -61,27 +61,27 @@ private val adminGatewayOperatorRoles = setOf(
 internal fun adminGatewayRouteFor(path: String, method: String = "POST"): AdminGatewayRoute? {
     return when (path) {
     "/admin/v1/reference/instruments" -> if (method in setOf("GET", "POST")) {
-        AdminGatewayRoute("/reference/instruments", "admin", setOf(AdminServiceTokenFamily.Admin))
+        AdminGatewayRoute("/reference/instruments", "admin", setOf(AdminServiceTokenFamily.Admin), adminGatewayOperatorRoles)
     } else {
         null
     }
     "/admin/v1/reference/participants" -> if (method in setOf("GET", "POST")) {
-        AdminGatewayRoute("/reference/participants", "admin", setOf(AdminServiceTokenFamily.Admin))
+        AdminGatewayRoute("/reference/participants", "admin", setOf(AdminServiceTokenFamily.Admin), adminGatewayOperatorRoles)
     } else {
         null
     }
     "/admin/v1/reference/accounts" -> if (method in setOf("GET", "POST")) {
-        AdminGatewayRoute("/reference/accounts", "admin", setOf(AdminServiceTokenFamily.Admin))
+        AdminGatewayRoute("/reference/accounts", "admin", setOf(AdminServiceTokenFamily.Admin), adminGatewayOperatorRoles)
     } else {
         null
     }
     "/admin/v1/auth/roles" -> if (method in setOf("GET", "POST")) {
-        AdminGatewayRoute("/auth/roles", "admin", setOf(AdminServiceTokenFamily.Admin))
+        AdminGatewayRoute("/auth/roles", "admin", setOf(AdminServiceTokenFamily.Admin), adminGatewayPlatformAdminRoles)
     } else {
         null
     }
     "/admin/v1/auth/actor-roles" -> if (method in setOf("GET", "POST")) {
-        AdminGatewayRoute("/auth/actor-roles", "admin", setOf(AdminServiceTokenFamily.Admin))
+        AdminGatewayRoute("/auth/actor-roles", "admin", setOf(AdminServiceTokenFamily.Admin), adminGatewayPlatformAdminRoles)
     } else {
         null
     }
@@ -155,6 +155,16 @@ internal fun adminGatewayRouteFor(path: String, method: String = "POST"): AdminG
         setOf(AdminServiceTokenFamily.Admin),
         adminGatewayPlatformAdminRoles
     )
+    "/admin/v1/projections/order-lifecycle/rebuild", "/admin/v1/projections/market-data/rebuild" -> if (method == "POST") {
+        AdminGatewayRoute(
+            path.replace("/admin/v1/", "/internal/admin/"),
+            "admin",
+            setOf(AdminServiceTokenFamily.Admin),
+            adminGatewayOperatorRoles
+        )
+    } else {
+        null
+    }
     "/admin/v1/settlement/facts" -> AdminGatewayRoute(
         "/internal/admin/settlement/facts",
         "admin",
@@ -687,6 +697,8 @@ class PlatformHttpServer(
             "/admin/v1/risk/account-controls",
             "/admin/v1/risk/circuit-breakers",
             "/admin/v1/risk/price-collars",
+            "/admin/v1/projections/order-lifecycle/rebuild",
+            "/admin/v1/projections/market-data/rebuild",
             "/admin/v1/settlement/facts",
             "/admin/v1/settlement/repairs/cash",
             "/admin/v1/settlement/repairs/security",
@@ -869,17 +881,6 @@ class PlatformHttpServer(
             adminSessionAuth.writeJson(exchange, 200, api.orders())
         }
 
-        server.createContext("/api/v1/orders/lifecycle-state") { exchange ->
-            if (exchange.requestMethod != "POST") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowApiV1Write(exchange, "/api/v1/orders/lifecycle-state")) {
-                return@createContext
-            }
-            adminSessionAuth.writeJson(exchange, 200, api.rebuildOrderLifecycleState())
-        }
-
         server.createContext("/api/v1/market-data/snapshots/") { exchange ->
             if (exchange.requestMethod != "GET") {
                 adminSessionAuth.methodNotAllowed(exchange)
@@ -892,19 +893,6 @@ class PlatformHttpServer(
             val projectionName = exchange.queryValue("projectionName").ifBlank { "market-data-top-of-book" }
             val result = api.marketDataSnapshotWithStatus(instrumentId, projectionName)
             adminSessionAuth.writeJson(exchange, if (result.found) 200 else 404, result.body)
-        }
-
-        server.createContext("/api/v1/market-data/snapshots") { exchange ->
-            if (exchange.requestMethod != "POST") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowApiV1Write(exchange, "/api/v1/market-data/snapshots")) {
-                return@createContext
-            }
-            val projectionName = exchange.queryValue("projectionName").ifBlank { "market-data-top-of-book" }
-            val sourceProjectionName = exchange.queryValue("sourceProjectionName").ifBlank { "runtime-normalized-venue-outcomes" }
-            adminSessionAuth.writeJson(exchange, 200, api.refreshMarketDataSnapshots(projectionName, sourceProjectionName))
         }
 
         server.createContext("/api/v1/data/availability") { exchange ->
@@ -1456,6 +1444,13 @@ class PlatformHttpServer(
                 { api.actorRoles(queryValue(query, "actorId")) },
                 { api.assignRole(body) }
             )
+            "/internal/admin/projections/order-lifecycle/rebuild" -> adminSetupGatewayOperation { api.rebuildOrderLifecycleState() }
+            "/internal/admin/projections/market-data/rebuild" -> adminSetupGatewayOperation {
+                api.refreshMarketDataSnapshots(
+                    queryValue(query, "projectionName").ifBlank { "market-data-top-of-book" },
+                    queryValue(query, "sourceProjectionName").ifBlank { "runtime-normalized-venue-outcomes" }
+                )
+            }
             else -> null
         }
     }
@@ -1519,19 +1514,6 @@ class PlatformHttpServer(
                 handleApiV1MutationResponse(request, "/api/v1/orders/modify") { body -> api.modifyOrder(body) }
             request.path == "/api/v1/orders/cancel" ->
                 handleApiV1MutationResponse(request, "/api/v1/orders/cancel") { body -> api.cancelOrder(body) }
-            request.path == "/api/v1/orders/lifecycle-state" && request.method == "POST" ->
-                apiV1WriteErrorResponse(request, "/api/v1/orders/lifecycle-state")
-                    ?: PlatformHotPathResponse(status = 200, body = api.rebuildOrderLifecycleState())
-            request.path == "/api/v1/market-data/snapshots" && request.method == "POST" -> {
-                val writeError = apiV1WriteErrorResponse(request, "/api/v1/market-data/snapshots")
-                if (writeError != null) writeError else PlatformHotPathResponse(
-                    status = 200,
-                    body = api.refreshMarketDataSnapshots(
-                        queryValue(request.query, "projectionName").ifBlank { "market-data-top-of-book" },
-                        queryValue(request.query, "sourceProjectionName").ifBlank { "runtime-normalized-venue-outcomes" }
-                    )
-                )
-            }
             request.path == "/api/v1/data/availability" && request.method == "GET" -> {
                 val readError = apiV1ReadErrorResponse(request, "/api/v1/data/availability")
                 if (readError != null) readError else PlatformHotPathResponse(
@@ -1757,25 +1739,8 @@ class PlatformHttpServer(
         return true
     }
 
-    private fun allowApiV1Write(exchange: HttpExchange, route: String): Boolean {
-        val boundaryError = boundary.checkWrite(exchange.requestHeaders, route)
-        if (boundaryError != null) {
-            adminSessionAuth.writeJson(exchange, boundaryError.status, boundary.toErrorJson(boundaryError, correlationId(exchange.requestHeaders)))
-            return false
-        }
-        return true
-    }
-
     private fun apiV1ReadErrorResponse(request: PlatformHotPathRequest, route: String): PlatformHotPathResponse? {
         val boundaryError = boundary.checkRead(request.headers, route) ?: return null
-        return PlatformHotPathResponse(
-            boundaryError.status,
-            boundary.toErrorJson(boundaryError, correlationId(request.headers))
-        )
-    }
-
-    private fun apiV1WriteErrorResponse(request: PlatformHotPathRequest, route: String): PlatformHotPathResponse? {
-        val boundaryError = boundary.checkWrite(request.headers, route) ?: return null
         return PlatformHotPathResponse(
             boundaryError.status,
             boundary.toErrorJson(boundaryError, correlationId(request.headers))
