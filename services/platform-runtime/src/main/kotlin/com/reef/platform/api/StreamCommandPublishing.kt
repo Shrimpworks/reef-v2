@@ -287,12 +287,16 @@ class PartitionedStreamCommandPublisher(
     private val batchSizePerLane: Int = RuntimeEnv.int("STREAM_ACK_PUBLISH_PIPELINE_BATCH_SIZE", 1, min = 1),
     private val batchLinger: Duration = Duration.ofMillis(RuntimeEnv.long("STREAM_ACK_PUBLISH_PIPELINE_BATCH_LINGER_MS", 0L, min = 0L)),
     private val ackTimeout: Duration = Duration.ofMillis(RuntimeEnv.long("STREAM_ACK_PUBLISH_ACK_TIMEOUT_MS", 2_000L, min = 1L))
-) : StreamCommandPublisher, AsyncStreamCommandPublisher, StreamCommandHealthCheck {
+) : StreamCommandPublisher, AsyncStreamCommandPublisher, StreamCommandHealthCheck, StreamCommandPublisherPreparation {
     private val asyncDelegate = delegate as? AsyncStreamCommandPublisher
     private val batchAsyncDelegate = delegate as? BatchAsyncStreamCommandPublisher
     private val healthCheck = delegate as? StreamCommandHealthCheck
     private val lanes = (0 until config.partitionCount).map { partition ->
         PublishLane(partition)
+    }
+
+    override fun prepare() {
+        (delegate as? StreamCommandPublisherPreparation)?.prepare()
     }
 
     override fun publish(envelope: StreamCommandEnvelope): StreamPublishAck {

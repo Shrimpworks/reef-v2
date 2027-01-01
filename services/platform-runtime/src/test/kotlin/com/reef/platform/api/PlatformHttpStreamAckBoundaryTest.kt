@@ -471,6 +471,10 @@ class PlatformHttpStreamAckBoundaryTest : PlatformHttpBoundaryTestSupport() {
         server(ready).prepareIntake()
         assertEquals(3, ready.attempts)
 
+        val behindThePipeline = SlowPublisher(failures = 2)
+        server(PartitionedStreamCommandPublisher(behindThePipeline)).prepareIntake()
+        assertEquals(3, behindThePipeline.attempts)
+
         // Opening late is better than not at all: everything else on this server works without the log.
         val never = SlowPublisher(failures = Int.MAX_VALUE)
         server(never).prepareIntake(java.time.Duration.ofMillis(150))
