@@ -8,7 +8,8 @@ internal class OrderLifecycleProjectionWorkerGroup(
     workerCount: Int = 1,
     pollIntervalMs: Long = 250L,
     batchSize: Int = 500,
-    instrumentationEnabled: Boolean = RuntimeEnv.bool("PROJECTION_DOWNSTREAM_INSTRUMENTATION_ENABLED", false)
+    instrumentationEnabled: Boolean = RuntimeEnv.bool("PROJECTION_DOWNSTREAM_INSTRUMENTATION_ENABLED", false),
+    health: WorkerHealth = WorkerHealth()
 ) {
     private val workers = List(workerCount.also { require(it in 1..32) { "lifecycle worker count must be 1..32" } }) { index ->
         OrderLifecycleProjectionWorker(
@@ -16,7 +17,8 @@ internal class OrderLifecycleProjectionWorkerGroup(
             pollIntervalMs = pollIntervalMs,
             batchSize = batchSize,
             workerName = "reef-order-lifecycle-projector-$index",
-            instrumentationEnabled = instrumentationEnabled
+            instrumentationEnabled = instrumentationEnabled,
+            health = health
         )
     }
 

@@ -19,7 +19,7 @@ internal class PlatformAdminDataRoutes(
     private val riskGuardrailGateway: RiskGuardrailGateway,
     private val diagnosticsGateway: DiagnosticsGateway,
     private val healthJson: () -> String,
-    private val readinessJson: () -> String,
+    private val readiness: () -> PlatformHotPathResponse,
     private val abuseStatsJson: () -> String
 ) {
     val paths: List<String> = listOf(
@@ -49,7 +49,7 @@ internal class PlatformAdminDataRoutes(
         return when (path) {
             "/health" -> getOnly(method) { healthJson() }
             "/healthz" -> getOnly(method) { healthJson() }
-            "/readyz" -> getOnly(method) { readinessJson() }
+            "/readyz" -> getResponseOnly(method, readiness)
             "/internal/boundary/abuse/stats" -> getOnly(method) { abuseStatsJson() }
             "/internal/boundary/account-risk/controls" -> getOnly(method) { riskGuardrailGateway.accountRiskControlsJson() }
             "/internal/boundary/account-risk/decisions/recent" -> getOnly(method) {

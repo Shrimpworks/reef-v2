@@ -12,7 +12,8 @@ class OrderLifecycleProjectionWorker(
     private val pollIntervalMs: Long = 250L,
     private val batchSize: Int = 500,
     private val workerName: String = "reef-order-lifecycle-projector",
-    private val instrumentationEnabled: Boolean = RuntimeEnv.bool("PROJECTION_DOWNSTREAM_INSTRUMENTATION_ENABLED", false)
+    private val instrumentationEnabled: Boolean = RuntimeEnv.bool("PROJECTION_DOWNSTREAM_INSTRUMENTATION_ENABLED", false),
+    private val health: WorkerHealth = WorkerHealth()
 ) {
     internal var waitForNextPoll: (Long) -> Unit = Thread::sleep
 
@@ -50,6 +51,7 @@ class OrderLifecycleProjectionWorker(
         run.thread = thread(start = false, name = workerName, isDaemon = true) {
             try {
                 while (!run.cancelled.get() && !Thread.currentThread().isInterrupted) {
+                    health.cameRound(workerName)
                     val processed = processOnce()
                     if (run.cancelled.get() || Thread.currentThread().isInterrupted) break
                     if (processed <= 0) waitForNextPoll(pollIntervalMs)
@@ -87,7 +89,9 @@ class OrderLifecycleProjectionWorker(
             }
         } catch (ex: Exception) {
             if (ex is InterruptedException) Thread.currentThread().interrupt()
-            OrderLifecycleProjectionMetrics.recordFailed(ex.message ?: ex::class.simpleName ?: "unknown")
+            val error = ex.message ?: ex::class.simpleName ?: "unknown"
+            OrderLifecycleProjectionMetrics.recordFailed(error)
+            health.failed(workerName, error)
             0
         }
     }

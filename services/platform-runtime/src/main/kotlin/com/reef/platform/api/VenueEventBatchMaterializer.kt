@@ -20,7 +20,6 @@ interface VenueEventBatchDelivery {
     val deliveredCount: Long
     fun ack()
     fun nak()
-    fun term()
 }
 
 interface VenueEventBatchSource {
@@ -56,19 +55,31 @@ class VenueEventBatchMaterializer(
     private val stopAfterAckFailure: Boolean = RuntimeEnv.bool("VENUE_EVENT_MATERIALIZER_TEST_STOP_AFTER_ACK_FAILURE", false),
     private val workerName: String = "reef-venue-event-batch-materializer",
     private val clock: Clock = Clock.systemUTC(),
-    private val nanoTime: () -> Long = System::nanoTime
+    private val nanoTime: () -> Long = System::nanoTime,
+    private val health: WorkerHealth = WorkerHealth()
 ) {
     private val running = AtomicBoolean(false)
     @Volatile
     private var workerThread: Thread? = null
+    private var failed = false // in this round; only the worker touches it
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
         workerThread = thread(name = workerName, isDaemon = true) {
             try {
                 while (running.get()) {
-                    val processed = processOnce()
-                    if (processed == 0) {
+                    health.cameRound(workerName)
+                    failed = false
+                    val processed = try {
+                        processOnce()
+                    } catch (ex: Exception) {
+                        if (ex is InterruptedException || !running.get()) throw ex
+                        recordFailed(ex.message ?: ex::class.simpleName ?: "unknown")
+                        0
+                    }
+                    if (failed) {
+                        Thread.sleep(RETRY_PAUSE_MS)
+                    } else if (processed == 0) {
                         VenueEventBatchMaterializerMetrics.recordEmptyPoll()
                         Thread.sleep(pollIntervalMs)
                     }
@@ -105,30 +116,37 @@ class VenueEventBatchMaterializer(
         return deliveries.size
     }
 
+    /**
+     * A result that cannot be read is not confirmed to Kafka. Its partition stays at this result, which is tried again
+     * and again until somebody mends the cause: thrown away, it would be missing for good.
+     */
     private fun parseDelivery(delivery: VenueEventBatchDelivery): ParsedVenueEventBatchDelivery? {
         val eventType = delivery.subject.substringAfterLast('.', missingDelimiterValue = "")
         if (eventType != "VenueEventBatch") {
-            safeTerm(delivery)
+            safeNak(delivery)
             VenueEventBatchMaterializerMetrics.recordUnsupported()
+            report("result ${delivery.streamSequence} is of unknown type $eventType")
             return null
         }
 
         val parsed = try {
             parseVenueEventBatch(delivery.payloadJson)
-        } catch (ex: VenueEventBatchChecksumException) {
-            safeNak(delivery)
-            VenueEventBatchMaterializerMetrics.recordFailed(ex.message ?: "venue event batch checksum mismatch")
-            return null
-        } catch (ex: VenueEventBatchMembershipException) {
-            safeNak(delivery)
-            VenueEventBatchMaterializerMetrics.recordFailed(ex.message ?: "venue event batch membership mismatch")
-            return null
         } catch (ex: Exception) {
-            safeTerm(delivery)
-            VenueEventBatchMaterializerMetrics.recordFailed(ex.message ?: ex::class.simpleName ?: "unknown")
+            safeNak(delivery)
+            recordFailed("result ${delivery.streamSequence} cannot be read: ${ex.message ?: ex::class.simpleName}")
             return null
         }
         return ParsedVenueEventBatchDelivery(delivery, parsed.batch, parsed.checksumGuarded)
+    }
+
+    private fun recordFailed(error: String) {
+        VenueEventBatchMaterializerMetrics.recordFailed(error)
+        report(error)
+    }
+
+    private fun report(error: String) {
+        failed = true
+        health.failed(workerName, error)
     }
 
     private fun materializeAndAck(parsed: List<ParsedVenueEventBatchDelivery>) {
@@ -144,7 +162,7 @@ class VenueEventBatchMaterializer(
                 materializeAndAck(parsed.subList(midpoint, parsed.size))
             } else {
                 safeNak(parsed.single().delivery)
-                VenueEventBatchMaterializerMetrics.recordFailed(ex.message ?: ex::class.simpleName ?: "unknown")
+                recordFailed(ex.message ?: ex::class.simpleName ?: "unknown")
             }
             return
         }
@@ -180,7 +198,9 @@ class VenueEventBatchMaterializer(
             )
         } catch (ex: Exception) {
             parsed.forEach { safeNak(it.delivery) }
-            VenueEventBatchMaterializerMetrics.recordAckFailed(ex.message ?: ex::class.simpleName ?: "unknown")
+            val error = ex.message ?: ex::class.simpleName ?: "unknown"
+            VenueEventBatchMaterializerMetrics.recordAckFailed(error)
+            report(error)
             if (stopAfterAckFailure) {
                 running.set(false)
                 throw ex
@@ -314,14 +334,9 @@ class VenueEventBatchMaterializer(
         } catch (_: Exception) {
         }
     }
-
-    private fun safeTerm(delivery: VenueEventBatchDelivery) {
-        try {
-            delivery.term()
-        } catch (_: Exception) {
-        }
-    }
 }
+
+private const val RETRY_PAUSE_MS = 1_000L
 
 private data class ParsedVenueEventBatchDelivery(
     val delivery: VenueEventBatchDelivery,
@@ -380,10 +395,6 @@ private class FailAckOnceVenueEventBatchDelivery(
 
     override fun nak() {
         delegate.nak()
-    }
-
-    override fun term() {
-        delegate.term()
     }
 }
 

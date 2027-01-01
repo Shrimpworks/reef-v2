@@ -513,7 +513,7 @@ class PlatformHttpServer(
             riskGuardrailGateway = riskGuardrailGateway,
             diagnosticsGateway = diagnosticsGateway,
             healthJson = { api.health() },
-            readinessJson = { readinessJson() },
+            readiness = ::readiness,
             abuseStatsJson = { riskGuardrailGateway.abuseStatsJson(abuseProtectionHook.stats()) }
         )
     }
@@ -1142,7 +1142,7 @@ class PlatformHttpServer(
         }
     }
 
-    private fun readinessJson(): String {
+    private fun readiness(): PlatformHotPathResponse {
         val dbPoolSnapshots = RuntimeDataSources.snapshots()
         val dbPoolsReady = dbPoolSnapshots.all { it.threadsAwaitingConnection == 0 }
         val streamSnapshot = try {
@@ -1192,6 +1192,7 @@ class PlatformHttpServer(
                 instrumentPriceCollarStore != null
             )
         val adminStoreReady = !adminStoreRequired || dbPoolsReady
+        val workerProblems = runtimeLoopStarter.workerHealth.problems()
         val enabledDependencies = mapOf(
             "dbPools" to readinessDetail(true, dbPoolsReady, "database pool has waiting threads"),
             "streamIngress" to readinessDetail(streamAckRequired, streamReady, "stream-ack pipeline is not fully configured or healthy"),
@@ -1200,7 +1201,8 @@ class PlatformHttpServer(
             "canonicalProjector" to readinessDetail(canonicalProjectorRequired, canonicalProjectorReady, "canonical projector has no configured partitions"),
             "orderLifecycleProjector" to readinessDetail(orderLifecycleProjectorRequired, true),
             "marketDataProjector" to readinessDetail(marketDataProjectorRequired, true),
-            "adminStore" to readinessDetail(adminStoreRequired, adminStoreReady, "admin/data gateway stores require ready database pools")
+            "adminStore" to readinessDetail(adminStoreRequired, adminStoreReady, "admin/data gateway stores require ready database pools"),
+            "backgroundWorkers" to readinessDetail(true, workerProblems.isEmpty(), workerProblems.entries.joinToString("; ") { "${it.key} ${it.value}" })
         )
         val enabledDependenciesReady = enabledDependencies.values.all { it["ready"] == true }
         val status = if (enabledDependenciesReady) "ok" else "degraded"
@@ -1254,6 +1256,7 @@ class PlatformHttpServer(
                 "streamCommandHealthCheck" to (streamCommandHealthCheck != null)
             )
         )
+        return PlatformHotPathResponse(if (enabledDependenciesReady) 200 else 503, report)
     }
 
     private fun registerDiagnosticRoutes(server: HttpServer) {

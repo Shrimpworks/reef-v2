@@ -149,7 +149,6 @@ class OrderViewsTest {
             override val deliveredCount = 1L
             override fun ack() { stored = true }
             override fun nak() = Unit
-            override fun term() = Unit
         })
     }
 

@@ -145,7 +145,7 @@ class PlatformHttpReadApiBoundaryTest : PlatformHttpBoundaryTestSupport() {
         try {
             val readiness = get(server.address.port, "/readyz")
 
-            assertEquals(200, readiness.status)
+            assertEquals(503, readiness.status)
             assertContains(readiness.body, "\"status\":\"degraded\"")
             assertContains(readiness.body, "\"commandProcessingMode\":\"stream-ack\"")
             assertContains(readiness.body, "\"streamAckRequired\":true")

@@ -15,7 +15,8 @@ class MarketDataProjectionWorker(
     private val batchSize: Int = RuntimeEnv.int("MARKET_DATA_PROJECTOR_BATCH_SIZE", 500, min = 1),
     private val workerName: String = "reef-market-data-projector",
     private val instrumentationEnabled: Boolean = RuntimeEnv.bool("PROJECTION_DOWNSTREAM_INSTRUMENTATION_ENABLED", false),
-    private val projectLifecycleFirst: Boolean = true
+    private val projectLifecycleFirst: Boolean = true,
+    private val health: WorkerHealth = WorkerHealth()
 ) {
     private val running = AtomicBoolean(false)
     private var workerThread: Thread? = null
@@ -24,6 +25,7 @@ class MarketDataProjectionWorker(
         if (!running.compareAndSet(false, true)) return
         workerThread = thread(name = workerName, isDaemon = true) {
             while (running.get()) {
+                health.cameRound(workerName)
                 processOnce()
                 try {
                     Thread.sleep(pollIntervalMs)
@@ -66,7 +68,9 @@ class MarketDataProjectionWorker(
                 MarketDataProjectionMetrics.recordProcessed(processed)
             }
         } catch (ex: Exception) {
-            MarketDataProjectionMetrics.recordFailed(ex.message ?: ex::class.simpleName ?: "unknown")
+            val error = ex.message ?: ex::class.simpleName ?: "unknown"
+            MarketDataProjectionMetrics.recordFailed(error)
+            health.failed(workerName, error)
             0
         }
     }

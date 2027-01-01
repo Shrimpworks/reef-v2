@@ -2,8 +2,10 @@ package com.reef.platform.api
 
 import com.reef.platform.infrastructure.config.RuntimeEnv
 import org.apache.kafka.clients.admin.AdminClient
+import org.apache.kafka.clients.admin.AdminClientConfig
 import org.apache.kafka.clients.admin.NewPartitions
 import org.apache.kafka.clients.admin.NewTopic
+import org.apache.kafka.clients.consumer.Consumer
 import org.apache.kafka.clients.consumer.ConsumerConfig
 import org.apache.kafka.clients.consumer.ConsumerRebalanceListener
 import org.apache.kafka.clients.consumer.ConsumerRecord
@@ -531,7 +533,8 @@ class KafkaVenueEventBatchSource(
         RuntimeEnv.string("MATCHING_ENGINE_EVENT_STREAM", "REEF_VENUE_EVENTS")
     ),
     private val groupId: String = RuntimeEnv.string("VENUE_EVENT_MATERIALIZER_GROUP_ID", "reef-venue-event-batch-materializer"),
-    private val clientId: String = RuntimeEnv.string("VENUE_EVENT_MATERIALIZER_KAFKA_CLIENT_ID", "reef-platform-runtime-venue-event-materializer")
+    private val clientId: String = RuntimeEnv.string("VENUE_EVENT_MATERIALIZER_KAFKA_CLIENT_ID", "reef-platform-runtime-venue-event-materializer"),
+    private val connect: (Properties) -> Consumer<String, String> = { KafkaConsumer(it) }
 ) : VenueEventBatchSource {
     private val unacknowledgedVisibleOffsets = mutableMapOf<TopicPartition, java.util.TreeSet<Long>>()
     private val observedPollOffsets = mutableMapOf<TopicPartition, Long>()
@@ -554,6 +557,13 @@ class KafkaVenueEventBatchSource(
 
             if (pendingRecords.isEmpty()) {
                 val records = consumer.poll(timeout)
+                try {
+                    records.partitions().forEach(::ensureNextCommitOffset)
+                } catch (ex: Exception) {
+                    // Read them again next time. The consumer itself is already past them.
+                    records.partitions().forEach { consumer.seek(it, records.records(it).first().offset()) }
+                    throw ex
+                }
                 records.partitions().forEach { topicPartition ->
                     val current = ensureNextCommitOffset(topicPartition)
                     val visibleOffsets = unacknowledgedVisibleOffsets
@@ -579,7 +589,7 @@ class KafkaVenueEventBatchSource(
                     add(
                         KafkaVenueEventBatchDelivery(
                             subject = subject,
-                            payloadJson = record.value(),
+                            payloadJson = record.value().orEmpty(),
                             streamSequence = kafkaStreamSequence(record.partition(), record.offset()),
                             deliveredCount = 1L,
                             topicPartition = topicPartition,
@@ -608,8 +618,8 @@ class KafkaVenueEventBatchSource(
         )
     }
 
-    private fun openConsumer(): KafkaConsumer<String, String> {
-        val consumer = KafkaConsumer<String, String>(
+    private fun openConsumer(): Consumer<String, String> {
+        val consumer = connect(
             kafkaVenueEventConsumerProperties(
                 bootstrapServers = bootstrapServers,
                 groupId = groupId,

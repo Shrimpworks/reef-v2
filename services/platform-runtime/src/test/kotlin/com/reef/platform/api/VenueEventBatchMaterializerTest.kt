@@ -8,11 +8,14 @@ import java.nio.charset.StandardCharsets
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.apache.kafka.clients.consumer.ConsumerConfig
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class VenueEventBatchMaterializerTest {
     @Test
@@ -169,7 +172,7 @@ class VenueEventBatchMaterializerTest {
         materializer.processOnce()
 
         assertEquals(1, delivery.ackCalls)
-        assertEquals(0, delivery.termCalls + delivery.nakCalls)
+        assertEquals(0, delivery.nakCalls)
         assertNotNull(persistence.canonicalCommandOutcome("cmd-1"))
         assertEquals(
             MaterializedSourceFrontier(
@@ -250,7 +253,7 @@ class VenueEventBatchMaterializerTest {
         materializer.processOnce()
 
         assertEquals(1, delivery.nakCalls)
-        assertEquals(0, delivery.ackCalls + delivery.termCalls)
+        assertEquals(0, delivery.ackCalls)
         assertEquals(1L, VenueEventBatchMaterializerMetrics.snapshot().failed)
         assertEquals(null, persistence.canonicalCommandOutcome("cmd-1"))
     }
@@ -292,7 +295,6 @@ class VenueEventBatchMaterializerTest {
         assertEquals(1, processed)
         assertEquals(1, delivery.ackCalls)
         assertEquals(0, delivery.nakCalls)
-        assertEquals(0, delivery.termCalls)
         assertEquals(true, materializedBeforeAck)
         val outcome = persistence.canonicalCommandOutcome("cmd-1")
         assertNotNull(outcome)
@@ -331,38 +333,68 @@ class VenueEventBatchMaterializerTest {
 
         assertEquals(0, delivery.ackCalls)
         assertEquals(1, delivery.nakCalls)
-        assertEquals(0, delivery.termCalls)
         assertEquals(1, VenueEventBatchMaterializerMetrics.snapshot().failed)
     }
 
     @Test
-    fun materializerTermsUnsupportedSubjectsAndMalformedPayloads() {
+    fun aResultThatCannotBeReadIsNotThrownAway() {
         VenueEventBatchMaterializerMetrics.resetForTests()
-        val persistence = InMemoryRuntimePersistence()
-        val api = PlatformApi(OrderApplicationService(runtimePersistence = persistence))
+        val api = PlatformApi(OrderApplicationService(runtimePersistence = InMemoryRuntimePersistence()))
         val unsupported = RecordingVenueEventBatchDelivery(
             subject = "reef.venue.events.v1.p00.Unknown",
             payloadJson = venueEventBatchJson("batch-unsupported", "checksum-unsupported"),
             streamSequence = 52
         )
-        val malformed = RecordingVenueEventBatchDelivery(
-            payloadJson = "not-json",
-            streamSequence = 53
-        )
+        val malformed = RecordingVenueEventBatchDelivery(payloadJson = "not-json", streamSequence = 53)
+        val empty = RecordingVenueEventBatchDelivery(payloadJson = "", streamSequence = 54)
+        val good = RecordingVenueEventBatchDelivery(payloadJson = venueEventBatchJson("batch-good", "checksum-good"), streamSequence = 55)
+        val health = WorkerHealth()
         val materializer = VenueEventBatchMaterializer(
-            source = FixedVenueEventBatchSource(unsupported, malformed),
-            api = api
+            source = FixedVenueEventBatchSource(unsupported, malformed, empty, good),
+            api = api,
+            health = health
         )
 
         materializer.processOnce()
 
-        assertEquals(1, unsupported.termCalls)
-        assertEquals(0, unsupported.ackCalls + unsupported.nakCalls)
-        assertEquals(1, malformed.termCalls)
-        assertEquals(0, malformed.ackCalls + malformed.nakCalls)
+        listOf(unsupported, malformed, empty).forEach {
+            assertEquals(0, it.ackCalls, "result ${it.streamSequence} was confirmed")
+            assertEquals(1, it.nakCalls)
+        }
+        assertEquals(1, good.ackCalls)
         val stats = VenueEventBatchMaterializerMetrics.snapshot()
         assertEquals(1, stats.unsupported)
-        assertEquals(1, stats.failed)
+        assertEquals(2, stats.failed)
+        assertEquals(setOf("reef-venue-event-batch-materializer"), health.problems().keys)
+    }
+
+    @Test
+    fun storingGoesOnAfterAFailedRead() {
+        VenueEventBatchMaterializerMetrics.resetForTests()
+        val api = PlatformApi(OrderApplicationService(runtimePersistence = InMemoryRuntimePersistence()))
+        val stored = CountDownLatch(1)
+        val delivery = RecordingVenueEventBatchDelivery(
+            payloadJson = venueEventBatchJson("batch-after-error", "checksum"), onAck = stored::countDown
+        )
+        val source = object : VenueEventBatchSource {
+            var reads = 0
+            override fun fetch(batchSize: Int, timeout: java.time.Duration): List<VenueEventBatchDelivery> = when (reads++) {
+                0 -> error("Kafka did not answer")
+                1 -> listOf(delivery)
+                else -> emptyList()
+            }
+        }
+        val health = WorkerHealth()
+        val materializer = VenueEventBatchMaterializer(source = source, api = api, pollIntervalMs = 1, health = health)
+        materializer.start()
+        try {
+            assertTrue(stored.await(10, TimeUnit.SECONDS), "nothing was stored after the failed read")
+            assertEquals(1, VenueEventBatchMaterializerMetrics.snapshot().failed)
+            assertEquals(1, health.problems().size)
+        } finally {
+            materializer.stop()
+        }
+        assertTrue(materializer.awaitStopped())
     }
 
     @Test
@@ -495,7 +527,6 @@ class VenueEventBatchMaterializerTest {
 
         assertEquals(1, crashingDelivery.ackAttempts)
         assertEquals(1, crashingDelivery.nakCalls)
-        assertEquals(0, crashingDelivery.termCalls)
         val outcomeAfterCrash = persistence.canonicalCommandOutcome("cmd-1")
         assertNotNull(outcomeAfterCrash)
         assertEquals("batch-offset-crash-1", outcomeAfterCrash.batchId)
@@ -659,7 +690,7 @@ class VenueEventBatchMaterializerTest {
         assertEquals(2, materializer.processOnce())
         assertEquals(1, valid.ackCalls)
         assertEquals(1, drifted.nakCalls)
-        assertEquals(0, drifted.ackCalls + drifted.termCalls)
+        assertEquals(0, drifted.ackCalls)
         assertEquals(1, VenueEventBatchMaterializerMetrics.snapshot().failed)
     }
 
@@ -876,7 +907,6 @@ private class RecordingVenueEventBatchDelivery(
 ) : VenueEventBatchDelivery {
     var ackCalls = 0
     var nakCalls = 0
-    var termCalls = 0
 
     override fun ack() {
         onAck()
@@ -885,10 +915,6 @@ private class RecordingVenueEventBatchDelivery(
 
     override fun nak() {
         nakCalls++
-    }
-
-    override fun term() {
-        termCalls++
     }
 }
 
@@ -907,7 +933,6 @@ private class AckFailsOnceDelivery(
 ) : VenueEventBatchDelivery {
     var ackAttempts = 0
     var nakCalls = 0
-    var termCalls = 0
 
     override fun ack() {
         ackAttempts++
@@ -916,9 +941,5 @@ private class AckFailsOnceDelivery(
 
     override fun nak() {
         nakCalls++
-    }
-
-    override fun term() {
-        termCalls++
     }
 }

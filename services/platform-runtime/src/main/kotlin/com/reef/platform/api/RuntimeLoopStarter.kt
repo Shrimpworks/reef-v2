@@ -44,6 +44,8 @@ internal class RuntimeLoopStarter(
     private val venueEventMaterializerFetchTimeoutMs: Long,
     private val orderLifecycleProjectorWorkers: Int = 1
 ) {
+    val workerHealth = WorkerHealth()
+
     fun startStreamCommandWorkers() {
         val partitions = streamWorkerPartitions()
         if (partitions.isEmpty()) {
@@ -84,7 +86,8 @@ internal class RuntimeLoopStarter(
             partitions = partitions,
             batchSize = streamAckProjectorBatchSize,
             pollIntervalMs = streamAckProjectorPollMs,
-            workerName = "reef-canonical-projector-$streamAckProjectionName"
+            workerName = "reef-canonical-projector-$streamAckProjectionName",
+            health = workerHealth
         ).start()
     }
 
@@ -100,7 +103,8 @@ internal class RuntimeLoopStarter(
             pollIntervalMs = marketDataProjectorPollMs,
             batchSize = marketDataProjectorBatchSize,
             workerName = "reef-market-data-projector-$marketDataProjectorProjectionName",
-            projectLifecycleFirst = !orderLifecycleProjectorShouldStart()
+            projectLifecycleFirst = !orderLifecycleProjectorShouldStart(),
+            health = workerHealth
         ).start()
     }
 
@@ -113,7 +117,8 @@ internal class RuntimeLoopStarter(
             api = api,
             workerCount = orderLifecycleProjectorWorkers,
             pollIntervalMs = orderLifecycleProjectorPollMs,
-            batchSize = orderLifecycleProjectorBatchSize
+            batchSize = orderLifecycleProjectorBatchSize,
+            health = workerHealth
         )
     }
 
@@ -137,7 +142,8 @@ internal class RuntimeLoopStarter(
             batchSize = venueEventMaterializerBatchSize,
             pollIntervalMs = venueEventMaterializerPollMs,
             fetchTimeout = Duration.ofMillis(venueEventMaterializerFetchTimeoutMs),
-            workerName = "reef-venue-event-batch-materializer"
+            workerName = "reef-venue-event-batch-materializer",
+            health = workerHealth
         ).start()
     }
 

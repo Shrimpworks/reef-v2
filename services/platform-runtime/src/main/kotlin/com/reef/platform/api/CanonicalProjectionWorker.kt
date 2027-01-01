@@ -21,7 +21,8 @@ class CanonicalProjectionWorker(
     private val projectionStage: ProjectionStage =
         ProjectionStage.fromConfig(RuntimeEnv.string("STREAM_ACK_PROJECTION_STAGE", ProjectionStage.Full.configValue)),
     private val stopAfterFailure: Boolean = RuntimeEnv.bool("STREAM_ACK_PROJECTOR_TEST_STOP_AFTER_FAILURE", false),
-    private val workerName: String = "reef-canonical-projection-worker"
+    private val workerName: String = "reef-canonical-projection-worker",
+    private val health: WorkerHealth = WorkerHealth()
 ) {
     private val running = AtomicBoolean(false)
 
@@ -29,6 +30,7 @@ class CanonicalProjectionWorker(
         if (!running.compareAndSet(false, true)) return
         thread(name = workerName, isDaemon = true) {
             while (running.get()) {
+                health.cameRound(workerName)
                 val projected = processOnce()
                 if (projected == 0L) {
                     CanonicalProjectionMetrics.recordEmptyPoll()
@@ -62,7 +64,9 @@ class CanonicalProjectionWorker(
                 }
             }
         } catch (ex: Exception) {
-            CanonicalProjectionMetrics.recordFailed(ex.message ?: ex::class.simpleName ?: "unknown")
+            val error = ex.message ?: ex::class.simpleName ?: "unknown"
+            CanonicalProjectionMetrics.recordFailed(error)
+            health.failed(workerName, error)
             if (stopAfterFailure) throw ex
             0
         }
