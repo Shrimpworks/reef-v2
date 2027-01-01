@@ -125,6 +125,20 @@ Killing the broker and then matching in the middle of a load: 52,970 orders acce
 twice. Nothing was accepted for 19 seconds on Kafka and 7 on Redpanda; with one broker, Kafka waits for the
 dead one's registration to run out before it takes the new one.
 
+**Keeping orders safe, and safe defaults** (the changes after the switch to Kafka, same evening; compare only
+within a pair). Again with both versions up at once and the load switching between them, in mixed order:
+
+| | Orders a second | Lowest to highest | Slowest 1% | Processor time per order |
+|---|---|---|---|---|
+| Before both | 2,763 | 2,382 to 3,164 | 277 ms | 949 µs, whole system |
+| Repeats, full databases, size limits and clear answers | 2,945 | 2,727 to 3,300 | 237 ms | 871 µs |
+| | | | | |
+| The same, intake only | 3,186 | 2,936 to 3,513 | 205 ms | 317 µs, intake |
+| Safe defaults, intake only | 3,238 | 2,796 to 3,736 | 197 ms | 305 µs |
+
+The first pair had 8 turns of 20 seconds each on two full stacks; the second 6 turns of 15 seconds each on two
+intakes that share one stack. All inside the spread, so no change. Every order offered was accepted.
+
 These are for comparing two versions on one machine. They are not a claim about capacity.
 
 ## Order views
