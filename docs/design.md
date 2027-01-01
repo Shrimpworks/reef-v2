@@ -170,7 +170,7 @@ through a written contract, so any one can be replaced.
 
 | Step | Builds | State |
 |---|---|---|
-| Matching | v1's engine and contract, with model-based and fuzz tests | Done |
+| Matching | v1's engine and contract, with model-based and fuzz tests, called directly and through the log | Done |
 | Intake and the log | v1's streaming intake and its Kafka-protocol log, with black-box tests any intake must pass | Done |
 | Prune | Calcify and the unused run modes are out. Next: bot code | Under way |
 | Checks on the fast path | Roles, and whether the participant and instrument exist | |
