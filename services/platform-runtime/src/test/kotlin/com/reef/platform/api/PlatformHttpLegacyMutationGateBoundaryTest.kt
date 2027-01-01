@@ -94,6 +94,42 @@ class PlatformHttpLegacyMutationGateBoundaryTest : PlatformHttpBoundaryTestSuppo
         }
     }
 
+    /** The fast web server has one list of routes for all roles, and the projector's reads are in use. */
+    @Test
+    fun onlyTheApiRoleTakesOrdersOnTheFastServer() {
+        for (role in PlatformRuntimeRole.entries) for (mode in CommandProcessingMode.entries) {
+            val gateway = CountingEngineGateway(EchoOrderEngineGateway())
+            val publisher = RecordingStreamCommandPublisher()
+            val server = testNettyHotPathServerWithGateway(
+                gateway = gateway,
+                runtimeRole = role,
+                commandProcessingMode = mode,
+                streamCommandIntakeStore = InMemoryStreamCommandIntakeStore(),
+                streamCommandPublisher = publisher
+            )
+            try {
+                for (route in listOf("submit", "modify", "cancel")) {
+                    val response = post(
+                        server.port,
+                        "/api/v1/orders/$route",
+                        mapOf("X-Client-Id" to "client-1", "Idempotency-Key" to "idem-$route"),
+                        validSubmitBody("cmd-$route", "trace-$route", "ord-$route", extra = streamRoutingExtra())
+                    )
+                    if (role != PlatformRuntimeRole.Api) assertEquals(404, response.status, "$role $mode $route ${response.body}")
+                    else if (route == "submit") assertEquals(if (mode == CommandProcessingMode.StreamAck) 202 else 200, response.status, response.body)
+                }
+                val reads = get(server.port, "/api/v1/orders/current?participantId=participant-1", apiReadHeaders())
+                assertEquals(200, reads.status, "$role ${reads.body}")
+                if (role != PlatformRuntimeRole.Api) {
+                    assertEquals(0, gateway.submitCalls)
+                    assertEquals(0, publisher.published.size)
+                }
+            } finally {
+                server.stop()
+            }
+        }
+    }
+
     @Test
     fun materializerRoleExposesOnlyInternalMaterializerStats() {
         VenueEventBatchMaterializerMetrics.resetForTests()

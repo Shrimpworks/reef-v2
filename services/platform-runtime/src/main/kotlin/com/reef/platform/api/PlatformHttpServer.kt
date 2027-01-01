@@ -1507,6 +1507,7 @@ class PlatformHttpServer(
             adminDataRoutes.handle(request.method, request.path, request.query, request.body)
         }
         return diagnosticResponse ?: when {
+            !runtimeRole.publicHttpEnabled && request.path in apiV1OrderMutationRoutes -> PlatformHotPathResponse(404, "")
             request.path.startsWith("/api/v1/commands/") -> commandStatusLookupResponse(request)
             request.path == "/api/v1/orders/submit" ->
                 handleApiV1MutationResponse(request, "/api/v1/orders/submit") { body -> api.submitOrder(body) }
@@ -1675,6 +1676,7 @@ class PlatformHttpServer(
         if (
             request.path in apiV1OrderMutationRoutes &&
             request.method == "POST" &&
+            runtimeRole.publicHttpEnabled &&
             commandProcessingMode == CommandProcessingMode.StreamAck
         ) {
             return handleApiV1MutationResponseAsync(request, request.path)
