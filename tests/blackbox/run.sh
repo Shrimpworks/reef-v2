@@ -14,6 +14,7 @@ cd "$(dirname "$0")/../.."
 INTAKE_CMD="${INTAKE_CMD:-services/platform-runtime/build/install/platform-runtime/bin/platform-runtime}"
 command -v "${INTAKE_CMD%% *}" >/dev/null || { echo "no $INTAKE_CMD; build it with ./gradlew installDist" >&2; exit 1; }
 # One process with everything in memory, and the engine called directly.
+export RUNTIME_PERSISTENCE="${RUNTIME_PERSISTENCE:-inmemory}"
 export EXTERNAL_API_COMMAND_CAPTURE_MODE="${EXTERNAL_API_COMMAND_CAPTURE_MODE:-inmemory}"
 export PLATFORM_LEGACY_MUTATION_ROUTES_ENABLED="${PLATFORM_LEGACY_MUTATION_ROUTES_ENABLED:-true}"
 export ENGINE_PORT="${ENGINE_PORT:-9081}" PROXY_PORT="${PROXY_PORT:-9082}"

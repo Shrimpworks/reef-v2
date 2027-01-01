@@ -36,7 +36,7 @@ class PlatformApiTest {
 
     @Test
     fun healthReturnsExpectedPayload() {
-        val api = PlatformApi()
+        val api = PlatformApi(OrderApplicationService(runtimePersistence = InMemoryRuntimePersistence()))
 
         assertEquals("""{"service":"platform-runtime","status":"ok"}""", api.health())
     }
@@ -45,6 +45,7 @@ class PlatformApiTest {
     fun submitOrderSerializesAcceptedResponse() {
         val api = PlatformApi(
             OrderApplicationService(
+                runtimePersistence = InMemoryRuntimePersistence(),
                 engineGateway = FakeEngineGateway(
                     SubmitOrderResult(
                         accepted = EngineOrderAccepted(
@@ -99,6 +100,7 @@ class PlatformApiTest {
     fun submitOrderSerializesRejectedResponse() {
         val api = PlatformApi(
             OrderApplicationService(
+                runtimePersistence = InMemoryRuntimePersistence(),
                 engineGateway = FakeEngineGateway(
                     SubmitOrderResult(
                         rejected = EngineOrderRejected(
@@ -125,6 +127,7 @@ class PlatformApiTest {
     fun orderAndEventsExposePersistedArtifacts() {
         val api = PlatformApi(
             OrderApplicationService(
+                runtimePersistence = InMemoryRuntimePersistence(),
                 engineGateway = FakeEngineGateway(
                     SubmitOrderResult(
                         accepted = EngineOrderAccepted(
@@ -200,6 +203,7 @@ class PlatformApiTest {
     fun cancelAndModifySerializeResponses() {
         val api = PlatformApi(
             OrderApplicationService(
+                runtimePersistence = InMemoryRuntimePersistence(),
                 engineGateway = FakeEngineGateway(
                     SubmitOrderResult(
                         accepted = EngineOrderAccepted(
@@ -252,6 +256,7 @@ class PlatformApiTest {
     fun roleEndpointsExposeSavedDefinitionsAndActorBindings() {
         val api = PlatformApi(
             OrderApplicationService(
+                runtimePersistence = InMemoryRuntimePersistence(),
                 engineGateway = FakeEngineGateway(
                     SubmitOrderResult()
                 )
@@ -271,6 +276,7 @@ class PlatformApiTest {
     fun referenceDataCrudEndpointsExposeSavedEntities() {
         val api = PlatformApi(
             OrderApplicationService(
+                runtimePersistence = InMemoryRuntimePersistence(),
                 engineGateway = FakeEngineGateway(
                     SubmitOrderResult()
                 )

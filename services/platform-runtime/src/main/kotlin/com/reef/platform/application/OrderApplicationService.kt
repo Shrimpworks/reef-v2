@@ -1089,15 +1089,31 @@ private data class HotPathCacheEntry<T>(
     val expiresAtEpochMs: Long
 )
 
-internal fun defaultRuntimePersistence(poolName: String = "runtime"): RuntimePersistence {
-    val persistence = (System.getenv("RUNTIME_PERSISTENCE") ?: "inmemory").trim().lowercase()
-    when (persistence) {
-        "inmemory", "memory" -> return InMemoryRuntimePersistence()
-        "noop", "no-op", "benchmark-noop" -> return NoopRuntimePersistence()
-        "postgres" -> {}
-        else -> throw IllegalArgumentException("Unsupported RUNTIME_PERSISTENCE: $persistence")
+internal enum class RuntimePersistenceMode {
+    Postgres, InMemory, Noop;
+
+    companion object {
+        /** There is no default: a venue that forgets its orders when it stops must be asked for. */
+        fun fromEnv(lookup: (String) -> String? = System::getenv): RuntimePersistenceMode {
+            return when (val mode = lookup("RUNTIME_PERSISTENCE")?.trim()?.lowercase().orEmpty()) {
+                "postgres" -> Postgres
+                "inmemory", "memory" -> InMemory
+                "noop", "no-op", "benchmark-noop" -> Noop
+                "" -> throw IllegalArgumentException(
+                    "RUNTIME_PERSISTENCE is not set. Use postgres, or inmemory to lose all orders and trades at a restart."
+                )
+                else -> throw IllegalArgumentException("Unsupported RUNTIME_PERSISTENCE: $mode")
+            }
+        }
     }
-    return postgresRuntimePersistenceFromEnv(poolName)
+}
+
+internal fun defaultRuntimePersistence(poolName: String = "runtime"): RuntimePersistence {
+    return when (RuntimePersistenceMode.fromEnv()) {
+        RuntimePersistenceMode.InMemory -> InMemoryRuntimePersistence()
+        RuntimePersistenceMode.Noop -> NoopRuntimePersistence()
+        RuntimePersistenceMode.Postgres -> postgresRuntimePersistenceFromEnv(poolName)
+    }
 }
 
 internal fun postgresRuntimePersistenceFromEnv(poolName: String): RuntimePersistence {

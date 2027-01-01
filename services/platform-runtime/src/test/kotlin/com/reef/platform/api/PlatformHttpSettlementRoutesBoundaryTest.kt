@@ -1,5 +1,6 @@
 package com.reef.platform.api
 
+import com.reef.platform.application.OrderApplicationService
 import com.reef.platform.application.admin.AdminServiceTokenFamily
 import com.reef.platform.application.settlement.InMemorySettlementFactStore
 import com.reef.platform.application.settlement.PostTradeProfileResolver
@@ -53,6 +54,7 @@ class PlatformHttpSettlementRoutesBoundaryTest : PlatformHttpBoundaryTestSupport
         val settlementStore = InMemorySettlementFactStore()
         val server = PlatformHttpServer(
             port = 0,
+            api = PlatformApi(OrderApplicationService(runtimePersistence = InMemoryRuntimePersistence())),
             boundary = ExternalApiBoundary(),
             idempotencyStore = InMemoryIdempotencyStore(),
             idempotencyRetentionPolicy = DefaultIdempotencyRetentionPolicy(),

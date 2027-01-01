@@ -33,7 +33,7 @@ class PostgresSchemaValidatorTest {
                 PostgresSchemaValidator.validate(it, requirement)
             }
             assertTrue(error.message!!.contains("table runtime.does_not_exist_table"))
-            assertTrue(error.message!!.contains("make dev-db-migrate"))
+            assertTrue(error.message!!.contains("scripts/dev/db/migrate.mjs"))
         }
     }
 

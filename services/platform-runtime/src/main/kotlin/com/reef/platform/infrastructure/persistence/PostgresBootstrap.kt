@@ -10,15 +10,14 @@ enum class PostgresBootstrapMode {
     companion object {
         fun from(value: String?): PostgresBootstrapMode {
             return when (val normalized = value?.trim()?.lowercase()) {
-                null, "" -> Compat
+                null, "", "validate" -> Validate
                 "compat" -> Compat
-                "validate" -> Validate
                 else -> throw IllegalArgumentException("Unsupported RUNTIME_DB_BOOTSTRAP_MODE: $normalized")
             }
         }
 
         fun fromEnv(): PostgresBootstrapMode {
-            return from(RuntimeEnv.string("RUNTIME_DB_BOOTSTRAP_MODE", "compat"))
+            return from(RuntimeEnv.string("RUNTIME_DB_BOOTSTRAP_MODE", "validate"))
         }
     }
 }
@@ -720,7 +719,7 @@ object PostgresSchemaValidator {
         if (missing.isNotEmpty()) {
             throw IllegalStateException(
                 "Postgres schema validation failed; missing ${missing.joinToString(", ")}. " +
-                    "Run make dev-db-migrate or set RUNTIME_DB_BOOTSTRAP_MODE=compat for local repair."
+                    "Run node scripts/dev/db/migrate.mjs or set RUNTIME_DB_BOOTSTRAP_MODE=compat for local repair."
             )
         }
     }

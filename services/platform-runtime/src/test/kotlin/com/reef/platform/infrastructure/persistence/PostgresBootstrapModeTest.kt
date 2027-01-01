@@ -6,10 +6,10 @@ import kotlin.test.assertFailsWith
 
 class PostgresBootstrapModeTest {
     @Test
-    fun defaultsToCompatWhenUnsetOrBlank() {
-        assertEquals(PostgresBootstrapMode.Compat, PostgresBootstrapMode.from(null))
-        assertEquals(PostgresBootstrapMode.Compat, PostgresBootstrapMode.from(""))
-        assertEquals(PostgresBootstrapMode.Compat, PostgresBootstrapMode.from("   "))
+    fun onlyChecksTheTablesUnlessToldOtherwise() {
+        assertEquals(PostgresBootstrapMode.Validate, PostgresBootstrapMode.from(null))
+        assertEquals(PostgresBootstrapMode.Validate, PostgresBootstrapMode.from(""))
+        assertEquals(PostgresBootstrapMode.Validate, PostgresBootstrapMode.from("   "))
     }
 
     @Test

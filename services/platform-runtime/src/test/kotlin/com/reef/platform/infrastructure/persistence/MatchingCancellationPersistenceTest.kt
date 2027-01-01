@@ -38,7 +38,7 @@ class MatchingCancellationPersistenceTest {
         source().use { source ->
             val names = PostgresRuntimeSqlNames(runtimeSchema = "ioc_runs_${UUID.randomUUID().toString().replace("-", "")}")
             try {
-                checkRunScopedCancellation(PostgresRuntimePersistence(source, names))
+                checkRunScopedCancellation(PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat))
             } finally {
                 source.connection.use { conn -> conn.createStatement().use { it.execute("DROP SCHEMA ${names.runtimeSchemaName} CASCADE") } }
             }

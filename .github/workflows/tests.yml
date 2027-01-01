@@ -90,6 +90,7 @@ jobs:
           INTAKE_CMD: >-
             docker run --rm --network host
             -e MATCHING_ENGINE_GRPC_TARGET -e EXTERNAL_API_COMMAND_CAPTURE_MODE -e PLATFORM_LEGACY_MUTATION_ROUTES_ENABLED
+            -e RUNTIME_PERSISTENCE
             reef-platform-runtime
       - run: docker run --rm reef-simulator -h
 

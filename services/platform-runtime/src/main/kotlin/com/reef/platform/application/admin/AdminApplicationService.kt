@@ -14,6 +14,7 @@ import com.reef.platform.domain.ActorRoleBinding
 import com.reef.platform.domain.ScenarioRunPostTradeProfile
 import com.reef.platform.domain.VenueSessionPostTradeProfile
 import com.reef.platform.infrastructure.persistence.InMemoryRuntimePersistence
+import com.reef.platform.application.RuntimePersistenceMode
 import com.reef.platform.application.postgresRuntimePersistenceFromEnv
 import com.reef.platform.infrastructure.persistence.RuntimePersistence
 import java.time.Instant
@@ -331,10 +332,8 @@ class AdminApplicationService(
 }
 
 private fun defaultRuntimePersistence(): RuntimePersistence {
-    val persistence = System.getenv("RUNTIME_PERSISTENCE") ?: "inmemory"
-    if (persistence != "postgres") {
-        return InMemoryRuntimePersistence()
+    return when (RuntimePersistenceMode.fromEnv()) {
+        RuntimePersistenceMode.Postgres -> postgresRuntimePersistenceFromEnv("admin-runtime")
+        else -> InMemoryRuntimePersistence()
     }
-
-    return postgresRuntimePersistenceFromEnv("admin-runtime")
 }

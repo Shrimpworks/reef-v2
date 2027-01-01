@@ -458,6 +458,7 @@ class PlatformHttpStreamAckBoundaryTest : PlatformHttpBoundaryTestSupport() {
         fun server(publisher: StreamCommandPublisher, role: PlatformRuntimeRole = PlatformRuntimeRole.Api) = PlatformHttpServer(
             port = 0,
             runtimeRole = role,
+            api = PlatformApi(OrderApplicationService(runtimePersistence = InMemoryRuntimePersistence())),
             boundary = ExternalApiBoundary(),
             idempotencyStore = InMemoryIdempotencyStore(),
             idempotencyRetentionPolicy = DefaultIdempotencyRetentionPolicy(),
