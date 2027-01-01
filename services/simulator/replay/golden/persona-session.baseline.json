@@ -1,0 +1,12 @@
+{
+  "scenarioName": "persona-session-example",
+  "sessionConfig": "../../packages/scenario-definitions/persona-session.example.yaml",
+  "thresholds": {
+    "minThroughputRps": 80,
+    "minAcceptedBusinessOpsRps": 60,
+    "performanceTolerancePct": 5,
+    "maxP95LatencyMs": 250,
+    "minTracePassRatePct": 90
+  },
+  "requiredAttribution": ["byActor", "byStrategy"]
+}
