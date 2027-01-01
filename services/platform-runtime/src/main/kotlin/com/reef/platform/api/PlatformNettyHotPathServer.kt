@@ -47,6 +47,7 @@ class PlatformNettyHotPathServer(
     private val streamIngressEnabled: Boolean = RuntimeEnv.bool("STREAM_INGRESS_ENABLED", false)
 ) {
     fun start(): RunningPlatformNettyServer {
+        delegate.prepareIntake()
         val bossGroup = NioEventLoopGroup(bossThreads)
         val workerGroup = if (workerThreads > 0) NioEventLoopGroup(workerThreads) else NioEventLoopGroup()
         val applicationGroup = DefaultEventExecutorGroup(

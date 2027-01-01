@@ -99,6 +99,9 @@ object CommandStatusResponse {
         if (source == "event_batch") {
             return "EVENT_PUBLISHED"
         }
+        if (source == STREAM_REFERENCE && streamSequence <= 0L) {
+            return "UNCONFIRMED"
+        }
         return when (status) {
             CommandLogStatus.RECEIVED -> "ACCEPTED"
             CommandLogStatus.PROCESSING -> "IN_FLIGHT"
@@ -108,6 +111,9 @@ object CommandStatusResponse {
     }
 }
 
+private const val STREAM_REFERENCE = "stream_reference"
+
+/** Without a position, intake does not know whether the log holds the command. Sending it again is safe. */
 fun StreamCommandReference.toStatusView(): CommandStatusView {
     return CommandStatusView(
         commandId = commandId,
@@ -116,7 +122,7 @@ fun StreamCommandReference.toStatusView(): CommandStatusView {
         idempotencyKey = idempotencyKey,
         status = CommandLogStatus.RECEIVED,
         processingMode = CommandProcessingMode.StreamAck,
-        responseStatus = 202,
+        responseStatus = if (streamSequence > 0L) 202 else 503,
         responsePayloadJson = "",
         lastError = "",
         batchId = "",
@@ -127,7 +133,7 @@ fun StreamCommandReference.toStatusView(): CommandStatusView {
         streamSequence = streamSequence,
         commandType = streamReferenceCommandType(route),
         participantId = participantId,
-        source = "stream_reference"
+        source = STREAM_REFERENCE
     )
 }
 

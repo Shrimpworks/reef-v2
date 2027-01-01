@@ -34,6 +34,21 @@ Current state includes:
 - unit-testable API and application layers
 - runtime-to-engine transport selection (`ENGINE_TRANSPORT=http|grpc|grpc-stream`)
 
+What an answer to an order, a cancel or a change means when commands go through the log (`stream-ack`):
+
+| Answer | Meaning | What to do |
+|---|---|---|
+| 202 | The log has the command. It will be carried out once, whatever fails next. | Ask for the result at `statusUrl`. |
+| `COMMAND_OUTCOME_UNKNOWN`, or no answer | It may have been placed. | Ask at `statusUrl`, or send it again with the same `Idempotency-Key`. |
+| `COMMAND_NOT_PLACED`, or any refusal that names a reason | It was not placed. | Send it again if you still want it. |
+
+Sending the same command again is always safe: a second copy is recognised by intake, and if not there,
+by the engine. At `statusUrl`, `UNCONFIRMED` means that intake has the command but does not know whether
+the log does.
+
+`GET /readyz` answers 503 when something this process needs is missing, or when one of its background
+loops has errors or has stopped. `GET /health` only says that the process is up.
+
 Current persistence caveat:
 
 - durable mode uses explicit domain-schema table names instead of relying on JDBC `currentSchema`

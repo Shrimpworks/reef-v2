@@ -20,7 +20,7 @@ import kotlin.test.assertTrue
 class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
     private val runs = System.getenv("INTAKE_MODEL_RUNS")?.toInt() ?: 2_000
 
-    private enum class Broker { Confirms, Refuses, StaysSilent }
+    private enum class Broker { Confirms, Refuses, NeverGetsIt, StaysSilent }
 
     /** The broker: what reached the stream, and what has not been confirmed yet. */
     private class Stream : StreamCommandPublisher, AsyncStreamCommandPublisher {
@@ -33,6 +33,9 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
 
         override fun publishAsync(envelope: StreamCommandEnvelope): CompletableFuture<StreamPublishAck> {
             if (behaviour == Broker.Refuses) return CompletableFuture.failedFuture(IllegalStateException("broker refused"))
+            if (behaviour == Broker.NeverGetsIt) {
+                return CompletableFuture.failedFuture(StreamCommandNotSentException(IllegalStateException("broker not known")))
+            }
             val reply = CompletableFuture<StreamPublishAck>()
             unconfirmed.add(envelope to reply)
             if (behaviour == Broker.Confirms) confirm(unconfirmed.lastIndex)
@@ -46,6 +49,11 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
             reply.complete(StreamPublishAck("REEF_COMMANDS", bodies.size.toLong()))
             return envelope
         }
+
+        /** Whether the engine has this very request, or may still get it. */
+        fun mayHave(client: String, route: String, key: String, body: String) = (envelopes + unconfirmed.map { it.first }).any {
+            it.clientId == client && it.route == route && it.idempotencyKey == key && it.payloadJson == body
+        }
     }
 
     private fun intake(
@@ -54,7 +62,8 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
         orders: OrderApplicationService = OrderApplicationService(EchoOrderEngineGateway(), InMemoryRuntimePersistence().also {
             seedOrderReferenceData(it)
             seedOrderAuthorization(it, "bot-capture-1")
-        })
+        }),
+        halted: () -> Boolean = { false }
     ): (String, String, String, String) -> PlatformHotPathResponse? {
         val server = PlatformHttpServer(
             port = 0,
@@ -64,6 +73,10 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
             idempotencyStore = InMemoryIdempotencyStore(),
             idempotencyRetentionPolicy = DefaultIdempotencyRetentionPolicy(),
             commandProcessingMode = CommandProcessingMode.StreamAck,
+            commandCircuitBreakerCheck = object : CommandCircuitBreakerCheck {
+                override fun evaluate(request: CommandCircuitBreakerRequest) =
+                    if (halted()) BoundaryError(423, "HALTED", "trading is halted") else null
+            },
             streamCommandIntakeStore = store,
             streamCommandPublisher = stream,
             streamCommandPublishResponseTimeoutMs = 0L
@@ -90,6 +103,8 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
         /** The same request again: it was allowed when it first came in, and that stands. */
         fun isRepeat(key: String, commandId: String) = entries.any { it.key == key && it.commandId == commandId }
 
+        fun hasSeen(commandId: String) = entries.any { it.commandId == commandId }
+
         fun remember(entry: Entry) {
             entries.add(entry)
             if (limit > 0 && entries.size > limit) entries.removeAt(0)
@@ -108,7 +123,8 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
             val stream = Stream()
             val persistence = InMemoryRuntimePersistence().also { seedOrderReferenceData(it); seedOrderAuthorization(it, "bot-capture-1") }
             val orders = OrderApplicationService(EchoOrderEngineGateway(), persistence)
-            val send = intake(stream, InMemoryStreamCommandIntakeStore(limit, if (limit == 0) 4 else 1), orders)
+            var halted = false
+            val send = intake(stream, InMemoryStreamCommandIntakeStore(limit, if (limit == 0) 4 else 1), orders) { halted }
             val model = Model(limit)
             var allowed = setOf("submit", "cancel", "modify")
             val steps = mutableListOf("remembers ${if (limit == 0) "everything" else "$limit commands"}")
@@ -124,6 +140,11 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
                     allowed = listOf("submit", "cancel", "modify").filter { random.nextInt(4) != 0 }.toSet()
                     orders.createRole(RoleDefinition("order_trader", allowed.map { "order.$it" }))
                     steps.add("the trader may now $allowed")
+                    return@repeat
+                }
+                if (random.nextInt(8) == 0) {
+                    halted = !halted
+                    steps.add(if (halted) "trading is halted" else "trading goes on")
                     return@repeat
                 }
                 val client = listOf("client-1", "client-2").random(random)
@@ -143,15 +164,18 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
                 val response = send(path, client, key, body)
                 val sent = stream.bodies.size + stream.unconfirmed.size - sentBefore
 
-                val refused = route !in allowed && !model.isRepeat("$client $route $key", commandId)
+                val repeated = model.isRepeat("$client $route $key", commandId)
+                val refused = route !in allowed && !repeated
+                val seen = model.hasSeen(commandId)
                 val known = model.find("$client $route $key", commandId)
-                if (known == null && !refused) model.remember(Model.Entry("$client $route $key", commandId, body))
+                if (known == null && !refused && !halted) model.remember(Model.Entry("$client $route $key", commandId, body))
                 val (status: Int?, publishes: Int) = when {
-                    refused -> 403 to 0
+                    halted -> (if (seen) 503 else 423) to 0
+                    refused -> (if (seen) 503 else 403) to 0
                     known != null && known.body != body -> 409 to 0
                     known != null && known.published -> 202 to 0
                     stream.behaviour == Broker.Confirms -> 202 to 1
-                    stream.behaviour == Broker.Refuses -> 503 to 0
+                    stream.behaviour == Broker.Refuses || stream.behaviour == Broker.NeverGetsIt -> 503 to 0
                     else -> null to 1
                 }
                 if (status == 202) model.confirmed(commandId)
@@ -160,6 +184,15 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
                 assertEquals(publishes, sent, "times published, " + story())
                 // The promise behind 202, whatever the model says.
                 if (response?.status == 202) assertTrue(body in stream.bodies, "accepted but never published, " + story())
+                // And the one behind every other answer. (A store with a limit may have forgotten the first copy.)
+                val saysNotPlaced = response != null && response.status != 202 && response.status != 409 &&
+                    "COMMAND_OUTCOME_UNKNOWN" !in response.body
+                if (saysNotPlaced && limit == 0) {
+                    assertTrue(!stream.mayHave(client, path, key, body), "refused, but the engine may have it, " + story())
+                }
+                if (response?.status == 503 && known == null && stream.behaviour == Broker.NeverGetsIt) {
+                    assertTrue("COMMAND_NOT_PLACED" in response.body, "the client could have been told, " + story())
+                }
             }
         }
     }
@@ -229,8 +262,10 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
             val before = stream.envelopes.size
             val response = send("/api/v1/orders/$route", "client-1", "key-$seed", body)!!
             JsonCodec.parseObject(response.body)
-            // Two runs can make the same odd command id: 409, or a replay if the rest is the same too.
-            assertTrue(response.status in setOf(202, 400, 403, 409), "seed $seed: ${response.status} ${response.body}\n$body")
+            // Two runs can make the same odd command id: 409, a replay if the rest is the same too, or "outcome unknown"
+            // where a new command would be refused.
+            val seenBefore = response.status == 503 && "COMMAND_OUTCOME_UNKNOWN" in response.body
+            assertTrue(seenBefore || response.status in setOf(202, 400, 403, 409), "seed $seed: ${response.status} ${response.body}\n$body")
             if (response.status != 202) {
                 assertEquals(before, stream.envelopes.size, "refused but published, seed $seed\n$body")
                 return@repeat

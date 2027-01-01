@@ -66,7 +66,8 @@ class KafkaStreamCommandPublisher(
     private val ackTimeout: Duration = Duration.ofMillis(RuntimeEnv.long("STREAM_ACK_PUBLISH_ACK_TIMEOUT_MS", 2_000L, min = 1L)),
     private val config: StreamCommandConfig = StreamCommandConfig(),
     private val maxInFlight: Int = RuntimeEnv.int("STREAM_ACK_KAFKA_PUBLISH_MAX_IN_FLIGHT", 16_384, min = 1)
-) : StreamCommandPublisher, AsyncStreamCommandPublisher, BatchAsyncStreamCommandPublisher, StreamCommandHealthCheck {
+) : StreamCommandPublisher, AsyncStreamCommandPublisher, BatchAsyncStreamCommandPublisher, StreamCommandHealthCheck,
+    StreamCommandPublisherPreparation {
     private val topic = config.streamName
     private val topicReady = AtomicBoolean(false)
     private val lastPublishAckMs = AtomicLong(0L)
@@ -122,6 +123,9 @@ class KafkaStreamCommandPublisher(
             put(ProducerConfig.BUFFER_MEMORY_CONFIG, RuntimeEnv.long("STREAM_ACK_KAFKA_BUFFER_MEMORY_BYTES", 67_108_864L, min = 1L).toString())
             put(ProducerConfig.MAX_BLOCK_MS_CONFIG, RuntimeEnv.long("STREAM_ACK_KAFKA_MAX_BLOCK_MS", 250L, min = 1L).toString())
             put(ProducerConfig.CLIENT_ID_CONFIG, RuntimeEnv.string("STREAM_ACK_KAFKA_CLIENT_ID", "reef-platform-runtime-command-producer"))
+            // Default: 5 minutes. The first order after a quiet spell would then wait for the topic's details, often
+            // longer than MAX_BLOCK_MS, and be refused.
+            put(ProducerConfig.METADATA_MAX_IDLE_CONFIG, Duration.ofDays(365).toMillis().toString())
         }
     }
 
@@ -129,8 +133,18 @@ class KafkaStreamCommandPublisher(
         return publishAsync(envelope).get(ackTimeout.toMillis().coerceAtLeast(1L), TimeUnit.MILLISECONDS)
     }
 
-    override fun publishAsync(envelope: StreamCommandEnvelope): CompletableFuture<StreamPublishAck> {
+    override fun prepare() {
         ensureTopic()
+        val known = producer.partitionCount(topic)
+        check(known >= config.partitionCount) { "Kafka knows $known of ${config.partitionCount} partitions of $topic" }
+    }
+
+    override fun publishAsync(envelope: StreamCommandEnvelope): CompletableFuture<StreamPublishAck> {
+        try {
+            ensureTopic()
+        } catch (ex: Exception) {
+            return CompletableFuture.failedFuture(StreamCommandNotSentException(ex))
+        }
         return publishAsyncReady(envelope)
     }
 
@@ -163,8 +177,15 @@ class KafkaStreamCommandPublisher(
         result: CompletableFuture<StreamPublishAck>,
         started: Long
     ) {
+        // Kafka reports a record that it did not take before send() returns, on this thread. Everything that happens to a
+        // record it did take is reported by its own thread.
+        val sender = Thread.currentThread()
         try {
             producer.send(record) { metadata, exception ->
+                if (exception != null && Thread.currentThread() === sender) {
+                    completePublish(started, result, StreamCommandNotSentException(exception))
+                    return@send
+                }
                 if (exception != null) {
                     // The idempotent Kafka producer owns retries. Re-sending a
                     // record here starts a new producer operation and can create
@@ -187,7 +208,7 @@ class KafkaStreamCommandPublisher(
                 )
             }
         } catch (ex: Exception) {
-            completePublish(started, result, ex)
+            completePublish(started, result, StreamCommandNotSentException(ex))
         }
     }
 
@@ -301,7 +322,10 @@ class KafkaStreamCommandPublisher(
 
     private fun adminClient(): AdminClient {
         return AdminClient.create(Properties().apply {
-            put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers)
+            put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers)
+            // Defaults: 30 s and 60 s. Until this gives up, orders are still taken in while Kafka is away.
+            put(AdminClientConfig.REQUEST_TIMEOUT_MS_CONFIG, "5000")
+            put(AdminClientConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, "5000")
         })
     }
 
@@ -369,6 +393,7 @@ private class AcceptedSourceFrontierTracker(private val partition: Int) {
 internal interface KafkaCommandProducer {
     fun send(record: ProducerRecord<String, String>, callback: Callback)
     fun metrics(): Map<MetricName, Metric>
+    fun partitionCount(topic: String): Int
 }
 
 private class KafkaCommandProducerAdapter(private val producer: KafkaProducer<String, String>) : KafkaCommandProducer {
@@ -377,6 +402,8 @@ private class KafkaCommandProducerAdapter(private val producer: KafkaProducer<St
     }
 
     override fun metrics(): Map<MetricName, Metric> = producer.metrics()
+
+    override fun partitionCount(topic: String): Int = producer.partitionsFor(topic).size
 }
 
 private val KAFKA_PRODUCER_METRIC_NAMES = setOf(
@@ -796,10 +823,6 @@ private class KafkaVenueEventBatchDelivery(
 
     override fun nak() {
         onNak()
-    }
-
-    override fun term() {
-        onAck()
     }
 }
 

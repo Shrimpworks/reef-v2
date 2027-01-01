@@ -32,6 +32,15 @@ interface BatchAsyncStreamCommandPublisher {
 
 class StreamCommandPublishBackpressureException(message: String) : RuntimeException(message)
 
+/** The command never left this process, so it will not be carried out. After any other failure it still may be. */
+class StreamCommandNotSentException(cause: Exception) : RuntimeException(cause.message, cause)
+
+/** A publisher that has to get to know its stream before the first command can go out at once. */
+interface StreamCommandPublisherPreparation {
+    /** Returns when the publisher is ready, and throws if it cannot be yet. */
+    fun prepare()
+}
+
 class StreamCommandPublishTimeoutException(message: String) : RuntimeException(message)
 
 data class StreamCommandHealthSnapshot(

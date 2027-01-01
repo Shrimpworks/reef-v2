@@ -52,7 +52,8 @@ first):
 ```
 
 The whole fast path: orders go in over HTTP and through Kafka, matching and Postgres to the order views,
-while every program after intake is killed and started again (needs Docker, takes half a minute):
+while Kafka and every program on the way are killed and started again (needs Docker, takes one to two
+minutes):
 
 ```bash
 ./tests/fastpath/run.sh

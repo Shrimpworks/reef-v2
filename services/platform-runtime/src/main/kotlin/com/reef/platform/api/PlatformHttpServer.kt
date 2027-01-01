@@ -20,6 +20,7 @@ import com.sun.net.httpserver.HttpServer
 import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
 import java.security.MessageDigest
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
@@ -27,7 +28,12 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+
+private class StreamHealthSampling(val startedAtMs: Long) {
+    val result = CompletableFuture<StreamCommandHealthSnapshot>()
+}
 
 private data class CachedStreamCommandHealthSnapshot(
     val sampledAtMs: Long,
@@ -351,6 +357,11 @@ class PlatformHttpServer(
         }.apply {
             removeOnCancelPolicy = true
         }
+        private val streamHealthExecutor = Executors.newCachedThreadPool { runnable ->
+            Thread(runnable, "reef-stream-health").apply { isDaemon = true }
+        }
+        private const val STREAM_HEALTH_GRACE_MS = 1_000L
+        private const val STREAM_HEALTH_PATIENCE_MS = 2_000L
         private val streamPublishFailureLogCount = AtomicLong(0L)
         private val streamPublishFailureLastLogMs = AtomicLong(0L)
     }
@@ -393,7 +404,7 @@ class PlatformHttpServer(
     )
     @Volatile
     private var streamBackpressureSnapshot: CachedStreamCommandHealthSnapshot? = null
-    private val streamBackpressureSnapshotLock = Any()
+    private val streamHealthSampling = AtomicReference<StreamHealthSampling?>()
     @Volatile
     private var streamDrainBackpressureSnapshot: CachedStreamCommandDrainBackpressureSnapshot? = null
     private val streamDrainBackpressureSamplerStarted = AtomicBoolean(false)
@@ -562,7 +573,26 @@ class PlatformHttpServer(
         commandProcessingMode = deps.commandProcessingMode
     )
 
+    /** Before the door opens: the first orders would otherwise be refused while the publisher gets to know its stream. */
+    internal fun prepareIntake(patience: Duration = Duration.ofSeconds(30)) {
+        val publisher = streamCommandPublisher as? StreamCommandPublisherPreparation ?: return
+        if (!runtimeRole.publicHttpEnabled || commandProcessingMode != CommandProcessingMode.StreamAck) return
+        val deadline = System.nanoTime() + patience.toNanos()
+        while (true) {
+            try {
+                return publisher.prepare()
+            } catch (ex: Exception) {
+                if (System.nanoTime() - deadline >= 0) {
+                    System.err.println("stream_command_publisher_not_ready message=${JsonCodec.escapeString(ex.message ?: "unknown")}")
+                    return
+                }
+                Thread.sleep(100)
+            }
+        }
+    }
+
     fun start(): HttpServer {
+        prepareIntake()
         val backlog = RuntimeEnv.int("PLATFORM_HTTP_BACKLOG", 1024, min = 64)
         val server = HttpServer.create(InetSocketAddress(port), backlog)
         val workerThreads = RuntimeEnv.int("PLATFORM_HTTP_THREADS", 32, min = 4)
@@ -1206,7 +1236,7 @@ class PlatformHttpServer(
         )
         val enabledDependenciesReady = enabledDependencies.values.all { it["ready"] == true }
         val status = if (enabledDependenciesReady) "ok" else "degraded"
-        return JsonCodec.writeObject(
+        val report = JsonCodec.writeObject(
             "status" to status,
             "role" to runtimeRole.configValue,
             "internalHttpMode" to internalHttpExposureMode.name.lowercase(),
@@ -2273,6 +2303,22 @@ class PlatformHttpServer(
             is EitherBoundaryError.Envelope -> envelopeResult.envelope
         }
 
+        val initialReference = envelope.reference(streamCommandConfig.streamName)
+        fun refused(violation: BoundaryError): CompletableFuture<PlatformHotPathResponse> {
+            // To a client, a refusal says that the command was not placed. One that came in before, under whatever key, may
+            // be in the log.
+            val response = try {
+                if (intakeStore.findByCommandId(envelope.commandId) != null) {
+                    outcomeUnknownResponse(envelope.commandId, correlationId)
+                } else {
+                    PlatformHotPathResponse(violation.status, boundary.toErrorJson(violation, correlationId))
+                }
+            } catch (ex: Exception) {
+                intakeUnavailableResponse(ex, route, clientId, idempotencyKey, correlationId)
+            }
+            return completedStreamAckResponse(started, response)
+        }
+
         val json = JsonCodec.parseObject(body)
         val riskRequest = accountRiskRequest(clientId, route, idempotencyKey, correlationId, body, envelope, json)
         val breakerViolation = HotPathMetrics.time("api.streamAck.commandCircuitBreaker") {
@@ -2280,10 +2326,7 @@ class PlatformHttpServer(
         }
         if (breakerViolation != null) {
             recordGuardrailRejection("command-circuit-breaker", riskRequest, breakerViolation)
-            return completedStreamAckResponse(
-                started,
-                PlatformHotPathResponse(breakerViolation.status, boundary.toErrorJson(breakerViolation, correlationId))
-            )
+            return refused(breakerViolation)
         }
 
         val collarViolation = HotPathMetrics.time("api.streamAck.instrumentPriceCollar") {
@@ -2291,43 +2334,24 @@ class PlatformHttpServer(
         }
         if (collarViolation != null) {
             recordGuardrailRejection("instrument-price-collar", riskRequest, collarViolation)
-            return completedStreamAckResponse(
-                started,
-                PlatformHotPathResponse(collarViolation.status, boundary.toErrorJson(collarViolation, correlationId))
-            )
+            return refused(collarViolation)
         }
 
         val riskViolation = HotPathMetrics.time("api.streamAck.accountRisk") {
             accountRiskViolation(riskRequest)
         }
-        if (riskViolation != null) {
-            return completedStreamAckResponse(
-                started,
-                PlatformHotPathResponse(riskViolation.status, boundary.toErrorJson(riskViolation, correlationId))
-            )
-        }
+        if (riskViolation != null) return refused(riskViolation)
 
         val abuseViolation = HotPathMetrics.time("api.streamAck.abuse") {
             abuseProtectionHook.allow(clientId, route)
         }
-        if (abuseViolation != null) {
-            return completedStreamAckResponse(
-                started,
-                PlatformHotPathResponse(abuseViolation.status, boundary.toErrorJson(abuseViolation, correlationId))
-            )
-        }
+        if (abuseViolation != null) return refused(abuseViolation)
 
         val streamBackpressure = HotPathMetrics.time("api.streamAck.backpressure") {
             streamCommandBackpressure()
         }
-        if (streamBackpressure != null) {
-            return completedStreamAckResponse(
-                started,
-                PlatformHotPathResponse(streamBackpressure.status, boundary.toErrorJson(streamBackpressure, correlationId))
-            )
-        }
+        if (streamBackpressure != null) return refused(streamBackpressure)
 
-        val initialReference = envelope.reference(streamCommandConfig.streamName)
         val reservation = try {
             val refusal = HotPathMetrics.time("api.streamAck.refusal") {
                 api.refusal(route, json)
@@ -2337,22 +2361,14 @@ class PlatformHttpServer(
                 val unauthorized = refusal.code == "AUTHORIZATION_ERROR"
                 val violation = BoundaryError(if (unauthorized) 403 else 400, refusal.code, refusal.reason)
                 recordGuardrailRejection(if (unauthorized) "authorization" else "reference-data", riskRequest, violation)
-                return completedStreamAckResponse(
-                    started,
-                    PlatformHotPathResponse(violation.status, boundary.toErrorJson(violation, correlationId))
-                )
+                return refused(violation)
             }
             HotPathMetrics.time("api.streamAck.reserve") {
                 intakeStore.reserve(envelope, initialReference)
             }
         } catch (ex: Exception) {
-            val errorMessage = ex.message ?: "unknown"
-            System.err.println(
-                "stream_command_intake_unavailable route=$route clientId=$clientId idempotencyKey=$idempotencyKey correlationId=$correlationId message=${JsonCodec.escapeString(errorMessage)}"
-            )
             return completedStreamAckResponse(
-                started,
-                PlatformHotPathResponse(503, simpleErrorJson("stream command intake unavailable", errorMessage))
+                started, intakeUnavailableResponse(ex, route, clientId, idempotencyKey, correlationId)
             )
         }
 
@@ -2400,9 +2416,13 @@ class PlatformHttpServer(
                 val cause = rootCause(failure)
                 val errorMessage = cause.message ?: "unknown"
                 logStreamCommandPublishFailure(route, clientId, idempotencyKey, correlationId, envelope.subject, errorMessage)
-                val status = if (cause is StreamCommandPublishBackpressureException) 429 else 503
-                val error = if (status == 429) "stream command publish backpressure" else "stream command publish unavailable"
-                PlatformHotPathResponse(status, simpleErrorJson(error, errorMessage))
+                // An earlier copy may have reached the log, whatever became of this one.
+                val neverSent = cause is StreamCommandPublishBackpressureException || cause is StreamCommandNotSentException
+                if (neverSent && reservation is StreamCommandReservation.Reserved) {
+                    notPlacedResponse(if (cause is StreamCommandPublishBackpressureException) 429 else 503, envelope.commandId, correlationId)
+                } else {
+                    outcomeUnknownResponse(envelope.commandId, correlationId)
+                }
             } else {
                 markStreamCommandPublished(envelope.commandId, ack.streamSequence)
                 val publishedReference = envelope.reference(ack.streamName, ack.streamSequence)
@@ -2411,6 +2431,42 @@ class PlatformHttpServer(
         }.whenComplete { _, _ ->
             HotPathMetrics.record("api.streamAck.total", System.nanoTime() - started)
         }
+    }
+
+    private fun notPlacedResponse(status: Int, commandId: String, correlationId: String) = unconfirmedResponse(
+        status, "COMMAND_NOT_PLACED", "the command log did not take the command; it was not placed", commandId, correlationId
+    )
+
+    private fun outcomeUnknownResponse(commandId: String, correlationId: String) = unconfirmedResponse(
+        503, "COMMAND_OUTCOME_UNKNOWN",
+        "the command may have been placed; ask for its status, or send it again with the same idempotency key",
+        commandId, correlationId
+    )
+
+    private fun unconfirmedResponse(status: Int, code: String, message: String, commandId: String, correlationId: String) =
+        PlatformHotPathResponse(
+            status,
+            JsonCodec.writeObject(
+                "code" to code,
+                "message" to message,
+                "correlationId" to correlationId,
+                "commandId" to commandId,
+                "statusUrl" to "/api/v1/commands/$commandId"
+            )
+        )
+
+    private fun intakeUnavailableResponse(
+        failure: Exception,
+        route: String,
+        clientId: String,
+        idempotencyKey: String,
+        correlationId: String
+    ): PlatformHotPathResponse {
+        val errorMessage = failure.message ?: "unknown"
+        System.err.println(
+            "stream_command_intake_unavailable route=$route clientId=$clientId idempotencyKey=$idempotencyKey correlationId=$correlationId message=${JsonCodec.escapeString(errorMessage)}"
+        )
+        return PlatformHotPathResponse(503, simpleErrorJson("stream command intake unavailable", errorMessage))
     }
 
     private fun isReserved(store: StreamCommandIntakeStore, request: StreamCommandReference): Boolean {
@@ -2607,7 +2663,16 @@ class PlatformHttpServer(
         return digest.joinToString("") { "%02x".format(it) }
     }
 
+    /** The log has the command. If that cannot be noted, a repeat is sent on, and matching recognises it. */
     private fun markStreamCommandPublished(commandId: String, streamSequence: Long) {
+        try {
+            notePublished(commandId, streamSequence)
+        } catch (ex: Exception) {
+            System.err.println("stream_command_mark_published_failed commandId=$commandId message=${JsonCodec.escapeString(ex.message ?: "unknown")}")
+        }
+    }
+
+    private fun notePublished(commandId: String, streamSequence: Long) {
         val marker = streamCommandPublicationMarker ?: return
         if (streamCommandMarkPublishedMode.trim().lowercase() == "async") {
             HotPathMetrics.time("api.streamAck.enqueuePublished") {
@@ -2835,7 +2900,8 @@ class PlatformHttpServer(
     private fun streamCommandReferenceStatus(commandId: String): CommandStatusView? {
         if (commandProcessingMode != CommandProcessingMode.StreamAck) return null
         val reference = streamCommandIntakeStore?.findByCommandId(commandId) ?: return null
-        if (reference.streamSequence <= 0L) return null
+        // Without a marker, intake never notes that the log took a command, and has nothing to say about it.
+        if (reference.streamSequence <= 0L && streamCommandPublicationMarker == null) return null
         return reference.toStatusView()
     }
 
@@ -2916,27 +2982,46 @@ class PlatformHttpServer(
         return streamDrainBackpressureSnapshot?.snapshot
     }
 
+    /**
+     * The log is asked in the background, because it takes long to find out that it does not answer. Orders go by what it
+     * said last, and only wait when that is old. If nothing new comes within two seconds, the log counts as away.
+     */
     private fun streamCommandBackpressureSnapshot(): StreamCommandHealthSnapshot? {
         val healthCheck = streamCommandHealthCheck ?: return null
-        val now = System.currentTimeMillis()
-        streamBackpressureSnapshot?.let { cached ->
-            if (streamCommandBackpressureSampleMs > 0L && now - cached.sampledAtMs < streamCommandBackpressureSampleMs) {
-                return cached.snapshot
+        val last = streamBackpressureSnapshot
+        val ageMs = if (last == null) Long.MAX_VALUE else System.currentTimeMillis() - last.sampledAtMs
+        if (last != null && ageMs < streamCommandBackpressureSampleMs) return last.snapshot
+        val sampling = sampleStreamHealth(healthCheck)
+        if (last != null && ageMs < streamCommandBackpressureSampleMs + STREAM_HEALTH_GRACE_MS) return last.snapshot
+        return try {
+            val patienceMs = sampling.startedAtMs + STREAM_HEALTH_PATIENCE_MS - System.currentTimeMillis()
+            sampling.result.get(patienceMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+        } catch (ex: Exception) {
+            if (ex is InterruptedException) Thread.currentThread().interrupt()
+            StreamCommandHealthSnapshot(
+                available = false,
+                streamName = streamCommandConfig.streamName,
+                error = rootCause(ex).message ?: "no answer"
+            )
+        }
+    }
+
+    /** Starts asking the log, unless that is already under way. */
+    private fun sampleStreamHealth(healthCheck: StreamCommandHealthCheck): StreamHealthSampling {
+        val sampling = StreamHealthSampling(System.currentTimeMillis())
+        streamHealthSampling.compareAndExchange(null, sampling)?.let { return it }
+        streamHealthExecutor.execute {
+            try {
+                val snapshot = HotPathMetrics.time("api.streamAck.backpressureSnapshot") { healthCheck.snapshot() }
+                streamBackpressureSnapshot = CachedStreamCommandHealthSnapshot(System.currentTimeMillis(), snapshot)
+                sampling.result.complete(snapshot)
+            } catch (ex: Throwable) {
+                sampling.result.completeExceptionally(ex)
+            } finally {
+                streamHealthSampling.set(null)
             }
         }
-        return synchronized(streamBackpressureSnapshotLock) {
-            val lockedNow = System.currentTimeMillis()
-            streamBackpressureSnapshot?.let { cached ->
-                if (streamCommandBackpressureSampleMs > 0L && lockedNow - cached.sampledAtMs < streamCommandBackpressureSampleMs) {
-                    return@synchronized cached.snapshot
-                }
-            }
-            val sampled = HotPathMetrics.time("api.streamAck.backpressureSnapshot") {
-                healthCheck.snapshot()
-            }
-            streamBackpressureSnapshot = CachedStreamCommandHealthSnapshot(lockedNow, sampled)
-            sampled
-        }
+        return sampling
     }
 
     private fun buildStreamCommandDrainBackpressureSampler(): StreamCommandDrainBackpressureSampler? {

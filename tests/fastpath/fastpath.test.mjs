@@ -10,7 +10,7 @@ import { Book } from './book.mjs'
 
 const { WORK, DATABASE, DATABASE_PORT, KAFKA, KAFKA_PORT, ENGINE_CMD, RUNTIME_CMD } = process.env
 const MARKETS = 24
-const COMMANDS = 150 // for each market, half of them before Kafka is killed and half after
+const COMMANDS = 150 // for each market, half of them while intake and Kafka stay up
 const PAUSE_MS = 60 // between two commands for one market, so that sending outlasts the kills
 
 const freePort = () => new Promise((resolve) => {
@@ -118,6 +118,18 @@ async function eventually(what, check, seconds = 30) {
   throw new Error(`${what}: not so after ${seconds} s\n${last.message}`)
 }
 
+// While intake or Kafka is away, a client sends an order again, with the same key, until it is accepted.
+let outage = false
+const unsure = [] // where to ask about the orders whose fate intake did not know
+async function insist(order, who) {
+  for (const until = Date.now() + 60_000; ; await sleep(200)) {
+    const r = await order().catch((e) => ({ status: 503, text: `no answer: ${e.cause ?? e}` }))
+    if (r.status === 202) return
+    assert.ok([429, 503].includes(r.status) && Date.now() < until, `${r.status} ${r.text}`)
+    if (r.json?.code === 'COMMAND_OUTCOME_UNKNOWN') unsure.push({ url: r.json.statusUrl, who })
+  }
+}
+
 const run = `run-${randomUUID()}`
 // Ann sells and Bob buys, so nobody meets their own orders.
 const members = ['ann', 'bob']
@@ -150,8 +162,12 @@ function market(instrumentId) {
       ...(c.route === 'cancel' ? { reason: 'test' } : { quantityUnits: String(c.quantity), limitPrice: String(c.price) }),
       ...(c.route === 'submit' ? { side: c.side, orderType: 'LIMIT', currency: 'USD', timeInForce: c.timeInForce } : {}),
     }
-    const r = await call(`/api/v1/orders/${c.route}`, { body, headers: { 'Idempotency-Key': commandId } })
-    assert.equal(r.status, 202, r.text)
+    const order = () => call(`/api/v1/orders/${c.route}`, { body, headers: { 'Idempotency-Key': commandId } })
+    if (outage) await insist(order, who)
+    else {
+      const r = await order()
+      assert.equal(r.status, 202, r.text)
+    }
     expected.set(commandId, c.stranger ? 'ORDER_CONTEXT_MISMATCH' : book[c.route](c))
   }
   return { instrumentId, book, expected, send, trade: async (count) => {
@@ -161,8 +177,6 @@ function market(instrumentId) {
 
 const markets = Array.from({ length: MARKETS }, (_, i) => market(`FP${i}`))
 const sweep = market('SWEEP')
-// For orders that only ask whether the venue is open again. A refused one may still arrive, so nobody counts them.
-const spare = market('SPARE')
 
 before(async () => {
   for (const name of Object.keys(parts)) start(name)
@@ -171,7 +185,7 @@ before(async () => {
     const r = await call(`/admin/v1${path}`, { body, headers: { Authorization: `Bearer ${adminToken}` } })
     assert.equal(r.status, 200, `${path}: ${r.text}`)
   }
-  for (const { instrumentId } of [...markets, sweep, spare]) await seed('/reference/instruments', { instrumentId, symbol: instrumentId, currency: 'USD' })
+  for (const { instrumentId } of [...markets, sweep]) await seed('/reference/instruments', { instrumentId, symbol: instrumentId, currency: 'USD' })
   await seed('/auth/roles', { roleId: 'trader', permissions: 'order.submit,order.cancel,order.modify' })
   for (const who of members) {
     await seed('/reference/participants', { participantId: who, name: who })
@@ -185,7 +199,7 @@ const submit = (side, quantity, price) => ({ route: 'submit', id: `o-${randomUUI
 
 // Every command that was accepted has one result, and it is the right one.
 async function resultsAreRight() {
-  const outcomes = "FROM runtime.canonical_command_outcomes WHERE instrument_id <> 'SPARE'"
+  const outcomes = 'FROM runtime.canonical_command_outcomes'
   const expected = new Map([...markets, sweep].flatMap((m) => [...m.expected]))
   await eventually('every command has a stored result', () => {
     const [[stored]] = sql(`SELECT count(*) ${outcomes}`)
@@ -220,23 +234,35 @@ async function viewsAreRight({ instrumentId, book }) {
   })
 }
 
-test('orders are matched once, stored and shown, though Kafka and every part after intake were killed on the way', async () => {
-  const trade = () => Promise.all(markets.map((m) => m.trade(COMMANDS / 2)))
-  let sending = true
-  const trading = trade().finally(() => { sending = false })
-  for (const name of ['engine', 'materializer', 'projector']) {
-    await sleep(1300)
-    assert.ok(sending, 'sending finished before every part was killed; send for longer')
-    kill(name)
+test('orders are matched once, stored and shown, though Kafka and every part were killed on the way', async () => {
+  const tradeWhile = async (steps) => {
+    let sending = true
+    const trading = Promise.all(markets.map((m) => m.trade(COMMANDS / 2))).finally(() => { sending = false })
+    for (const step of steps) {
+      await sleep(1300)
+      assert.ok(sending, 'sending finished before every part was killed; send for longer')
+      await step()
+    }
+    await trading
   }
-  await trading
-
-  execFileSync('docker', ['restart', '--time', '0', KAFKA], { stdio: 'ignore' })
-  await eventually('orders are taken again after Kafka was killed', () => spare.send(submit('SELL', 1, 100)))
-  await trade()
+  await tradeWhile(['engine', 'materializer', 'projector'].map((name) => () => kill(name)))
+  outage = true
+  await tradeWhile([
+    async () => {
+      execFileSync('docker', ['kill', KAFKA], { stdio: 'ignore' })
+      await eventually('intake says that it does not know', () => assert.ok(unsure.length > 0))
+      execFileSync('docker', ['start', KAFKA], { stdio: 'ignore' })
+    },
+    () => kill('intake'),
+  ])
+  outage = false
 
   await resultsAreRight()
   for (const m of markets) await viewsAreRight(m)
+  for (const { url, who } of unsure) {
+    const { text, json } = await call(url, { headers: { 'X-Actor-Id': who, 'X-Participant-Id': who } })
+    assert.ok(['COMPLETED', 'REJECTED'].includes(json?.status), text)
+  }
 })
 
 test('one order can trade with two thousand others', async () => {
@@ -298,7 +324,9 @@ test('the log holds one result for each command', () => {
   const batches = log.split('\n').filter(Boolean).map((batch) => JSON.parse(batch))
   const failedIn = new Set(batches.filter((b) => b.outcomes.some((o) => o.status === 'failed')).map((b) => b.partition))
   assert.equal(failedIn.size, 4, 'the broken records did not reach every partition')
-  const results = batches.flatMap((b) => b.outcomes.map((o) => o.commandId)).filter((id) => id.startsWith('c-'))
+  // An order that was sent again may be in the log twice. The second copy is recognised and refused.
+  const results = batches.flatMap((b) => b.outcomes).filter((o) => o.commandId.startsWith('c-') && o.result?.rejected?.code !== 'DUPLICATE_COMMAND')
+    .map((o) => o.commandId)
   assert.ok(results.length >= MARKETS * COMMANDS, `only ${results.length} results`)
   assert.equal(new Set(results).size, results.length)
 })

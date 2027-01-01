@@ -12,6 +12,7 @@ import com.reef.platform.infrastructure.persistence.RuntimePersistence
 import com.sun.net.httpserver.Headers
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
@@ -188,7 +189,10 @@ class StreamIntakeRefusalTest : PlatformHttpBoundaryTestSupport() {
         assertEquals(202, fast.send("submit", order, "key").status)
         assertEquals(1, stream.published.size)
         assertEquals(403, fast.send("submit", body("submit", "after")).status)
-        assertEquals(403, fast.send("submit", order, "another key").status, "only the same request is a repeat")
+        // Not a repeat, so it is not let through. But "refused" would be untrue: the log has a command with this id.
+        val otherKey = fast.send("submit", order, "another key")
+        assertEquals(503, otherKey.status)
+        assertContains(otherKey.body, "COMMAND_OUTCOME_UNKNOWN")
         assertEquals(1, stream.published.size)
     }
 

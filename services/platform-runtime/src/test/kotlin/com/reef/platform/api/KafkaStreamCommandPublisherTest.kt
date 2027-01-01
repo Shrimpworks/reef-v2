@@ -257,6 +257,42 @@ class KafkaStreamCommandPublisherTest {
         assertEquals("bad record", failure.cause?.message)
     }
 
+    @Test
+    fun kafkaPublisherTellsACommandThatNeverLeftFromOneThatMayArrive() {
+        val producer = ScriptedKafkaProducer(
+            listOf(
+                // Kafka refuses a record on the caller's thread, and reports what became of one it took on its own.
+                { _, callback -> callback.onCompletion(null, TimeoutException("topic not known")) },
+                { _, _ -> throw IllegalStateException("producer closed") },
+                { _, callback -> kotlin.concurrent.thread { callback.onCompletion(null, TimeoutException("no answer")) } }
+            )
+        )
+        val publisher = KafkaStreamCommandPublisher(
+            ackTimeout = Duration.ofSeconds(2),
+            config = StreamCommandConfig(streamName = "REEF_COMMANDS", partitionCount = 1),
+            maxInFlight = 1,
+            producer = producer
+        )
+
+        val failures = List(3) {
+            assertFailsWith<ExecutionException> { publisher.publishAsync(envelope()).get(2, TimeUnit.SECONDS) }.cause
+        }
+
+        assertEquals(listOf("topic not known", "producer closed", "no answer"), failures.map { it?.message })
+        assertEquals(listOf(true, true, false), failures.map { it is StreamCommandNotSentException })
+    }
+
+    @Test
+    fun kafkaPublisherIsReadyOnceEveryPartitionIsKnown() {
+        val producer = ScriptedKafkaProducer(emptyList(), partitionCounts = listOf(1, 4))
+        val publisher = KafkaStreamCommandPublisher(
+            config = StreamCommandConfig(streamName = "REEF_COMMANDS", partitionCount = 4),
+            producer = producer
+        )
+        assertFailsWith<IllegalStateException> { publisher.prepare() }
+        publisher.prepare()
+    }
+
     private fun envelope(partition: Int = 0, commandId: String = "cmd-1"): StreamCommandEnvelope {
         return StreamCommandEnvelope(
             clientId = "client-1",
@@ -286,7 +322,8 @@ class KafkaStreamCommandPublisherTest {
 }
 
 private class ScriptedKafkaProducer(
-    steps: List<(ProducerRecord<String, String>, Callback) -> Unit>
+    steps: List<(ProducerRecord<String, String>, Callback) -> Unit>,
+    partitionCounts: List<Int> = emptyList()
 ) : KafkaCommandProducer {
     private val queue = ConcurrentLinkedQueue(steps)
     val sendCount = AtomicInteger(0)
@@ -298,4 +335,7 @@ private class ScriptedKafkaProducer(
     }
 
     override fun metrics(): Map<MetricName, Metric> = emptyMap()
+
+    private val counts = partitionCounts.iterator()
+    override fun partitionCount(topic: String): Int = counts.next()
 }
