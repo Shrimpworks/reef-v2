@@ -1,0 +1,74 @@
+name: tests
+on: push
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: ${{ matrix.service }}
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [matching-engine, simulator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: services/${{ matrix.service }}/go.mod
+          cache-dependency-path: services/${{ matrix.service }}/go.sum
+      - run: go test ./...
+        working-directory: services/${{ matrix.service }}
+
+  platform-runtime:
+    name: platform-runtime, with a database
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: services/matching-engine/go.mod
+          cache-dependency-path: services/matching-engine/go.sum
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: ./tests/database/run.sh
+
+  blackbox:
+    name: intake and engine together
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: services/matching-engine/go.mod
+          cache-dependency-path: services/matching-engine/go.sum
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: ./gradlew installDist
+        working-directory: services/platform-runtime
+      - run: ./tests/blackbox/run.sh
+
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node --test "scripts/**/*.test.mjs"

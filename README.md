@@ -19,6 +19,9 @@ The fast path is HTTP, then a Kafka-protocol log, then matching reading from tha
 
 ## Run the tests
 
+GitHub runs all of these on every push, along with the simulator's and the scripts' own tests:
+[latest runs](https://github.com/Shrimpworks/reef-v2/actions/workflows/tests.yml).
+
 Needs Go 1.26, JDK 21 and Node.
 
 ```bash

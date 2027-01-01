@@ -11,6 +11,8 @@ for (const file of files.filter((name) => name.endsWith(".xml"))) {
   for (const [, name, body] of xml.matchAll(/<testcase name="([^"]*)"[^>]*[^/]>([\s\S]*?)<\/testcase>/g)) {
     if (/<(skipped|failure|error)\b/.test(body)) {
       console.log(`${body.includes("<skipped") ? "skipped" : "FAILED"}  ${file.slice(5, -4).split(".").pop()}  ${name}`);
+      const why = body.match(/<(?:failure|error) message="([^"]*)"/)?.[1];
+      if (why) console.log(`        ${why.replace(/&#10;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").slice(0, 400)}`);
     }
   }
 }
