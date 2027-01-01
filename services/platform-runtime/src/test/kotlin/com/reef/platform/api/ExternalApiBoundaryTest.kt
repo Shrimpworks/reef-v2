@@ -489,6 +489,39 @@ class ExternalApiBoundaryTest {
     }
 
     @Test
+    fun anUnknownBoundaryModeStopsTheStart() {
+        listOf(
+            "EXTERNAL_API_AUTH_MODE" to "static-tokens",
+            "EXTERNAL_API_RATE_LIMIT_MODE" to "fixed_window",
+            "EXTERNAL_API_ABUSE_BREAKER_MODE" to "on",
+            "EXTERNAL_API_ACCOUNT_RISK_CHECK_MODE" to "postgresql",
+            "EXTERNAL_API_COMMAND_CIRCUIT_BREAKER_MODE" to "enabled",
+            "EXTERNAL_API_INSTRUMENT_PRICE_COLLAR_MODE" to "true",
+            "EXTERNAL_API_IDEMPOTENCY_STORE" to "postgres-cached",
+            "EXTERNAL_API_BOUNDARY_REJECTION_LOG" to "postgress"
+        ).forEach { (key, value) ->
+            val error = assertFailsWith<IllegalArgumentException>(key) {
+                defaultBoundaryHooks(mapLookup("EXTERNAL_API_COMMAND_CAPTURE_MODE" to "inmemory", key to value))
+            }
+            assertContains(error.message.orEmpty(), "Unsupported $key: $value")
+        }
+    }
+
+    @Test
+    fun boundaryModesMayBeEmptyOrWrittenLoosely() {
+        val hooks = defaultBoundaryHooks(
+            mapLookup(
+                "EXTERNAL_API_COMMAND_CAPTURE_MODE" to "inmemory",
+                "EXTERNAL_API_AUTH_MODE" to " Static-Token ",
+                "EXTERNAL_API_RATE_LIMIT_MODE" to ""
+            )
+        )
+
+        assertTrue(hooks.authHook is StaticTokenAuthHook)
+        assertTrue(hooks.rateLimitHook is AllowAllRateLimitHook)
+    }
+
+    @Test
     fun defaultBoundaryHooksBuildsConfiguredStaticGuardsAndChainsRiskExtensions() {
         val extension = AccountRiskCheckExtension { request ->
             if (request.accountId == "extension-account") {

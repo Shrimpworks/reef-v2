@@ -52,19 +52,27 @@ private fun isLocalBoundaryProfile(lookup: (String) -> String?): Boolean {
     return profile in setOf("local", "dev", "development", "test", "ci")
 }
 
+/** An unknown mode stops the start. Going on would mean going on without the check that somebody asked for. */
+private fun boundaryMode(lookup: (String) -> String?, key: String, default: String, vararg others: String): String {
+    val mode = lookup(key)?.trim()?.lowercase()?.ifBlank { null } ?: return default
+    val known = listOf(default, *others)
+    require(mode in known) { "Unsupported $key: $mode (use ${known.joinToString(" or ")})" }
+    return mode
+}
+
 fun defaultBoundaryHooks(
     lookup: (String) -> String? = System::getenv,
     accountRiskExtensions: List<AccountRiskCheckExtension> = emptyList()
 ): BoundaryHooks {
     val commandProcessingMode = CommandProcessingMode.fromEnv(lookup)
     validateBoundaryDeploymentModes(lookup)
-    val authMode = (lookup("EXTERNAL_API_AUTH_MODE") ?: "allow-all").lowercase()
+    val authMode = boundaryMode(lookup, "EXTERNAL_API_AUTH_MODE", "allow-all", "static-token")
     val authHook = when (authMode) {
         "static-token" -> StaticTokenAuthHook(parseStaticTokenClientConfigs(lookup("EXTERNAL_API_TOKENS")))
         else -> AllowAllAuthHook()
     }
 
-    val rateMode = (lookup("EXTERNAL_API_RATE_LIMIT_MODE") ?: "allow-all").lowercase()
+    val rateMode = boundaryMode(lookup, "EXTERNAL_API_RATE_LIMIT_MODE", "allow-all", "fixed-window")
     val rateLimitHook = when (rateMode) {
         "fixed-window" -> {
             val max = lookup("EXTERNAL_API_RATE_LIMIT_MAX")?.toIntOrNull() ?: 120
@@ -74,7 +82,7 @@ fun defaultBoundaryHooks(
         else -> AllowAllRateLimitHook()
     }
 
-    val abuseMode = (lookup("EXTERNAL_API_ABUSE_BREAKER_MODE") ?: "off").lowercase()
+    val abuseMode = boundaryMode(lookup, "EXTERNAL_API_ABUSE_BREAKER_MODE", "off", "reject-rate")
     val abuseProtectionHook = when (abuseMode) {
         "reject-rate" -> {
             val enabled = envBool(lookup("EXTERNAL_API_ABUSE_BREAKER_ENABLED"), true)
@@ -103,7 +111,9 @@ fun defaultBoundaryHooks(
         else -> AllowAllAbuseProtectionHook()
     }
 
-    val accountRiskMode = (lookup("EXTERNAL_API_ACCOUNT_RISK_CHECK_MODE") ?: "allow-all").lowercase()
+    val accountRiskMode = boundaryMode(
+        lookup, "EXTERNAL_API_ACCOUNT_RISK_CHECK_MODE", "allow-all", "static", "cached-static", "postgres", "cached-postgres"
+    )
     val baseAccountRiskCheck = when (accountRiskMode) {
         "static", "cached-static" -> StaticAccountRiskCheck(
             rejectedAccounts = parseCsvSet(lookup("EXTERNAL_API_ACCOUNT_RISK_REJECT_ACCOUNTS")),
@@ -127,7 +137,9 @@ fun defaultBoundaryHooks(
         ChainedAccountRiskCheck(baseAccountRiskCheck, allAccountRiskExtensions)
     }
 
-    val circuitBreakerMode = (lookup("EXTERNAL_API_COMMAND_CIRCUIT_BREAKER_MODE") ?: "allow-all").lowercase()
+    val circuitBreakerMode = boundaryMode(
+        lookup, "EXTERNAL_API_COMMAND_CIRCUIT_BREAKER_MODE", "allow-all", "postgres", "cached-postgres"
+    )
     val commandCircuitBreakerCheck = when (circuitBreakerMode) {
         "postgres", "cached-postgres" -> {
             val cacheTtlMillis = lookup("EXTERNAL_API_COMMAND_CIRCUIT_BREAKER_CACHE_TTL_MS")?.toLongOrNull() ?: 1_000L
@@ -139,7 +151,9 @@ fun defaultBoundaryHooks(
         else -> AllowAllCommandCircuitBreakerCheck()
     }
 
-    val instrumentPriceCollarMode = (lookup("EXTERNAL_API_INSTRUMENT_PRICE_COLLAR_MODE") ?: "allow-all").lowercase()
+    val instrumentPriceCollarMode = boundaryMode(
+        lookup, "EXTERNAL_API_INSTRUMENT_PRICE_COLLAR_MODE", "allow-all", "postgres", "cached-postgres"
+    )
     val instrumentPriceCollarCheck = when (instrumentPriceCollarMode) {
         "postgres", "cached-postgres" -> {
             val cacheTtlMillis = lookup("EXTERNAL_API_INSTRUMENT_PRICE_COLLAR_CACHE_TTL_MS")?.toLongOrNull() ?: 1_000L
@@ -151,7 +165,7 @@ fun defaultBoundaryHooks(
         else -> AllowAllInstrumentPriceCollarCheck()
     }
 
-    val idempotencyMode = (lookup("EXTERNAL_API_IDEMPOTENCY_STORE") ?: "inmemory").lowercase()
+    val idempotencyMode = boundaryMode(lookup, "EXTERNAL_API_IDEMPOTENCY_STORE", "inmemory", "postgres")
     val retentionPolicy = DefaultIdempotencyRetentionPolicy()
     val idempotencyStore = if (idempotencyMode == "postgres") {
         PostgresIdempotencyStore(
@@ -162,7 +176,7 @@ fun defaultBoundaryHooks(
         InMemoryIdempotencyStore()
     }
 
-    val rejectionLogMode = (lookup("EXTERNAL_API_BOUNDARY_REJECTION_LOG") ?: "auto").lowercase()
+    val rejectionLogMode = boundaryMode(lookup, "EXTERNAL_API_BOUNDARY_REJECTION_LOG", "auto", "postgres", "off")
     val boundaryRejectionLog = when {
         rejectionLogMode == "postgres" || (
             rejectionLogMode == "auto" &&

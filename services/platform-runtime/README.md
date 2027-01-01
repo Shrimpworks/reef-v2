@@ -90,6 +90,8 @@ Transport config:
 
 External boundary config:
 
+An unknown value for one of the modes below stops the start.
+
 - `EXTERNAL_API_AUTH_MODE=allow-all|static-token` (default `allow-all`)
 - `EXTERNAL_API_TOKENS=client-1:token-1:actors=bot-1:participants=participant-1:accounts=account-1` (used by `static-token`; non-local deployments require actor, participant, and account scopes per client)
 - `EXTERNAL_API_RATE_LIMIT_MODE=allow-all|fixed-window` (default `allow-all`)
