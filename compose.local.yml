@@ -186,6 +186,9 @@ services:
       # Kafka drops both after seven days unless told not to.
       KAFKA_LOG_RETENTION_MS: "-1"
       KAFKA_OFFSETS_RETENTION_MINUTES: "2147483647"
+      # One order's trades travel in one message, so this is the limit on how many it can have. The engine sends up to
+      # the same size (MATCHING_ENGINE_KAFKA_MAX_MESSAGE_BYTES).
+      KAFKA_MESSAGE_MAX_BYTES: "4194304"
       KAFKA_LOG_DIRS: "/var/lib/kafka/data"
       KAFKA_HEAP_OPTS: "-Xms${REEF_KAFKA_HEAP:-1G} -Xmx${REEF_KAFKA_HEAP:-1G}"
     ports:

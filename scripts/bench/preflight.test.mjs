@@ -69,7 +69,7 @@ test("compose default claims in the C profile hold on compose.base.yml", () => {
   assert.equal(composeDef.EXTERNAL_API_IDEMPOTENCY_STORE, "postgres");
   assert.equal(composeDef.STREAM_ACK_PARTITION_COUNT, "64");
   assert.equal(composeDef.STREAM_ACK_PUBLISH_PIPELINE_ENABLED, "false");
-  assert.equal(composeDef.MATCHING_ENGINE_KAFKA_MAX_MESSAGE_BYTES, "1048576");
+  assert.equal(composeDef.MATCHING_ENGINE_KAFKA_MAX_MESSAGE_BYTES, "4194304");
 });
 
 // ---- env resolution ----------------------------------------------------------------------------------------------
@@ -113,7 +113,7 @@ test("class C: raw compose defaults (nothing set, no launcher) trip every hot-pa
   const results = runChecks({ cls: "c", profile: profiles.c, resolved: {}, facts: { ...goodFacts, host: droplet }, launcher: "none", target: "local", entry: "soak", processEnv: {}, composeDef });
   const failed = results.filter((r) => r.status === checks.FAIL).map((r) => r.id);
   for (const id of ["env:PLATFORM_HTTP_SERVER", "env:STREAM_ACK_INTAKE_STORE", "env:EXTERNAL_API_IDEMPOTENCY_STORE", "env:STREAM_ACK_LOG_PROVIDER",
-    "env:STREAM_ACK_PARTITION_COUNT", "env:STREAM_ACK_PUBLISH_PIPELINE_ENABLED", "env:MATCHING_ENGINE_KAFKA_MAX_MESSAGE_BYTES"]) assert.ok(failed.includes(id), id);
+    "env:STREAM_ACK_PARTITION_COUNT", "env:STREAM_ACK_PUBLISH_PIPELINE_ENABLED"]) assert.ok(failed.includes(id), id);
 });
 
 test("class C: STREAM_ACK_LOG_PROVIDER is forced to kafka by the nodb launcher", () => {

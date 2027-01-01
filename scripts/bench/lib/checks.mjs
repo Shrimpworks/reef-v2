@@ -67,7 +67,7 @@ function judge(entry, id, title, actualRaw, source, bad) {
 // ---- 1 MiB message cap -------------------------------------------------------------------------
 // Pairing rule: an engine producer cap below 4 MiB is only safe at batch <= 500 with compression.
 export function checkMessageCap(resolved, composeDef, launcher, { compressionByLauncher = {} } = {}) {
-  const cap = num(resolved.MATCHING_ENGINE_KAFKA_MAX_MESSAGE_BYTES?.value ?? composeDef.MATCHING_ENGINE_KAFKA_MAX_MESSAGE_BYTES ?? 1048576);
+  const cap = num(resolved.MATCHING_ENGINE_KAFKA_MAX_MESSAGE_BYTES?.value ?? composeDef.MATCHING_ENGINE_KAFKA_MAX_MESSAGE_BYTES ?? 4194304);
   const batch = num(resolved.MATCHING_ENGINE_DIRECT_STREAM_BATCH_SIZE?.value ?? composeDef.MATCHING_ENGINE_DIRECT_STREAM_BATCH_SIZE ?? 500);
   const explicit = resolved.MATCHING_ENGINE_KAFKA_COMPRESSION_TYPE?.value;
   const compression = (explicit ?? compressionByLauncher[launcher] ?? resolved.STREAM_ACK_KAFKA_COMPRESSION_TYPE?.value ?? composeDef.STREAM_ACK_KAFKA_COMPRESSION_TYPE ?? "lz4").toLowerCase();
