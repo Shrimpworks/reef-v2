@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 
 class PostgresVenueBatchOutcomeReuseIntegrationTest {
     @Test
-    fun normalBatchReplaysAndConflictingCommandRollsBack() = withSchema { conn, schema ->
+    fun aBatchReplaysAndALaterResultForItsCommandIsStoredApart() = withSchema { conn, schema ->
         val first = batch("first", "checksum-first", 2, "cmd-a" to 1, "cmd-b" to 2)
         assertEquals(2, conn.materialize(schema, first))
         assertEquals(0, conn.materialize(schema, first))
@@ -26,18 +26,22 @@ class PostgresVenueBatchOutcomeReuseIntegrationTest {
         val checksumConflict = batch("first", "changed-checksum", 2, "cmd-a" to 1, "cmd-b" to 2)
         assertTrue(assertFailsWith<SQLException> { conn.materialize(schema, checksumConflict) }.message.orEmpty().contains("checksum conflict"))
 
-        val commandConflict = batch("second", "checksum-second", 1, "cmd-a" to 3)
-        assertTrue(assertFailsWith<SQLException> { conn.materialize(schema, commandConflict) }.message.orEmpty().contains("canonical command outcome conflict"))
-        assertEquals(1, conn.count(schema, "canonical_venue_event_batches"))
-        assertEquals(2, conn.count(schema, "canonical_command_outcomes"))
+        val repeated = batch("second", "checksum-second", 1, "cmd-a" to 3)
+        assertEquals(1, conn.materialize(schema, repeated))
+        assertEquals(0, conn.materialize(schema, repeated))
+        assertEquals(listOf("cmd-a", "cmd-b", "cmd-a#1:3"), conn.commandIds(schema))
+
+        val takenPosition = batch("third", "checksum-third", 1, "cmd-a" to 2)
+        assertTrue(assertFailsWith<SQLException> { conn.materialize(schema, takenPosition) }.message.orEmpty().contains("canonical command outcome conflict"))
+        assertEquals(2, conn.count(schema, "canonical_venue_event_batches"))
+        assertEquals(3, conn.count(schema, "canonical_command_outcomes"))
     }
 
     @Test
-    fun duplicateCommandIdsRejectWholeBatch() = withSchema { conn, schema ->
+    fun aCommandRepeatedInOneBatchIsStoredApart() = withSchema { conn, schema ->
         val duplicate = batch("duplicate", "checksum-duplicate", 2, "cmd-a" to 1, "cmd-a" to 2)
-        assertTrue(assertFailsWith<SQLException> { conn.materialize(schema, duplicate) }.message.orEmpty().contains("canonical command outcome conflict"))
-        assertEquals(0, conn.count(schema, "canonical_venue_event_batches"))
-        assertEquals(0, conn.count(schema, "canonical_command_outcomes"))
+        assertEquals(2, conn.materialize(schema, duplicate))
+        assertEquals(listOf("cmd-a", "cmd-a#1:2"), conn.commandIds(schema))
     }
 
     @Test
@@ -64,7 +68,7 @@ class PostgresVenueBatchOutcomeReuseIntegrationTest {
     }
 
     @Test
-    fun concurrentBatchesClaimingOneCommandCommitOnlyOneHeader() = withSchema { conn, schema ->
+    fun concurrentBatchesForOneCommandBothCommitAndOneKeepsTheId() = withSchema { conn, schema ->
         val url = System.getenv("RUNTIME_POSTGRES_JDBC_URL_TEST")
         val user = System.getenv("RUNTIME_POSTGRES_USER_TEST")
         val password = System.getenv("RUNTIME_POSTGRES_PASSWORD_TEST")
@@ -84,10 +88,10 @@ class PostgresVenueBatchOutcomeReuseIntegrationTest {
             }
             start.countDown()
             val outcomes = results.map { it.get(15, TimeUnit.SECONDS) }
-            assertEquals(1, outcomes.count { it.getOrNull() == 1L })
-            assertEquals(1, outcomes.count { it.exceptionOrNull()?.message.orEmpty().contains("canonical command outcome conflict") })
-            assertEquals(1, conn.count(schema, "canonical_venue_event_batches"))
-            assertEquals(1, conn.count(schema, "canonical_command_outcomes"))
+            assertEquals(listOf(1L, 1L), outcomes.map { it.getOrThrow() })
+            assertEquals(2, conn.count(schema, "canonical_venue_event_batches"))
+            assertEquals(1, conn.commandIds(schema).count { it == "shared-command" })
+            assertEquals(1, conn.commandIds(schema).count { it.startsWith("shared-command#1:") })
         } finally {
             start.countDown()
             workers.shutdownNow()
@@ -120,7 +124,7 @@ class PostgresVenueBatchOutcomeReuseIntegrationTest {
                             "UNIQUE(partition_id, stream_sequence))"
                     )
                     conn.exec(
-                        Files.readString(Path.of("../../scripts/dev/db/migrations/runtime/0064_fail_closed_batch_outcome_insert.sql"))
+                        Files.readString(Path.of("../../scripts/dev/db/migrations/runtime/0078_store_repeated_command_outcomes.sql"))
                             .replace("runtime.", "$schema.")
                     )
                     block(conn, schema)
@@ -149,6 +153,13 @@ class PostgresVenueBatchOutcomeReuseIntegrationTest {
     private fun Connection.count(schema: String, table: String): Long =
         createStatement().use { statement ->
             statement.executeQuery("SELECT COUNT(*) FROM $schema.$table").use { rows -> rows.next(); rows.getLong(1) }
+        }
+
+    private fun Connection.commandIds(schema: String): List<String> =
+        createStatement().use { statement ->
+            statement.executeQuery("SELECT command_id FROM $schema.canonical_command_outcomes ORDER BY stream_sequence").use { rows ->
+                buildList { while (rows.next()) add(rows.getString(1)) }
+            }
         }
 
     private fun Connection.exec(sql: String) = createStatement().use { it.execute(sql) }

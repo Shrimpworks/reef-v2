@@ -406,7 +406,7 @@ class VenueEventBatchMaterializerTest {
     }
 
     @Test
-    fun materializerRejectsDifferentBatchClaimingExistingCommand() {
+    fun materializerRejectsASecondResultForTheSamePlaceInTheLog() {
         VenueEventBatchMaterializerMetrics.resetForTests()
         val persistence = InMemoryRuntimePersistence()
         val api = PlatformApi(OrderApplicationService(runtimePersistence = persistence))
@@ -414,7 +414,7 @@ class VenueEventBatchMaterializerTest {
             payloadJson = venueEventBatchJson("batch-crash-1", "checksum-crash-1"),
             streamSequence = 60
         )
-        // Simulates engine crash-then-redelivery: same commandId, a *different*
+        // Simulates engine crash-then-redelivery: the same place in the log, a *different*
         // batchId (a real redelivery produces a new VenueEventBatch, not a byte-identical
         // replay of the old one), and a conflicting rejected outcome because the
         // engine's own duplicate-order-id guard rejected the second attempt.
@@ -425,8 +425,8 @@ class VenueEventBatchMaterializerTest {
                 "partition" to 2,
                 "commandStream" to "REEF_COMMANDS",
                 "eventStream" to "REEF_VENUE_EVENTS",
-                "firstSequence" to 101L,
-                "lastSequence" to 101L,
+                "firstSequence" to 100L,
+                "lastSequence" to 100L,
                 "commandCount" to 1,
                 "createdAt" to "2026-07-04T18:00:01Z",
                 "payloadChecksum" to "checksum-crash-2",
@@ -434,7 +434,7 @@ class VenueEventBatchMaterializerTest {
                     mapOf(
                         "commandId" to "cmd-1",
                         "commandType" to "SubmitOrder",
-                        "streamSequence" to 101L,
+                        "streamSequence" to 100L,
                         "deliveredCount" to 2L,
                         "payloadHash" to "payload-hash-1",
                         "instrumentId" to "AAPL",

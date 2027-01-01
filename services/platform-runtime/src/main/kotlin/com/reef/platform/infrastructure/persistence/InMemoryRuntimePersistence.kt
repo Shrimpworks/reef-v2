@@ -1,5 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.reef.platform.domain.validQuoteCurrency
 import com.reef.platform.api.JsonCodec
 import com.reef.platform.domain.RuntimeOrderIdentity
@@ -709,51 +710,47 @@ class InMemoryRuntimePersistence(
         }
     }
 
-    override fun materializeVenueEventBatch(batch: VenueEventBatchFact): Long {
-        synchronized(lock) {
-        val canonicalOutcomes = canonicalOutcomes(batch)
-        canonicalOutcomes.forEach { candidate ->
-            val existing = commandOutcomes[candidate.commandId] ?: return@forEach
-            check(existing == candidate) {
-                "canonical command outcome conflict for commandId ${candidate.commandId}"
-            }
-        }
-        if (!recordVenueEventBatch(batch)) {
-            return 0
-        }
-        var inserted = 0L
-        canonicalOutcomes.forEach { canonical ->
-            if (commandOutcomes.putIfAbsent(canonical.commandId, canonical) == null) {
-                inserted++
-            }
-        }
-        return inserted
-        }
-    }
+    override fun materializeVenueEventBatch(batch: VenueEventBatchFact): Long = materializeVenueEventBatches(listOf(batch))
 
     override fun materializeVenueEventBatches(batches: List<VenueEventBatchFact>): Long {
         synchronized(lock) {
         val validatedBatches = venueEventBatches.toMutableMap()
         val validatedOutcomes = commandOutcomes.toMutableMap()
+        val positions = commandOutcomes.values.mapTo(mutableSetOf()) { it.partition to it.streamSequence }
         batches.forEach { batch ->
             val existingBatch = validatedBatches[batch.batchId]
             if (existingBatch != null) {
                 check(existingBatch.payloadChecksum == batch.payloadChecksum) {
                     "venue event batch checksum conflict for batchId ${batch.batchId}"
                 }
-            } else {
-                validatedBatches[batch.batchId] = batch
+                return@forEach
             }
+            validatedBatches[batch.batchId] = batch
             canonicalOutcomes(batch).forEach { candidate ->
-                val existing = validatedOutcomes[candidate.commandId]
-                check(existing == null || existing == candidate) {
+                val stored = if (candidate.commandId in validatedOutcomes) candidate.underItsOwnId() else candidate
+                check(positions.add(candidate.partition to candidate.streamSequence) && stored.commandId !in validatedOutcomes) {
                     "canonical command outcome conflict for commandId ${candidate.commandId}"
                 }
-                validatedOutcomes[candidate.commandId] = candidate
+                validatedOutcomes[stored.commandId] = stored
             }
         }
-        return batches.sumOf { materializeVenueEventBatch(it) }
+        val inserted = validatedOutcomes.size - commandOutcomes.size
+        batches.forEach(::recordVenueEventBatch)
+        commandOutcomes.putAll(validatedOutcomes)
+        return inserted.toLong()
         }
+    }
+
+    /** A later result for a command id that is already taken, as migration 0078 stores it. */
+    private fun CanonicalCommandOutcome.underItsOwnId(): CanonicalCommandOutcome {
+        val id = "$commandId#$partition:$streamSequence"
+        val accepted = resultStatus == "accepted"
+        val result = JsonCodec.rawJsonOrText(resultPayloadJson) as ObjectNode
+        if (!accepted) result.remove("acceptedOrder")
+        for (answer in listOf("accepted", "rejected")) {
+            (result.get(answer) as? ObjectNode)?.let { if (it.has("eventId")) it.put("eventId", "evt-command-outcome-$id") }
+        }
+        return copy(commandId = id, orderId = if (accepted) orderId else "", resultPayloadJson = JsonCodec.writeNode(result))
     }
 
     private fun canonicalOutcomes(batch: VenueEventBatchFact): List<CanonicalCommandOutcome> {

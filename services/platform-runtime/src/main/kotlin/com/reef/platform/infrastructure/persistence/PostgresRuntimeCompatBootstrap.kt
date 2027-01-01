@@ -1042,6 +1042,7 @@ internal object PostgresRuntimeCompatBootstrap {
                       v_existing_checksum TEXT;
                       v_header_inserted BOOLEAN := FALSE;
                       v_outcome_count BIGINT := 0;
+                      v_repeated_count BIGINT := 0;
                       inserted_count BIGINT := 0;
                     BEGIN
                       IF p_batch IS NULL OR jsonb_typeof(p_batch) <> 'object' THEN
@@ -1158,6 +1159,64 @@ internal object PostgresRuntimeCompatBootstrap {
                       ON CONFLICT (command_id) DO NOTHING;
 
                       GET DIAGNOSTICS inserted_count = ROW_COUNT;
+                      IF inserted_count < v_outcome_count THEN
+                        INSERT INTO ${names.canonicalCommandOutcomes}(
+                            command_id,
+                            batch_id,
+                            shard_id,
+                            partition_id,
+                            command_stream,
+                            event_stream,
+                            stream_sequence,
+                            delivered_count,
+                            command_type,
+                            payload_hash,
+                            instrument_id,
+                            order_id,
+                            result_status,
+                            reject_code,
+                            result_payload
+                        )
+                        SELECT
+                            repeated.id,
+                            v_batch_id,
+                            COALESCE(p_batch->>'shardId', ''),
+                            COALESCE((p_batch->>'partition')::INTEGER, -1),
+                            COALESCE(p_batch->>'commandStream', ''),
+                            v_event_stream,
+                            COALESCE((outcome->>'streamSequence')::BIGINT, 0),
+                            COALESCE((outcome->>'deliveredCount')::BIGINT, 0),
+                            COALESCE(outcome->>'commandType', ''),
+                            COALESCE(outcome->>'payloadHash', ''),
+                            COALESCE(outcome->>'instrumentId', ''),
+                            CASE WHEN repeated.accepted THEN COALESCE(outcome->>'orderId', '') ELSE '' END,
+                            COALESCE(outcome->>'status', ''),
+                            COALESCE(outcome->>'rejectCode', outcome#>>'{result,rejected,code}', ''),
+                            jsonb_set(
+                              jsonb_set(
+                                CASE WHEN repeated.accepted THEN repeated.result ELSE repeated.result - 'acceptedOrder' END,
+                                '{accepted,eventId}', to_jsonb('evt-command-outcome-' || repeated.id), FALSE
+                              ),
+                              '{rejected,eventId}', to_jsonb('evt-command-outcome-' || repeated.id), FALSE
+                            )
+                        FROM jsonb_array_elements(p_batch->'outcomes') AS outcome
+                        CROSS JOIN LATERAL (
+                          SELECT
+                            COALESCE(outcome->>'commandId', '') || '#' || COALESCE(p_batch->>'partition', '-1') || ':' || COALESCE(outcome->>'streamSequence', '0') AS id,
+                            COALESCE(outcome->>'status', '') = 'accepted' AS accepted,
+                            COALESCE(outcome->'result', '{}'::jsonb) AS result
+                        ) AS repeated
+                        WHERE NOT EXISTS (
+                          SELECT 1
+                            FROM ${names.canonicalCommandOutcomes} stored
+                           WHERE stored.partition_id = COALESCE((p_batch->>'partition')::INTEGER, -1)
+                             AND stored.stream_sequence = COALESCE((outcome->>'streamSequence')::BIGINT, 0)
+                        )
+                        ON CONFLICT DO NOTHING;
+
+                        GET DIAGNOSTICS v_repeated_count = ROW_COUNT;
+                        inserted_count := inserted_count + v_repeated_count;
+                      END IF;
                       IF inserted_count <> v_outcome_count THEN
                         RAISE EXCEPTION 'canonical command outcome conflict for eventStream %, batchId %', v_event_stream, v_batch_id;
                       END IF;

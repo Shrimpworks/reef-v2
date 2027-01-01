@@ -40,6 +40,16 @@ before and 100 to 112 ms after.
 No slower. The change only adds a few checks per order, so it does not explain the higher figures; do
 not read them as a speed-up. Nothing failed or went missing.
 
+**Storing repeated commands** (same machine, same method, same day):
+
+| | Run 1 | Run 2 | Run 3 | Average |
+|---|---|---|---|---|
+| Before | 7,713 | 6,664 | 7,400 | 7,259 |
+| After | 6,758 | 7,309 | 8,080 | 7,382 |
+
+Inside the spread, so no change. Nothing failed or went missing. The extra work only happens in a batch
+that holds a repeat, and these runs hold none.
+
 These are for comparing two versions on one machine. They are not a claim about capacity.
 
 ## Run it
