@@ -10,6 +10,11 @@ cd "$(dirname "$0")/../.."
 
 : "${INTAKE_CMD:?set INTAKE_CMD to the command that starts an intake service}"
 export ENGINE_PORT="${ENGINE_PORT:-9081}" PROXY_PORT="${PROXY_PORT:-9082}"
+# Anything already listening would be tested in place of the service under test.
+if curl -s -o /dev/null http://localhost:8080/health; then
+  echo "something is already serving on port 8080" >&2
+  exit 1
+fi
 logs="$(mktemp -d)"
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
