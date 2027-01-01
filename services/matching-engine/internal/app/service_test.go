@@ -999,6 +999,55 @@ func TestCancelOrderRemovesRestingOrder(t *testing.T) {
 	}
 }
 
+// Intake passes cancels and changes on without knowing whose order it is, so this is the only check that
+// keeps one member away from another's orders. One wrong field at a time: each must be enough.
+func TestOnlyTheOwnerCancelsOrChangesAnOrder(t *testing.T) {
+	type claim struct{ session, instrument, participant, account string }
+	owner := claim{"session-1", "AAPL", "participant-1", "account-1"}
+	claims := map[string]claim{
+		"another session":     {"session-2", "AAPL", "participant-1", "account-1"},
+		"another instrument":  {"session-1", "MSFT", "participant-1", "account-1"},
+		"another participant": {"session-1", "AAPL", "participant-2", "account-1"},
+		"another account":     {"session-1", "AAPL", "participant-1", "account-2"},
+		"no participant":      {"session-1", "AAPL", "", "account-1"},
+		"no account":          {"session-1", "AAPL", "participant-1", ""},
+	}
+	const at = "2026-03-14T18:00:00Z"
+	cancel := func(c claim) domain.CancelOrder {
+		return domain.CancelOrder{CommandID: "cancel", OccurredAt: at, OrderID: "o", RunID: "run-1", VenueSessionID: c.session,
+			InstrumentID: c.instrument, ParticipantID: c.participant, AccountID: c.account}
+	}
+	modify := func(c claim) domain.ModifyOrder {
+		return domain.ModifyOrder{CommandID: "modify", OccurredAt: at, OrderID: "o", RunID: "run-1", VenueSessionID: c.session,
+			InstrumentID: c.instrument, ParticipantID: c.participant, AccountID: c.account, QuantityUnits: "90", LimitPrice: "99"}
+	}
+	commands := map[string]func(*Service, claim) domain.SubmitOrderResult{
+		"cancel": func(s *Service, c claim) domain.SubmitOrderResult { return s.CancelOrder(cancel(c)) },
+		"modify": func(s *Service, c claim) domain.SubmitOrderResult { return s.ModifyOrder(modify(c)) },
+	}
+	withOrder := func() *Service {
+		service := NewService()
+		service.SubmitOrder(domain.SubmitOrder{CommandID: "submit", OccurredAt: at, OrderID: "o", RunID: "run-1",
+			VenueSessionID: owner.session, InstrumentID: owner.instrument, ParticipantID: owner.participant, AccountID: owner.account,
+			Side: domain.SideBuy, QuantityUnits: "100", LimitPrice: "100", Currency: "USD"})
+		return service
+	}
+	for name, send := range commands {
+		for who, c := range claims {
+			service := withOrder()
+			if got := send(service, c); got.Rejected == nil || got.Rejected.Code != "ORDER_CONTEXT_MISMATCH" {
+				t.Errorf("%s naming %s: %#v", name, who, got)
+			}
+			if state, ok := service.OrderState("run-1", "o"); !ok || state.Status != domain.OrderStatusAccepted || state.RemainingQuantity != "100" {
+				t.Errorf("%s naming %s changed the order: %#v", name, who, state)
+			}
+		}
+		if got := send(withOrder(), owner); got.Accepted == nil {
+			t.Errorf("%s by the owner: %#v", name, got)
+		}
+	}
+}
+
 func TestLifecycleMutationsRejectClaimsThatDoNotMatchTargetOrder(t *testing.T) {
 	service := NewService()
 	service.SubmitOrder(domain.SubmitOrder{

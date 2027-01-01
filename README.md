@@ -12,6 +12,7 @@ one trade through it, watch it under load, and kill a machine without losing any
 | [`services/matching-engine/`](services/matching-engine/README.md) | Matching, in Go |
 | `services/simulator/` | Traffic for tests and load runs, in Go |
 | `tests/blackbox/` | HTTP tests any intake must pass |
+| `tests/fastpath/` | The whole fast path with its real programs, which are killed on the way |
 | `scripts/` | v1's database migrations, load runs and benchmark checks |
 
 The fast path is HTTP, then Apache Kafka 4, then matching reading from Kafka. See
@@ -50,8 +51,15 @@ first):
 ./tests/blackbox/run.sh
 ```
 
-The line above for platform-runtime skips the tests that need a database. This runs them all, against
-a Postgres it starts and throws away (needs Docker too, takes about a minute):
+The whole fast path: orders go in over HTTP and through Kafka, matching and Postgres to the order views,
+while every program after intake is killed and started again (needs Docker, takes half a minute):
+
+```bash
+./tests/fastpath/run.sh
+```
+
+The `gradlew` line above skips the tests that need a database. This runs them all, against a
+Postgres it starts and throws away (needs Docker too, takes about a minute):
 
 ```bash
 ./tests/database/run.sh

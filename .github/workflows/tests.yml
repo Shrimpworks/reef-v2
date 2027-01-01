@@ -47,7 +47,7 @@ jobs:
       - run: ./tests/database/run.sh
 
   blackbox:
-    name: intake and engine together
+    name: the real programs together
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -67,6 +67,7 @@ jobs:
       - run: ./gradlew installDist
         working-directory: services/platform-runtime
       - run: ./tests/blackbox/run.sh
+      - run: ./tests/fastpath/run.sh
 
   images:
     name: Docker images

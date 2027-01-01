@@ -9,8 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-docker info >/dev/null 2>&1 || { echo "Docker is not running; these tests need it to start a database" >&2; exit 1; }
-free_port() { node -e 'const s = require("net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close() })'; }
+. tests/lib/throwaway.sh
 
 # One test kills this container and starts it again. It asks for this name, and the port must survive the restart.
 database="reef-f02-crash-$$" engine="" work="$(mktemp -d)"
@@ -23,22 +22,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 port="$(free_port)"
-docker run -d --name "$database" -p "127.0.0.1:$port:5432" \
-  -e POSTGRES_USER=reef -e POSTGRES_PASSWORD=reef -e POSTGRES_DB=reef \
-  postgres:16-alpine -c max_connections=200 >/dev/null
-# Over TCP: while the image sets itself up, its server answers on the socket only.
-for _ in $(seq 60); do docker exec "$database" pg_isready -q -h 127.0.0.1 -U reef && break; sleep 0.5; done
-
-echo "applying the migrations"
-{
-  cat scripts/dev/db/init/*.sql
-  # Each in its own connection and transaction, as migrate.mjs does it.
-  node --input-type=module -e '
-    import { discoverMigrations, validateMigrationOrder } from "./scripts/dev/db/migrate.mjs";
-    const migrations = await discoverMigrations();
-    validateMigrationOrder(migrations);
-    for (const { sql } of migrations) console.log(`\n\\connect\nBEGIN;\n${sql}\nCOMMIT;`);'
-} | docker exec -i -e PGOPTIONS="-c client_min_messages=warning" "$database" psql -U reef -d reef -X -q -v ON_ERROR_STOP=1 >/dev/null
+start_database "$database" "$port"
 
 (cd services/matching-engine && go build -o "$work/engine" ./cmd/matching-engine)
 engine_port="$(free_port)"

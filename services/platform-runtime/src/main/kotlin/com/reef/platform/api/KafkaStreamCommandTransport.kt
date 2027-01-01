@@ -744,6 +744,8 @@ internal fun kafkaVenueEventConsumerProperties(
     put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
     put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, IsolationLevel.READ_COMMITTED.toString().lowercase())
     put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, maxPollRecords.coerceAtLeast(1).toString())
+    // How long nothing is stored after a crash: Kafka holds the work for the dead one until this has passed. Default: 45 s.
+    put(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, "10000")
 }
 
 private class KafkaStreamCommandDelivery(
