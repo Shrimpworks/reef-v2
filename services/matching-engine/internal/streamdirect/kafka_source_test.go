@@ -3,12 +3,14 @@ package streamdirect
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/IBM/sarama"
 	"github.com/IBM/sarama/mocks"
+	"github.com/dills122/reef/services/matching-engine/internal/app"
 )
 
 type fakePartitionOffsetManager struct {
@@ -298,6 +300,48 @@ func TestKafkaCommandSourceFetchYieldsMessages(t *testing.T) {
 	}
 	if string(deliveries[0].Data()) != `{"hello":"world"}` {
 		t.Errorf("unexpected delivery data: %s", deliveries[0].Data())
+	}
+}
+
+// A read error can arrive between two orders. The orders read before it are not offered again, so they must be
+// matched all the same.
+func TestReadErrorDropsNoOrders(t *testing.T) {
+	const orders = 20
+	for round := 0; round < 20; round++ {
+		consumer := mocks.NewConsumer(t, mocks.NewTestConfig())
+		partition := consumer.ExpectConsumePartition("test-topic", 0, sarama.OffsetOldest)
+		for offset := int64(0); offset < orders; offset++ {
+			partition.YieldMessage(&sarama.ConsumerMessage{Offset: offset, Value: []byte(fmt.Sprintf(`{"commandId":"c-%d"}`, offset))})
+			if offset%5 == 2 {
+				partition.YieldError(errors.New("connection lost"))
+			}
+		}
+		source := &KafkaCommandSource{
+			consumer: consumer, offsetManager: &fakeOffsetManager{}, partitionManager: &fakePartitionOffsetManager{nextOffset: -1},
+			config: KafkaConfig{CommandTopic: "test-topic", CommandSubjectPrefix: "reef.cmd.v1", PartitionCount: 1},
+		}
+		publisher := &fakePublisher{}
+		processor := NewProcessor(app.NewService(), source, publisher, ProcessorConfig{BatchSize: 7, FetchTimeout: 5 * time.Millisecond})
+		failures := 0
+		var seen []uint64
+		for call := 0; call < 50 && len(seen) < orders; call++ {
+			if _, err := processor.ProcessOnce(context.Background()); err != nil {
+				failures++
+			}
+			seen = nil
+			for _, batch := range publisher.batches {
+				for _, outcome := range batch.Outcomes {
+					seen = append(seen, outcome.StreamSequence)
+				}
+			}
+		}
+		if len(seen) != orders {
+			t.Fatalf("round %d: %d of %d orders were matched: %v", round, len(seen), orders, seen)
+		}
+		if failures == 0 {
+			t.Fatal("the read errors must still be reported")
+		}
+		_ = consumer.Close()
 	}
 }
 

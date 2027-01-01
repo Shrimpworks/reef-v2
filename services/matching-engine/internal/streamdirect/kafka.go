@@ -41,6 +41,7 @@ type KafkaCommandSource struct {
 	rewindOffset      *int64
 	nextOffset        int64
 	nextOffsetSet     bool
+	readErr           error
 	closed            bool
 	ownership         *KafkaOwnershipLease
 }
@@ -178,6 +179,13 @@ func NewKafkaTransactionalEventBatchPublisher(config KafkaConfig, source *KafkaC
 		client.Close()
 		return nil, fmt.Errorf("kafka producer %s is not transactional", transactionalID)
 	}
+	// Opening the producer shut the previous engine out. Until then it could still finish work, so the position the
+	// source read when it was opened may be too old.
+	if err := source.reloadPosition(); err != nil {
+		producer.Close()
+		client.Close()
+		return nil, err
+	}
 	return &KafkaEventBatchPublisher{
 		config:          config,
 		client:          client,
@@ -207,6 +215,34 @@ func (s *KafkaCommandSource) errIfClosedLocked() error {
 	return nil
 }
 
+func (s *KafkaCommandSource) reloadPosition() error {
+	admin, err := sarama.NewClusterAdminFromClient(s.client)
+	if err != nil {
+		return fmt.Errorf("read Kafka position partition=%d: %w", s.partition, err)
+	}
+	// The admin is not closed: that would close the source's own client.
+	response, err := admin.ListConsumerGroupOffsets(s.durableName, map[string][]int32{s.config.CommandTopic: {s.partition}})
+	if err != nil {
+		return fmt.Errorf("read Kafka position partition=%d: %w", s.partition, err)
+	}
+	block := response.GetBlock(s.config.CommandTopic, s.partition)
+	if block == nil {
+		return fmt.Errorf("read Kafka position partition=%d: missing from the answer", s.partition)
+	}
+	if block.Err != sarama.ErrNoError {
+		return fmt.Errorf("read Kafka position partition=%d: %w", s.partition, block.Err)
+	}
+	offset := block.Offset
+	if offset < 0 {
+		// Nothing was ever committed, so the first order is next.
+		if offset, err = s.client.GetOffset(s.config.CommandTopic, s.partition, sarama.OffsetOldest); err != nil {
+			return fmt.Errorf("read Kafka position partition=%d: %w", s.partition, err)
+		}
+	}
+	s.recordTransactionCommitted(offset)
+	return nil
+}
+
 func (s *KafkaCommandSource) Fetch(ctx context.Context, batchSize int, timeout time.Duration) ([]CommandDelivery, error) {
 	if err := s.assertOwned(); err != nil {
 		return nil, err
@@ -222,7 +258,12 @@ func (s *KafkaCommandSource) Fetch(ctx context.Context, batchSize int, timeout t
 	}
 
 	s.mu.Lock()
-	partitionConsumer, err := s.partitionConsumerLocked()
+	err := s.readErr
+	s.readErr = nil
+	var partitionConsumer sarama.PartitionConsumer
+	if err == nil {
+		partitionConsumer, err = s.partitionConsumerLocked()
+	}
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -247,7 +288,14 @@ func (s *KafkaCommandSource) Fetch(ctx context.Context, batchSize int, timeout t
 			deliveries = append(deliveries, s.deliveryFromMessage(msg))
 		case err, ok := <-partitionConsumer.Errors():
 			if ok && err != nil {
-				return deliveries, err
+				if len(deliveries) == 0 {
+					return nil, err
+				}
+				// The orders already taken are not offered again. Hand them over now and report the error next time.
+				s.mu.Lock()
+				s.readErr = err
+				s.mu.Unlock()
+				return deliveries, nil
 			}
 		}
 	}

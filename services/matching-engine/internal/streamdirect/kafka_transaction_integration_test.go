@@ -189,6 +189,66 @@ func TestKafkaReplacedPublisherStaysShutOutIntegration(t *testing.T) {
 	}
 }
 
+// The old engine can still finish work while its replacement starts. The replacement must go on from where the old one
+// really stopped, not from where it stood a moment earlier, or it publishes the same results a second time.
+func TestKafkaReplacementGoesOnWhereTheOldEngineStoppedIntegration(t *testing.T) {
+	bootstrap := strings.TrimSpace(os.Getenv("REEF_KAFKA_INTEGRATION_BOOTSTRAP"))
+	if bootstrap == "" {
+		t.Skip("set REEF_KAFKA_INTEGRATION_BOOTSTRAP to run broker-backed transaction tests")
+	}
+	for _, before := range []int{0, 1} {
+		t.Run(fmt.Sprintf("%d done before", before), func(t *testing.T) {
+			token := fmt.Sprintf("%d", time.Now().UnixNano())
+			config := KafkaConfig{BootstrapServers: bootstrap, CommandTopic: "reef-test-handover-commands-" + token, CommandSubjectPrefix: "reef.cmd.v1", EventTopic: "reef-test-handover-events-" + token, EventSubjectPrefix: "reef.venue.events.v1", PartitionCount: 1, FetchTimeout: time.Second}
+			groupID := "reef-test-handover-" + token + "-p00"
+			for _, topic := range []string{config.CommandTopic, config.EventTopic} {
+				if err := EnsureKafkaTopic(config, topic); err != nil {
+					t.Fatalf("ensure topic %s: %v", topic, err)
+				}
+			}
+			t.Cleanup(func() { deleteKafkaIntegrationTopics(config, config.CommandTopic, config.EventTopic) })
+			openSource := func() *KafkaCommandSource {
+				source, err := NewKafkaCommandSource(config, 0, groupID)
+				if err != nil {
+					t.Fatalf("open command source: %v", err)
+				}
+				t.Cleanup(func() { _ = source.Close() })
+				return source
+			}
+			takeOver := func(source *KafkaCommandSource) *Processor {
+				publisher, err := NewKafkaTransactionalEventBatchPublisher(config, source)
+				if err != nil {
+					t.Fatalf("open transactional publisher: %v", err)
+				}
+				t.Cleanup(func() { _ = publisher.Close() })
+				return NewProcessor(app.NewService(), source, publisher, ProcessorConfig{ShardID: "engine-integration", Partition: 0, BatchSize: 1, FetchTimeout: time.Second, CommandStream: config.CommandTopic, EventStreamName: config.EventTopic, Source: "kafka"})
+			}
+			old := takeOver(openSource())
+			matchOne := func(number int) {
+				produceKafkaIntegrationCommand(t, config, fmt.Sprintf("cmd-%d", number), fmt.Sprintf("ord-%d", number), 0)
+				if processed, err := old.ProcessOnce(context.Background()); err != nil || processed != 1 {
+					t.Fatalf("old engine, order %d: processed=%d err=%v", number, processed, err)
+				}
+			}
+			for number := 1; number <= before; number++ {
+				matchOne(number)
+			}
+			source := openSource()
+			matchOne(before + 1)
+			replacement := takeOver(source)
+			if replayed, err := replacement.RestoreCommitted(context.Background(), source); err != nil || replayed != before+1 {
+				t.Errorf("the replacement rebuilt its books from %d orders, want %d (err=%v)", replayed, before+1, err)
+			}
+			if processed, err := replacement.ProcessOnce(context.Background()); err != nil || processed != 0 {
+				t.Errorf("the replacement matched %d orders again (err=%v)", processed, err)
+			}
+			if count := kafkaIntegrationReadCommittedCount(t, config, before+2, time.Second); count != before+1 {
+				t.Errorf("readers see %d event batches, want %d", count, before+1)
+			}
+		})
+	}
+}
+
 func TestKafkaOwnershipLeaseIntegration(t *testing.T) {
 	bootstrap := strings.TrimSpace(os.Getenv("REEF_KAFKA_INTEGRATION_BOOTSTRAP"))
 	if bootstrap == "" {
