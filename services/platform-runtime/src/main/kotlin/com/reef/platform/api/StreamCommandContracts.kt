@@ -98,6 +98,16 @@ object StreamCommandEnvelopeBuilder {
     }
     private val hexDigits = "0123456789abcdef".toCharArray()
 
+    // The engine reads the original text (internal/domain in the matching engine), so what it
+    // would read differently is refused here: it takes these fields only as text, and compares
+    // side and timeInForce exactly.
+    private val engineTextFields = listOf(
+        "commandId", "traceId", "causationId", "correlationId", "actorId", "occurredAt", "orderId", "clientOrderId",
+        "runId", "venueSessionId", "instrumentId", "participantId", "accountId", "side", "orderType", "quantityUnits",
+        "limitPrice", "currency", "timeInForce", "reason"
+    )
+    private val engineExactValues = listOf("side" to setOf("", "BUY", "SELL"), "timeInForce" to setOf("", "DAY", "IOC"))
+
     fun fromRequest(
         clientId: String,
         participantId: String = "",
@@ -115,7 +125,7 @@ object StreamCommandEnvelopeBuilder {
         }
         val commandId = json.string("commandId")
         val commandType = commandType(route)
-        val runId = json.string("runId").ifBlank { json.string("scenarioRunId") }
+        val runId = json.string("runId") // the engine does not know scenarioRunId
         val venueSessionId = json.string("venueSessionId")
         val instrumentId = json.string("instrumentId")
         val orderId = json.string("orderId")
@@ -142,6 +152,16 @@ object StreamCommandEnvelopeBuilder {
         if (invalidToken != null) {
             return EitherBoundaryError.Error(
                 BoundaryError(400, "STREAM_ROUTING_METADATA_INVALID", "invalid stream routing field: ${invalidToken.first}")
+            )
+        }
+        val unreadable = engineTextFields.firstOrNull { !json.isTextOrAbsent(it) }
+        if (unreadable != null) {
+            return EitherBoundaryError.Error(BoundaryError(400, "VALIDATION_ERROR", "$unreadable must be a string"))
+        }
+        val inexact = engineExactValues.firstOrNull { (field, allowed) -> json.string(field) !in allowed }?.first
+        if (inexact != null) {
+            return EitherBoundaryError.Error(
+                BoundaryError(400, "VALIDATION_ERROR", "invalid $inexact: ${json.string(inexact)}")
             )
         }
         val partition = partition(runId, venueSessionId, instrumentId, config.partitionCount)
