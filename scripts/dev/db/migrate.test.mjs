@@ -124,7 +124,6 @@ test("discovers deterministic domain migrations", async () => {
   assert.ok(migrations.some((migration) => migration.id === "command_log/0015_command_results_archive.sql"));
   assert.ok(migrations.some((migration) => migration.id === "settlement/0001_p2_exception_facts.sql"));
   assert.ok(migrations.some((migration) => migration.id === "settlement/0006_allocation_confirmation_affirmation_facts.sql"));
-  assert.ok(migrations.some((migration) => migration.id === "arena/0001_arena_registry.sql"));
   assert.ok(migrations.some((migration) => migration.id === "analytics/0001_simulation_run_exports.sql"));
   assert.ok(migrations.some((migration) => migration.id === "analytics/0002_run_bot_performance_summaries.sql"));
 });
@@ -456,33 +455,13 @@ test("wraps migration SQL with checksum ledger insert", async () => {
   assert.match(sql, /COMMIT;$/);
 });
 
-test("routes arena migrations only to arena database target", async () => {
+test("a database target gets the migrations of its own domains and no others", async () => {
   const migrations = await discoverMigrations(migrationsRoot);
 
-  const operationalTargetMigrations = migrationsForTarget(
-    { domains: ["runtime", "auth", "admin", "boundary", "command_log", "orchestration", "settlement", "analytics"] },
-    migrations,
-  );
-  const arenaTargetMigrations = migrationsForTarget({ domains: ["arena"] }, migrations);
+  const chosen = migrationsForTarget({ domains: ["analytics", "runtime"] }, migrations);
 
-  assert.ok(operationalTargetMigrations.some((migration) => migration.id === "runtime/0001_runtime_init.sql"));
-  assert.ok(operationalTargetMigrations.some((migration) => migration.id === "settlement/0001_p2_exception_facts.sql"));
-  assert.ok(!operationalTargetMigrations.some((migration) => migration.id.startsWith("arena/")));
-  assert.deepEqual(
-    arenaTargetMigrations.map((migration) => migration.id),
-    [
-      "arena/0001_arena_registry.sql",
-      "arena/0002_arena_run_bot_results.sql",
-      "arena/0003_arena_run_bot_result_visibility.sql",
-      "arena/0004_arena_run_enforcement_events.sql",
-      "arena/0005_arena_bot_entitlements.sql",
-      "arena/0006_remove_arena_bot_limits.sql",
-      "arena/0007_arena_submission_admissions.sql",
-      "arena/0008_arena_admission_windows_and_rosters.sql",
-      "arena/0009_arena_run_policy_locks.sql",
-      "arena/0010_arena_run_roster_binding.sql",
-    ],
-  );
+  assert.deepEqual(new Set(chosen.map((migration) => migration.domain)), new Set(["analytics", "runtime"]));
+  assert.equal(chosen.length, migrations.filter(({ domain }) => domain === "analytics" || domain === "runtime").length);
 });
 
 // Known historical exceptions. Applied migrations are keyed by filename in

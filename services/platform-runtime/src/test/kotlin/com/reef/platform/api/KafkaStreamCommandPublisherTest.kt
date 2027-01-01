@@ -275,8 +275,6 @@ class KafkaStreamCommandPublisherTest {
             traceId = "trace-1",
             correlationId = "corr-1",
             causationId = "",
-            botId = "",
-            botVersion = "",
             subject = "reef.cmd.v1.p${partition.toString().padStart(2, '0')}.session-1.AAPL.SubmitOrder",
             partition = partition,
             payloadJson = """{"commandId":"$commandId"}"""

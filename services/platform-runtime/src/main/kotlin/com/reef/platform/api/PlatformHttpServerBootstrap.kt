@@ -20,7 +20,7 @@ import javax.sql.DataSource
 
 /**
  * Composition root for [PlatformHttpServer]'s default (non-test) dependency graph:
- * reads env config and wires up the admin auth/arena/analytics/settlement Postgres
+ * reads env config and wires up the admin auth/analytics/settlement Postgres
  * stores. Kept separate from request-handling code per docs/steering/kotlin.md.
  *
  * [postgresDataSourceFromEnv] dedupes the "env var triad -> DataSource" shape shared

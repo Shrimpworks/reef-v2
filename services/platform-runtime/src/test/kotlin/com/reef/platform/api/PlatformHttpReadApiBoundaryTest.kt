@@ -77,8 +77,6 @@ class PlatformHttpReadApiBoundaryTest : PlatformHttpBoundaryTestSupport() {
             assertContains(response.body, "\"endpoint\":\"/api/v1/settlement/proof/{scenarioRunId}\"")
             assertContains(response.body, "\"name\":\"settlementScore\"")
             assertContains(response.body, "\"endpoint\":\"/api/v1/settlement/score/{scenarioRunId}\"")
-            assertFalse(response.body.contains("\"name\":\"arenaLeaderboard\""))
-            assertFalse(response.body.contains("/api/v1/arena/leaderboard"))
         } finally {
             server.stop(0)
         }

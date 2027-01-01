@@ -11,6 +11,7 @@ import com.reef.platform.infrastructure.engine.EngineGateway
 import com.reef.platform.domain.CancelOrderCommand
 import com.reef.platform.domain.ModifyOrderCommand
 import com.reef.platform.infrastructure.persistence.InMemoryRuntimePersistence
+import com.sun.net.httpserver.Headers
 import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -66,6 +67,50 @@ class StreamCommandWorkerTest {
         assertEquals(1, projected)
         assertNotNull(persistence.acceptedOrder("ord-worker-1"))
         assertEquals(0, persistence.projectionStatus("runtime-normalized-submit", emptyList()).lag)
+    }
+
+    @Test
+    fun anOrderTakenOverHttpIsWorkedAndProjectedOnce() {
+        StreamCommandWorkerMetrics.resetForTests()
+        CanonicalProjectionMetrics.resetForTests()
+        val persistence = seededPersistence()
+        val gateway = CountingAcceptedGateway()
+        val api = PlatformApi(OrderApplicationService(engineGateway = gateway, runtimePersistence = persistence))
+        val intake = InMemoryStreamCommandIntakeStore()
+        val publisher = RecordingStreamCommandPublisher()
+        val platform = PlatformHttpServer(
+            port = 0,
+            api = api,
+            boundary = ExternalApiBoundary(),
+            idempotencyStore = InMemoryIdempotencyStore(),
+            idempotencyRetentionPolicy = DefaultIdempotencyRetentionPolicy(),
+            commandProcessingMode = CommandProcessingMode.StreamAck,
+            streamCommandIntakeStore = intake,
+            streamCommandPublisher = publisher,
+            streamCommandConfig = StreamCommandConfig(partitionCount = 1)
+        )
+        val headers = Headers().apply { add("X-Client-Id", "client-1"); add("Idempotency-Key", "key-1") }
+
+        val response = platform.handleHotPathRequest(
+            PlatformHotPathRequest("POST", "/api/v1/orders/submit", null, headers, body = validSubmitBody("cmd-http-1", "ord-http-1"))
+        )
+
+        assertEquals(202, response?.status, response?.body)
+        val envelope = publisher.published.single()
+        assertEquals(listOf("cmd-http-1", "client-1", "run-worker-1", "session-worker-1"), listOf(envelope.commandId, envelope.clientId, envelope.runId, envelope.venueSessionId))
+        assertEquals(1L, intake.findByCommandId("cmd-http-1")?.streamSequence)
+
+        val delivery = RecordingDelivery(subject = envelope.subject, payloadJson = envelope.payloadJson, streamSequence = 1)
+        assertEquals(1, StreamCommandWorker(FixedStreamCommandSource(delivery), api, partition = envelope.partition).processOnce())
+        assertEquals(1, gateway.submitCalls)
+        val outcome = persistence.canonicalSubmitOutcomes().single()
+        assertEquals(listOf("cmd-http-1", "run-worker-1", "session-worker-1", "AAPL", "accepted"), listOf(outcome.commandId, outcome.runId, outcome.venueSessionId, outcome.instrumentId, outcome.resultStatus))
+        assertEquals("ord-http-1", outcome.outcome.result.accepted?.orderId)
+
+        val projector = CanonicalProjectionWorker(api = api, projectionName = "http-to-projection", batchSize = 10)
+        assertEquals(listOf(1L, 0L), List(2) { projector.processOnce() })
+        assertNotNull(persistence.acceptedOrder("ord-http-1"))
+        assertEquals(0, persistence.projectionStatus("http-to-projection").lag)
     }
 
     @Test

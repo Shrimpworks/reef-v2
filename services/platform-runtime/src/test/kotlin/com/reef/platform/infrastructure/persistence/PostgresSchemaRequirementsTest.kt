@@ -504,7 +504,6 @@ class PostgresSchemaRequirementsTest {
                 "boundary.account_risk_decisions.actor_id:text",
                 "boundary.account_risk_decisions.participant_id:text",
                 "boundary.account_risk_decisions.account_id:text",
-                "boundary.account_risk_decisions.bot_id:text",
                 "boundary.account_risk_decisions.run_id:text",
                 "boundary.account_risk_decisions.venue_session_id:text",
                 "boundary.account_risk_decisions.instrument_id:text",
@@ -683,17 +682,5 @@ class PostgresSchemaRequirementsTest {
         assertTrue(requirements.columns.any { it.qualifiedName == "analytics.simulation_run_exports.attempted_count" && it.expectedDataType == "bigint" })
         assertTrue(requirements.columns.any { it.qualifiedName == "analytics.simulation_run_exports.artifact_manifest" && it.expectedDataType == "jsonb" })
         assertEquals(21, requirements.columns.size)
-    }
-
-    @Test
-    fun analyticsRunBotPerformanceRequirementsCoverSummaryTable() {
-        val requirements = PostgresSchemaRequirements.analyticsRunBotPerformanceSummaries("analytics.run_bot_performance_summaries")
-
-        assertEquals(setOf("analytics.run_bot_performance_summaries"), requirements.tables.map { it.qualifiedName }.toSet())
-        assertTrue(requirements.columns.any { it.qualifiedName == "analytics.run_bot_performance_summaries.run_id" && it.expectedDataType == "text" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "analytics.run_bot_performance_summaries.bot_id" && it.expectedDataType == "text" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "analytics.run_bot_performance_summaries.final_equity" && it.expectedDataType == "double precision" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "analytics.run_bot_performance_summaries.settlement_score_summary" && it.expectedDataType == "jsonb" })
-        assertEquals(15, requirements.columns.size)
     }
 }

@@ -129,28 +129,4 @@ public interface CommandMetadataOrBuilder extends
    */
   com.google.protobuf.ByteString
       getClientOrderIdBytes();
-
-  /**
-   * <code>string bot_id = 11;</code>
-   * @return The botId.
-   */
-  java.lang.String getBotId();
-  /**
-   * <code>string bot_id = 11;</code>
-   * @return The bytes for botId.
-   */
-  com.google.protobuf.ByteString
-      getBotIdBytes();
-
-  /**
-   * <code>string bot_version = 12;</code>
-   * @return The botVersion.
-   */
-  java.lang.String getBotVersion();
-  /**
-   * <code>string bot_version = 12;</code>
-   * @return The bytes for botVersion.
-   */
-  com.google.protobuf.ByteString
-      getBotVersionBytes();
 }

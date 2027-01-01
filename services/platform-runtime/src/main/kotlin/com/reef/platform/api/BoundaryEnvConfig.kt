@@ -107,8 +107,7 @@ fun defaultBoundaryHooks(
     val baseAccountRiskCheck = when (accountRiskMode) {
         "static", "cached-static" -> StaticAccountRiskCheck(
             rejectedAccounts = parseCsvSet(lookup("EXTERNAL_API_ACCOUNT_RISK_REJECT_ACCOUNTS")),
-            backpressuredAccounts = parseCsvSet(lookup("EXTERNAL_API_ACCOUNT_RISK_BACKPRESSURE_ACCOUNTS")),
-            disabledBots = parseCsvSet(lookup("EXTERNAL_API_ACCOUNT_RISK_DISABLED_BOTS"))
+            backpressuredAccounts = parseCsvSet(lookup("EXTERNAL_API_ACCOUNT_RISK_BACKPRESSURE_ACCOUNTS"))
         )
         "postgres", "cached-postgres" -> {
             val cacheTtlMillis = lookup("EXTERNAL_API_ACCOUNT_RISK_CACHE_TTL_MS")?.toLongOrNull() ?: 1_000L
@@ -233,8 +232,7 @@ internal fun parseStaticTokenClientConfigs(raw: String?): Map<String, StaticToke
                     clientId = clientId,
                     actorIds = parseStaticTokenScope(scopes, setOf("actor", "actors", "actorid", "actorids")),
                     participantIds = parseStaticTokenScope(scopes, setOf("participant", "participants", "participantid", "participantids")),
-                    accountIds = parseStaticTokenScope(scopes, setOf("account", "accounts", "accountid", "accountids")),
-                    botIds = parseStaticTokenScope(scopes, setOf("bot", "bots", "botid", "botids"))
+                    accountIds = parseStaticTokenScope(scopes, setOf("account", "accounts", "accountid", "accountids"))
                 )
             )
         }
@@ -277,11 +275,7 @@ private fun String.isStaticTokenScopeKey(): Boolean {
         "account",
         "accounts",
         "accountid",
-        "accountids",
-        "bot",
-        "bots",
-        "botid",
-        "botids"
+        "accountids"
     )
 }
 

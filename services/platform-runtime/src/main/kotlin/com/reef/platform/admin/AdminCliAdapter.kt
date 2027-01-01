@@ -71,14 +71,13 @@ class AdminCliAdapter(
                 JsonCodec.writeObject("rolesCount" to roles.size, "actorId" to args[1])
             }
             "account-risk-set" -> {
-                if (args.size < 4) return "usage: account-risk-set <account|bot> <id> <allow|reject|backpressure|disabled-bot> [reason]"
+                if (args.size < 4) return "usage: account-risk-set account <id> <allow|reject|backpressure> [reason]"
                 val scopeType = when (args[1].trim().lowercase()) {
                     "account" -> "ACCOUNT"
-                    "bot" -> "BOT"
-                    else -> return "usage: account-risk-set <account|bot> <id> <allow|reject|backpressure|disabled-bot> [reason]"
+                    else -> return "usage: account-risk-set account <id> <allow|reject|backpressure> [reason]"
                 }
                 val decision = parseAccountRiskDecision(args[3])
-                    ?: return "usage: account-risk-set <account|bot> <id> <allow|reject|backpressure|disabled-bot> [reason]"
+                    ?: return "usage: account-risk-set account <id> <allow|reject|backpressure> [reason]"
                 val reason = args.drop(4).joinToString(" ")
                 accountRiskControls().upsertControl(scopeType, args[2], decision, reason)
                 JsonCodec.writeObject(
@@ -272,7 +271,7 @@ class AdminCliAdapter(
               role-assign <actorId> <roleId>
               roles-list
               actor-roles <actorId>
-              account-risk-set <account|bot> <id> <allow|reject|backpressure|disabled-bot> [reason]
+              account-risk-set account <id> <allow|reject|backpressure> [reason]
               account-risk-list
               breaker-set <global|venue-session|instrument> <id|*> <trip|reset> [reason]
               breaker-list
@@ -302,7 +301,6 @@ class AdminCliAdapter(
             "allow" -> AccountRiskDecision.ALLOW
             "reject" -> AccountRiskDecision.REJECT
             "backpressure" -> AccountRiskDecision.BACKPRESSURE
-            "disabled-bot", "disabled_bot" -> AccountRiskDecision.DISABLED_BOT
             else -> null
         }
     }

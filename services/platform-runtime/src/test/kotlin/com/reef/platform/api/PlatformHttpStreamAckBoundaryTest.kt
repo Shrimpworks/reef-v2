@@ -87,7 +87,7 @@ class PlatformHttpStreamAckBoundaryTest : PlatformHttpBoundaryTestSupport() {
     }
 
     @Test
-    fun streamAckRiskDisabledBotRejectsBeforeReserveOrPublish() {
+    fun streamAckRiskRejectsBeforeReserveOrPublish() {
         val publisher = RecordingStreamCommandPublisher()
         val intakeStore = InMemoryStreamCommandIntakeStore()
         val server = testServerWithGateway(
@@ -95,7 +95,7 @@ class PlatformHttpStreamAckBoundaryTest : PlatformHttpBoundaryTestSupport() {
             commandProcessingMode = CommandProcessingMode.StreamAck,
             streamCommandIntakeStore = intakeStore,
             streamCommandPublisher = publisher,
-            accountRiskCheck = StaticAccountRiskCheck(disabledBots = setOf("bot-1"))
+            accountRiskCheck = StaticAccountRiskCheck(rejectedAccounts = setOf("account-1"))
         )
         try {
             val response = post(
@@ -103,15 +103,15 @@ class PlatformHttpStreamAckBoundaryTest : PlatformHttpBoundaryTestSupport() {
                 path = "/api/v1/orders/submit",
                 headers = mapOf(
                     "X-Client-Id" to "client-1",
-                    "Idempotency-Key" to "idem-stream-risk-disabled-bot"
+                    "Idempotency-Key" to "idem-stream-risk-rejected"
                 ),
-                body = validSubmitBody("cmd-stream-risk-disabled-bot", "trace-stream-risk-disabled-bot", "ord-stream-risk-disabled-bot", extra = streamRoutingExtra())
+                body = validSubmitBody("cmd-stream-risk-rejected", "trace-stream-risk-rejected", "ord-stream-risk-rejected", extra = streamRoutingExtra())
             )
 
             assertEquals(403, response.status)
-            assertContains(response.body, "\"code\":\"BOT_DISABLED\"")
+            assertContains(response.body, "\"code\":\"ACCOUNT_RISK_REJECTED\"")
             assertEquals(0, publisher.published.size)
-            assertEquals(null, intakeStore.findByCommandId("cmd-stream-risk-disabled-bot"))
+            assertEquals(null, intakeStore.findByCommandId("cmd-stream-risk-rejected"))
         } finally {
             server.stop(0)
         }

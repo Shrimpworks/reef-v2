@@ -12,8 +12,7 @@ data class ExternalApiPrincipal(
     val clientId: String,
     val actorIds: Set<String> = emptySet(),
     val participantIds: Set<String> = emptySet(),
-    val accountIds: Set<String> = emptySet(),
-    val botIds: Set<String> = emptySet()
+    val accountIds: Set<String> = emptySet()
 ) {
     fun hasOrderMutationScopes(): Boolean {
         return actorIds.isNotEmpty() && participantIds.isNotEmpty() && accountIds.isNotEmpty()
@@ -49,8 +48,6 @@ data class AccountRiskCheckRequest(
     val actorId: String,
     val participantId: String,
     val accountId: String,
-    val botId: String,
-    val botVersion: String = "",
     val runId: String,
     val venueSessionId: String,
     val instrumentId: String,
@@ -64,8 +61,7 @@ data class AccountRiskCheckRequest(
 enum class AccountRiskDecision {
     ALLOW,
     REJECT,
-    BACKPRESSURE,
-    DISABLED_BOT
+    BACKPRESSURE
 }
 
 data class AccountRiskCheckResult(
@@ -78,7 +74,6 @@ data class AccountRiskCheckResult(
             AccountRiskDecision.ALLOW -> null
             AccountRiskDecision.REJECT -> BoundaryError(403, code, message)
             AccountRiskDecision.BACKPRESSURE -> BoundaryError(429, code, message)
-            AccountRiskDecision.DISABLED_BOT -> BoundaryError(403, code, message)
         }
     }
 
@@ -88,7 +83,6 @@ data class AccountRiskCheckResult(
                 AccountRiskDecision.ALLOW -> "ACCOUNT_RISK_ALLOWED"
                 AccountRiskDecision.REJECT -> "ACCOUNT_RISK_REJECTED"
                 AccountRiskDecision.BACKPRESSURE -> "ACCOUNT_RISK_BACKPRESSURE"
-                AccountRiskDecision.DISABLED_BOT -> "BOT_DISABLED"
             }
         }
 
@@ -97,7 +91,6 @@ data class AccountRiskCheckResult(
                 AccountRiskDecision.ALLOW -> "account risk check allowed command"
                 AccountRiskDecision.REJECT -> "account risk check rejected command"
                 AccountRiskDecision.BACKPRESSURE -> "account risk check requested backpressure"
-                AccountRiskDecision.DISABLED_BOT -> "bot is disabled"
             }
         }
     }
@@ -158,7 +151,6 @@ data class AccountRiskDecisionAudit(
     val actorId: String,
     val participantId: String,
     val accountId: String,
-    val botId: String,
     val venueSessionId: String,
     val instrumentId: String,
     val orderId: String,

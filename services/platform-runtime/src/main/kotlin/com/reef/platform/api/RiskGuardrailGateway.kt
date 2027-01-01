@@ -72,7 +72,6 @@ internal class RiskGuardrailGateway(
                     "actorId" to decision.actorId,
                     "participantId" to decision.participantId,
                     "accountId" to decision.accountId,
-                    "botId" to decision.botId,
                     "venueSessionId" to decision.venueSessionId,
                     "instrumentId" to decision.instrumentId,
                     "orderId" to decision.orderId,
@@ -331,7 +330,6 @@ internal class RiskGuardrailGateway(
     private fun normalizeAccountRiskScope(value: String): String? {
         return when (value.trim().lowercase()) {
             "account" -> "ACCOUNT"
-            "bot" -> "BOT"
             else -> null
         }
     }
@@ -341,7 +339,6 @@ internal class RiskGuardrailGateway(
             "allow" -> AccountRiskDecision.ALLOW
             "reject" -> AccountRiskDecision.REJECT
             "backpressure" -> AccountRiskDecision.BACKPRESSURE
-            "disabled-bot", "disabled_bot" -> AccountRiskDecision.DISABLED_BOT
             else -> null
         }
     }

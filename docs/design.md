@@ -172,7 +172,7 @@ through a written contract, so any one can be replaced.
 |---|---|---|
 | Matching | v1's engine and contract, with model-based and fuzz tests, called directly and through the log | Done |
 | Intake and the log | v1's streaming intake and its Kafka-protocol log, with black-box tests any intake must pass | Done |
-| Prune | Calcify and the unused run modes are out. Next: bot code | Under way |
+| Prune | Calcify, the unused run modes and the bot code are out. v1's settlement code goes when post-trade replaces it | Done for now |
 | Checks on the fast path | Roles, and whether the participant, account and instrument exist | Done |
 | Kafka 4 | Apache Kafka in place of v1's Redpanda; same protocol | |
 | Post-trade | Calcify's ledger core as its own module, then netting, fails and a checker | |

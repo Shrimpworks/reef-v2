@@ -34,8 +34,8 @@ class AdminCliAdapterTest {
         assertContains(cli.execute(listOf("roles-list")), "\"rolesCount\":")
         assertContains(cli.execute(listOf("actor-roles", "ops-2")), "\"rolesCount\":")
         assertContains(
-            cli.execute(listOf("account-risk-set", "bot", "bot-1", "disabled-bot", "operator", "disabled")),
-            "\"decision\":\"DISABLED_BOT\""
+            cli.execute(listOf("account-risk-set", "account", "account-1", "reject", "operator", "disabled")),
+            "\"decision\":\"REJECT\""
         )
         assertContains(cli.execute(listOf("account-risk-list")), "\"controlsCount\":1")
         assertContains(

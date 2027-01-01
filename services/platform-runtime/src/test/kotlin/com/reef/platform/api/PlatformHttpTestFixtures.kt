@@ -300,15 +300,11 @@ internal class RecordingAccountRiskStore : AccountRiskCheck, AccountRiskControlS
     val decisions = mutableListOf<AccountRiskDecisionAudit>()
 
     override fun evaluate(request: AccountRiskCheckRequest): AccountRiskCheckResult {
-        val botDecision = controls["BOT|${request.botId}"]
-        if (botDecision != null && botDecision.decision != AccountRiskDecision.ALLOW) {
-            return AccountRiskCheckResult(botDecision.decision, message = botDecision.reason)
-        }
         val accountDecision = controls["ACCOUNT|${request.accountId}"]
         if (accountDecision != null && accountDecision.decision != AccountRiskDecision.ALLOW) {
             return AccountRiskCheckResult(accountDecision.decision, message = accountDecision.reason)
         }
-        listOfNotNull(botDecision, accountDecision).forEach { control ->
+        accountDecision?.let { control ->
             val quantity = request.quantityUnits.toBigDecimalOrNull()
             val maxQuantity = control.maxQuantityUnits.toBigDecimalOrNull()
             if (quantity != null && maxQuantity != null && quantity > maxQuantity) {

@@ -516,7 +516,6 @@ object PostgresSchemaRequirements {
                 PostgresSchemaColumn(decisions, "actor_id", "text"),
                 PostgresSchemaColumn(decisions, "participant_id", "text"),
                 PostgresSchemaColumn(decisions, "account_id", "text"),
-                PostgresSchemaColumn(decisions, "bot_id", "text"),
                 PostgresSchemaColumn(decisions, "run_id", "text"),
                 PostgresSchemaColumn(decisions, "venue_session_id", "text"),
                 PostgresSchemaColumn(decisions, "instrument_id", "text"),
@@ -580,7 +579,6 @@ object PostgresSchemaRequirements {
                 PostgresSchemaColumn(table, "actor_id", "text"),
                 PostgresSchemaColumn(table, "participant_id", "text"),
                 PostgresSchemaColumn(table, "account_id", "text"),
-                PostgresSchemaColumn(table, "bot_id", "text"),
                 PostgresSchemaColumn(table, "run_id", "text"),
                 PostgresSchemaColumn(table, "venue_session_id", "text"),
                 PostgresSchemaColumn(table, "instrument_id", "text"),
@@ -697,30 +695,6 @@ object PostgresSchemaRequirements {
                 PostgresSchemaColumn(table, "p99_latency_ms", "double precision"),
                 PostgresSchemaColumn(table, "artifact_manifest", "jsonb"),
                 PostgresSchemaColumn(table, "summary", "jsonb")
-            )
-        )
-    }
-
-    fun analyticsRunBotPerformanceSummaries(runBotPerformanceSummaries: String): PostgresSchemaRequirement {
-        val table = PostgresSchemaObject.parse(runBotPerformanceSummaries)
-        return PostgresSchemaRequirement(
-            tables = listOf(table),
-            columns = listOf(
-                PostgresSchemaColumn(table, "run_id", "text"),
-                PostgresSchemaColumn(table, "bot_id", "text"),
-                PostgresSchemaColumn(table, "scenario_id", "text"),
-                PostgresSchemaColumn(table, "profile", "text"),
-                PostgresSchemaColumn(table, "source", "text"),
-                PostgresSchemaColumn(table, "completed_at", "timestamp with time zone"),
-                PostgresSchemaColumn(table, "exported_at", "timestamp with time zone"),
-                PostgresSchemaColumn(table, "projected_at", "timestamp with time zone"),
-                PostgresSchemaColumn(table, "final_equity", "double precision"),
-                PostgresSchemaColumn(table, "realized_pnl", "double precision"),
-                PostgresSchemaColumn(table, "max_drawdown", "double precision"),
-                PostgresSchemaColumn(table, "fail_count", "bigint"),
-                PostgresSchemaColumn(table, "command_count", "bigint"),
-                PostgresSchemaColumn(table, "settlement_score_summary", "jsonb"),
-                PostgresSchemaColumn(table, "source_summary", "jsonb")
             )
         )
     }

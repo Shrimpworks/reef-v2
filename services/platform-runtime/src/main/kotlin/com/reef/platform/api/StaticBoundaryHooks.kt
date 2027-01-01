@@ -28,13 +28,10 @@ class NoopBoundaryRejectionLog : BoundaryRejectionLog {
 
 class StaticAccountRiskCheck(
     private val rejectedAccounts: Set<String> = emptySet(),
-    private val backpressuredAccounts: Set<String> = emptySet(),
-    private val disabledBots: Set<String> = emptySet()
+    private val backpressuredAccounts: Set<String> = emptySet()
 ) : AccountRiskCheck {
     override fun evaluate(request: AccountRiskCheckRequest): AccountRiskCheckResult {
         return when {
-            request.botId.isNotBlank() && request.botId in disabledBots ->
-                AccountRiskCheckResult(AccountRiskDecision.DISABLED_BOT)
             request.accountId.isNotBlank() && request.accountId in backpressuredAccounts ->
                 AccountRiskCheckResult(AccountRiskDecision.BACKPRESSURE)
             request.accountId.isNotBlank() && request.accountId in rejectedAccounts ->

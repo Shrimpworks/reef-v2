@@ -34,12 +34,6 @@ Current state includes:
 - unit-testable API and application layers
 - runtime-to-engine transport selection (`ENGINE_TRANSPORT=http|grpc|grpc-stream`)
 
-Bot Arena is not compiled into this artifact. `services/arena-control-plane`
-provides the optional Arena route/risk extension and `compose.arena.yml` opts
-into its image and datasource. Use `make build-reef-core`,
-`make test-reef-core`, and `make check-reef-arena-boundaries` to verify this
-dependency direction.
-
 Current persistence caveat:
 
 - durable mode uses explicit domain-schema table names instead of relying on JDBC `currentSchema`

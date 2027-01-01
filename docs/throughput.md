@@ -78,6 +78,16 @@ is how the other runs here work; Postgres is the default in normal use. Inside i
 new checks cost a little, and no longer looking at the currency twice saves it again. What was looked up is
 remembered for a second, so the cost grows with the number of traders, not orders; these runs have five.
 
+**Removing the bot code** (same method, later the same day; compare only within the table):
+
+| | Run 1 | Run 2 | Run 3 | Average |
+|---|---|---|---|---|
+| Before | 5,124 | 4,965 | 4,945 | 5,012 |
+| After | 5,312 | 4,780 | 5,109 | 5,067 |
+
+Inside the spread, so no change. Nothing failed or went missing. Inside intake alone, one order takes 51 to
+58 microseconds of processor time after and 53 to 60 before (four runs each, with the same orders).
+
 These are for comparing two versions on one machine. They are not a claim about capacity.
 
 ## Order views

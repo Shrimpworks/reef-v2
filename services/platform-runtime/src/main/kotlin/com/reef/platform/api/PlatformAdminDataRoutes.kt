@@ -9,15 +9,12 @@ import com.sun.net.httpserver.HttpExchange
 /**
  * Routes for the "admin/data" surface (see docs/steering/architecture.md):
  * operator-approved administration plus intraday/historical data access. Spans
- * health/readiness, risk guardrail admin, optional product routes, settlement fact ingestion (via SettlementAdminGateway),
+ * health/readiness, risk guardrail admin, settlement fact ingestion (via SettlementAdminGateway),
  * and runtime diagnostics/stats — not a single bounded context, but one route
  * table because they're all internal-only admin/data routes dispatched the
- * same way. Was named PlatformDiagnosticRoutes despite carrying arena/
- * analytics/settlement routes; renamed to match actual scope.
+ * same way.
  */
 internal class PlatformAdminDataRoutes(
-    private val optionalProductRouteExtensions: List<OptionalProductRouteExtension>,
-    private val currentAdminPrincipal: () -> AdminRequestPrincipal,
     private val settlementAdminGateway: SettlementAdminGateway,
     private val riskGuardrailGateway: RiskGuardrailGateway,
     private val diagnosticsGateway: DiagnosticsGateway,
@@ -25,8 +22,7 @@ internal class PlatformAdminDataRoutes(
     private val readinessJson: () -> String,
     private val abuseStatsJson: () -> String
 ) {
-    val paths: List<String> = buildList {
-        addAll(listOf(
+    val paths: List<String> = listOf(
         "/health",
         "/healthz",
         "/readyz",
@@ -38,9 +34,6 @@ internal class PlatformAdminDataRoutes(
         "/internal/admin/account-risk/controls",
         "/internal/admin/circuit-breakers",
         "/internal/admin/price-collars",
-        ))
-        optionalProductRouteExtensions.forEach { addAll(it.internalPaths) }
-        addAll(listOf(
         "/internal/perf/hot-path",
         "/internal/perf/db-pools",
         "/internal/stream-ack/health",
@@ -50,8 +43,7 @@ internal class PlatformAdminDataRoutes(
         "/internal/projector/status",
         "/internal/market-data/projector/status",
         "/internal/order-lifecycle/projector/status"
-        ))
-    }
+    )
 
     fun handle(method: String, path: String, query: String?, body: String = ""): PlatformHotPathResponse? {
         return when (path) {
@@ -88,9 +80,7 @@ internal class PlatformAdminDataRoutes(
             "/internal/order-lifecycle/projector/status" -> getOnly(method) {
                 diagnosticsGateway.orderLifecycleProjectorStatusJson(!queryValue(query, "includeDirtyCounts").equals("false", ignoreCase = true))
             }
-            else -> optionalProductRouteExtensions.firstNotNullOfOrNull {
-                it.handleInternal(method, path, query, body, currentAdminPrincipal())
-            }
+            else -> null
         }
     }
 

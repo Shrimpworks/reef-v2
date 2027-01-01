@@ -105,25 +105,6 @@ test("devReset skips smoke by default", async () => {
   assert.ok(logs.some((message) => message.includes("skipping smoke verification")));
 });
 
-test("devUp starts Arena storage only when the Arena overlay is selected", async () => {
-  const calls = [];
-  const processEnv = {
-    DEV_COMPOSE_FILES: "compose.base.yml,compose.local.yml,compose.arena.yml",
-  };
-
-  await devUp({
-    env: envFrom({ JS_RUNTIME: "node" }),
-    processEnv,
-    log: () => {},
-    run: async (cmd, args) => calls.push([cmd, args]),
-  });
-
-  assert.deepEqual(calls[0], [
-    "docker",
-    [...compose, "-f", "compose.arena.yml", "up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "300", ...databaseServices, "arena-postgres"],
-  ]);
-});
-
 function envFrom(values) {
   return (name, fallback = "") => {
     const value = values[name];

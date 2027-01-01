@@ -42,7 +42,6 @@ class PostgresBoundaryRejectionLog(
                       actor_id TEXT NOT NULL,
                       participant_id TEXT NOT NULL,
                       account_id TEXT NOT NULL,
-                      bot_id TEXT NOT NULL,
                       run_id TEXT NOT NULL,
                       venue_session_id TEXT NOT NULL,
                       instrument_id TEXT NOT NULL,
@@ -91,7 +90,6 @@ class PostgresBoundaryRejectionLog(
                   actor_id,
                   participant_id,
                   account_id,
-                  bot_id,
                   run_id,
                   venue_session_id,
                   instrument_id,
@@ -101,7 +99,7 @@ class PostgresBoundaryRejectionLog(
                   currency,
                   payload_hash
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """.trimIndent()
             ).use { ps ->
                 ps.setString(1, UUID.randomUUID().toString())
@@ -120,15 +118,14 @@ class PostgresBoundaryRejectionLog(
                 ps.setString(14, request.actorId)
                 ps.setString(15, request.participantId)
                 ps.setString(16, request.accountId)
-                ps.setString(17, request.botId)
-                ps.setString(18, request.runId)
-                ps.setString(19, request.venueSessionId)
-                ps.setString(20, request.instrumentId)
-                ps.setString(21, request.orderId)
-                ps.setString(22, request.quantityUnits)
-                ps.setString(23, request.limitPrice)
-                ps.setString(24, request.currency)
-                ps.setString(25, request.payloadHash)
+                ps.setString(17, request.runId)
+                ps.setString(18, request.venueSessionId)
+                ps.setString(19, request.instrumentId)
+                ps.setString(20, request.orderId)
+                ps.setString(21, request.quantityUnits)
+                ps.setString(22, request.limitPrice)
+                ps.setString(23, request.currency)
+                ps.setString(24, request.payloadHash)
                 ps.executeUpdate()
             }
         }

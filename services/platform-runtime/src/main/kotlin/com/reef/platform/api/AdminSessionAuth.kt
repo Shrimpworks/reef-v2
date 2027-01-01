@@ -411,10 +411,10 @@ internal class AdminSessionAuth(
     }
 
     private fun staticFallbackActorId(route: AdminGatewayRoute): String {
-        val familyActorEnv = route.fallbackActorEnv ?: when (route.fallbackTokenFamily) {
+        val familyActorEnv = when (route.fallbackTokenFamily) {
             "analytics" -> "ANALYTICS_EXPORT_API_ACTOR_ID"
             "admin" -> "ADMIN_API_ACTOR_ID"
-            else -> error("optional product routes must declare a fallback actor environment variable")
+            else -> error("no fallback actor for ${route.fallbackTokenFamily}")
         }
         return RuntimeEnv.string(
             familyActorEnv,
@@ -424,10 +424,10 @@ internal class AdminSessionAuth(
     }
 
     private fun adminGatewayFallbackTokenEnv(route: AdminGatewayRoute): String {
-        return route.fallbackTokenEnv ?: when (route.fallbackTokenFamily) {
+        return when (route.fallbackTokenFamily) {
             "analytics" -> "ANALYTICS_EXPORT_API_TOKEN"
             "admin" -> "ADMIN_API_TOKEN"
-            else -> error("optional product routes must declare a fallback token environment variable")
+            else -> error("no fallback token for ${route.fallbackTokenFamily}")
         }
     }
 

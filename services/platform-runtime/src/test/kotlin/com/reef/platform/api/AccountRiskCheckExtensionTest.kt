@@ -9,14 +9,14 @@ class AccountRiskCheckExtensionTest {
         val check = ChainedAccountRiskCheck(
             primary = AllowAllAccountRiskCheck(),
             extensions = listOf(AccountRiskCheckExtension {
-                AccountRiskCheckResult(AccountRiskDecision.DISABLED_BOT, message = "optional policy disabled actor")
+                AccountRiskCheckResult(AccountRiskDecision.REJECT, message = "refused by the extension")
             })
         )
 
         val result = check.evaluate(request())
 
-        assertEquals(AccountRiskDecision.DISABLED_BOT, result.decision)
-        assertEquals("optional policy disabled actor", result.message)
+        assertEquals(AccountRiskDecision.REJECT, result.decision)
+        assertEquals("refused by the extension", result.message)
     }
 
     @Test
@@ -39,7 +39,6 @@ class AccountRiskCheckExtensionTest {
         actorId = "actor-1",
         participantId = "participant-1",
         accountId = "account-1",
-        botId = "bot-1",
         runId = "run-1",
         venueSessionId = "session-1",
         instrumentId = "AAPL",

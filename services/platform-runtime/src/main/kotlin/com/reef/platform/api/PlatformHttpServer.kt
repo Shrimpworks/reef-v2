@@ -43,18 +43,7 @@ internal data class AdminGatewayRoute(
     val internalPath: String,
     val fallbackTokenFamily: String,
     val serviceTokenFamilies: Set<AdminServiceTokenFamily>,
-    val sessionRoles: Set<String> = emptySet(),
-    val fallbackTokenEnv: String? = null,
-    val fallbackActorEnv: String? = null
-)
-
-private fun OptionalProductAdminRoute.toAdminGatewayRoute(): AdminGatewayRoute = AdminGatewayRoute(
-    internalPath = internalPath,
-    fallbackTokenFamily = "optional-product",
-    serviceTokenFamilies = serviceTokenFamilies,
-    sessionRoles = sessionRoles,
-    fallbackTokenEnv = fallbackTokenEnv,
-    fallbackActorEnv = fallbackActorEnv
+    val sessionRoles: Set<String> = emptySet()
 )
 
 private val adminGatewayPlatformAdminRoles = setOf(AdminIdentityService.RolePlatformAdmin)
@@ -63,13 +52,7 @@ private val adminGatewayOperatorRoles = setOf(
     AdminIdentityService.RolePlatformAdmin
 )
 
-internal fun adminGatewayRouteFor(
-    path: String,
-    method: String = "POST",
-    optionalProductRoutes: List<OptionalProductAdminRoute> = emptyList(),
-): AdminGatewayRoute? {
-    optionalProductRoutes.firstOrNull { it.externalPath == path && method in it.methods }
-        ?.let { return it.toAdminGatewayRoute() }
+internal fun adminGatewayRouteFor(path: String, method: String = "POST"): AdminGatewayRoute? {
     return when (path) {
     "/admin/v1/reference/instruments" -> if (method in setOf("GET", "POST")) {
         AdminGatewayRoute("/reference/instruments", "admin", setOf(AdminServiceTokenFamily.Admin))
@@ -360,8 +343,7 @@ class PlatformHttpServer(
     private val legacyMutationRoutesEnabled: Boolean = RuntimeEnv.bool("PLATFORM_LEGACY_MUTATION_ROUTES_ENABLED", false),
     private val localDevAdminAuthBypass: Boolean = localDevAdminAuthBypassEnabled(),
     private val internalHttpExposureMode: InternalHttpExposureMode = InternalHttpExposureMode.fromEnv(),
-    private val localDevAdminUiBaseUrl: String? = localDevAdminUiBaseUrl(),
-    private val productRouteExtensions: List<OptionalProductRouteExtension> = loadOptionalProductRouteExtensions()
+    private val localDevAdminUiBaseUrl: String? = localDevAdminUiBaseUrl()
 ) {
     companion object {
         private val streamPublishTimeoutExecutor = ScheduledThreadPoolExecutor(1) { runnable ->
@@ -397,8 +379,6 @@ class PlatformHttpServer(
         venueSessionPostTradeProfileLookup = venueSessionPostTradeProfileLookup,
         adminSessionAuth = adminSessionAuth
     )
-    private val optionalProductRouteExtensions: List<OptionalProductRouteExtension> =
-        validateOptionalProductRouteExtensions(productRouteExtensions)
     private val adminAccessGateway = AdminAccessGateway(
         adminIdentityService = adminIdentityService,
         adminSessionAuth = adminSessionAuth
@@ -529,8 +509,6 @@ class PlatformHttpServer(
     }
     private val adminDataRoutes: PlatformAdminDataRoutes by lazy {
         PlatformAdminDataRoutes(
-            optionalProductRouteExtensions = optionalProductRouteExtensions,
-            currentAdminPrincipal = { currentAdminPrincipal() },
             settlementAdminGateway = settlementAdminGateway,
             riskGuardrailGateway = riskGuardrailGateway,
             diagnosticsGateway = diagnosticsGateway,
@@ -685,7 +663,7 @@ class PlatformHttpServer(
             "/admin/v1/settlement/force-settle",
             "/admin/v1/settlement/reverse-ledger-entry",
             "/admin/v1/settlement/obligations/materialize"
-        ) + optionalProductRouteExtensions.flatMap { extension -> extension.adminRoutes.map { it.externalPath } }
+        )
         for (path in adminGatewayPaths.distinct()) {
             server.createContext(path) { exchange ->
                 if (adminSessionAuth.handleLocalDevAdminUiCorsPreflight(exchange)) return@createContext
@@ -1015,24 +993,6 @@ class PlatformHttpServer(
             adminSessionAuth.writeJson(exchange, 200, api.tradeTape(instrumentId, limit, beforeSequence))
         }
 
-        optionalProductRouteExtensions.forEach { extension ->
-            extension.publicReadPaths.forEach { path ->
-                server.createContext(path) { exchange ->
-                if (adminSessionAuth.handleLocalDevAdminUiCorsPreflight(exchange)) return@createContext
-                if (exchange.requestMethod != "GET") {
-                    adminSessionAuth.methodNotAllowed(exchange)
-                    return@createContext
-                }
-                if (!allowApiV1Read(exchange, path)) {
-                    return@createContext
-                }
-                val response = extension.handlePublicRead(path, exchange.requestURI.rawQuery)
-                    ?: PlatformHotPathResponse(404, JsonCodec.writeObject("error" to "product route not found"))
-                writeHotPathResponse(exchange, response)
-                }
-            }
-        }
-
         server.createContext("/api/v1/market-data/bars/") { exchange ->
             if (exchange.requestMethod != "GET") {
                 adminSessionAuth.methodNotAllowed(exchange)
@@ -1343,15 +1303,9 @@ class PlatformHttpServer(
 
     private fun adminPrincipal(headers: Headers): AdminRequestPrincipal = adminSessionAuth.principal(headers)
 
-    private fun currentAdminPrincipal(): AdminRequestPrincipal = adminSessionAuth.currentPrincipal()
-
     private fun handleAdminGatewayRoute(exchange: HttpExchange) {
         if (adminSessionAuth.handleLocalDevAdminUiCorsPreflight(exchange)) return
-        val route = adminGatewayRouteFor(
-            exchange.requestURI.path,
-            exchange.requestMethod,
-            optionalProductRouteExtensions.flatMap { it.adminRoutes }
-        )
+        val route = adminGatewayRouteFor(exchange.requestURI.path, exchange.requestMethod)
         if (route == null) {
             exchange.sendResponseHeaders(404, -1)
             exchange.close()
@@ -1379,11 +1333,7 @@ class PlatformHttpServer(
     }
 
     private fun handleAdminGatewayRequest(request: PlatformHotPathRequest): PlatformHotPathResponse {
-        val route = adminGatewayRouteFor(
-            request.path,
-            request.method,
-            optionalProductRouteExtensions.flatMap { it.adminRoutes }
-        )
+        val route = adminGatewayRouteFor(request.path, request.method)
             ?: return PlatformHotPathResponse(404, JsonCodec.writeObject("error" to "admin route not found"))
         val principal = authorizeAdminGateway(request, route)
             ?: return unauthorizedAdminGatewayResponse(route)
@@ -1628,12 +1578,6 @@ class PlatformHttpServer(
                     beforeSequence = queryValue(request.query, "before").toLongOrNull()
                 )
                 PlatformHotPathResponse(status = 200, body = response)
-            }
-            request.method == "GET" && optionalProductRouteExtensions.any { request.path in it.publicReadPaths } -> {
-                val readError = apiV1ReadErrorResponse(request, request.path)
-                readError ?: optionalProductRouteExtensions.firstNotNullOfOrNull {
-                    it.handlePublicRead(request.path, request.query)
-                }
             }
             request.path.startsWith("/api/v1/market-data/bars/") && request.method == "GET" -> {
                 val readError = apiV1ReadErrorResponse(request, "/api/v1/market-data/bars/{instrumentId}")
@@ -2623,8 +2567,6 @@ class PlatformHttpServer(
             actorId = envelope?.actorId ?: json.string("actorId"),
             participantId = json.string("participantId"),
             accountId = json.string("accountId"),
-            botId = envelope?.botId ?: json.string("botId"),
-            botVersion = envelope?.botVersion ?: json.string("botVersion"),
             runId = envelope?.runId ?: json.string("runId").ifBlank { json.string("scenarioRunId") },
             venueSessionId = envelope?.venueSessionId ?: json.string("venueSessionId"),
             instrumentId = envelope?.instrumentId ?: json.string("instrumentId"),

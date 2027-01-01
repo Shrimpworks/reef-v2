@@ -10,14 +10,14 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
     @Test
     fun boundaryControlDiagnosticsExposeControlsDecisionsAndBreakers() {
         val accountRiskStore = RecordingAccountRiskStore()
-        accountRiskStore.upsertControl("BOT", "bot-1", AccountRiskDecision.DISABLED_BOT, "disabled", "100", "15025000000000", "USD")
+        accountRiskStore.upsertControl("ACCOUNT", "account-1", AccountRiskDecision.REJECT, "disabled", "100", "15025000000000", "USD")
         accountRiskStore.decisions.add(
             AccountRiskDecisionAudit(
                 decisionId = "risk-decision-1",
                 decidedAt = "2026-07-04T12:00:00Z",
-                decision = AccountRiskDecision.DISABLED_BOT,
-                code = "BOT_DISABLED",
-                message = "bot is disabled",
+                decision = AccountRiskDecision.REJECT,
+                code = "ACCOUNT_RISK_REJECTED",
+                message = "disabled",
                 clientId = "client-1",
                 route = "/api/v1/orders/submit",
                 commandType = "SubmitOrder",
@@ -26,7 +26,6 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
                 actorId = "bot-1",
                 participantId = "participant-1",
                 accountId = "account-1",
-                botId = "bot-1",
                 venueSessionId = "session-1",
                 instrumentId = "AAPL",
                 orderId = "ord-risk",
@@ -57,14 +56,14 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
 
             assertEquals(200, controls.status)
             assertContains(controls.body, "\"controlsCount\":1")
-            assertContains(controls.body, "\"scopeType\":\"BOT\"")
-            assertContains(controls.body, "\"decision\":\"DISABLED_BOT\"")
+            assertContains(controls.body, "\"scopeType\":\"ACCOUNT\"")
+            assertContains(controls.body, "\"decision\":\"REJECT\"")
             assertContains(controls.body, "\"maxQuantityUnits\":\"100\"")
             assertContains(controls.body, "\"maxNotional\":\"15025000000000\"")
             assertContains(controls.body, "\"currency\":\"USD\"")
             assertEquals(200, decisions.status)
             assertContains(decisions.body, "\"decisionsCount\":1")
-            assertContains(decisions.body, "\"code\":\"BOT_DISABLED\"")
+            assertContains(decisions.body, "\"code\":\"ACCOUNT_RISK_REJECTED\"")
             assertContains(decisions.body, "\"commandId\":\"cmd-risk\"")
             assertContains(decisions.body, "\"quantityUnits\":\"101\"")
             assertEquals(200, breakers.status)
@@ -97,9 +96,9 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
                 headers = mapOf("X-Reef-Actor-Id" to "ops-1", "X-Correlation-Id" to "corr-admin-risk"),
                 body = """
                     {
-                      "scopeType":"bot",
-                      "scopeId":"bot-1",
-                      "decision":"disabled-bot",
+                      "scopeType":"account",
+                      "scopeId":"account-1",
+                      "decision":"reject",
                       "reason":"operator disabled",
                       "maxQuantityUnits":"100",
                       "maxNotional":"15025000000000",
@@ -114,16 +113,16 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
 
             assertEquals(200, response.status)
             assertContains(response.body, "\"status\":\"ok\"")
-            assertContains(response.body, "\"decision\":\"DISABLED_BOT\"")
+            assertContains(response.body, "\"decision\":\"REJECT\"")
             assertContains(response.body, "\"maxQuantityUnits\":\"100\"")
             assertContains(response.body, "\"maxNotional\":\"15025000000000\"")
             assertContains(response.body, "\"currency\":\"USD\"")
-            assertContains(controls.body, "\"scopeType\":\"BOT\"")
+            assertContains(controls.body, "\"scopeType\":\"ACCOUNT\"")
             assertContains(controls.body, "\"reason\":\"operator disabled\"")
             assertEquals(1, auditEvents.size)
             assertEquals("AccountRiskControlChanged", auditEvents.single().eventType)
             assertContains(auditEvents.single().payloadJson, "\"previousDecision\":\"\"")
-            assertContains(auditEvents.single().payloadJson, "\"decision\":\"DISABLED_BOT\"")
+            assertContains(auditEvents.single().payloadJson, "\"decision\":\"REJECT\"")
             assertContains(auditEvents.single().payloadJson, "\"maxQuantityUnits\":\"100\"")
             assertContains(auditEvents.single().payloadJson, "\"maxNotional\":\"15025000000000\"")
         } finally {
@@ -221,7 +220,7 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
     fun accountRiskControlRejectsThenClearAllowsTheNextCommand() {
         val captureStore = InMemoryCommandCaptureStore()
         val accountRiskStore = RecordingAccountRiskStore()
-        accountRiskStore.upsertControl("BOT", "bot-1", AccountRiskDecision.DISABLED_BOT, "disabled", "", "", "")
+        accountRiskStore.upsertControl("ACCOUNT", "account-1", AccountRiskDecision.REJECT, "disabled", "", "", "")
         val gateway = CountingEngineGateway(EchoOrderEngineGateway())
         val server = testServerWithGateway(
             gateway = gateway,
@@ -239,12 +238,11 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
                 body = validSubmitBody(
                     "cmd-risk-smoke-reject",
                     "trace-risk-smoke-reject",
-                    "ord-risk-smoke-reject",
-                    extra = ",\"botId\":\"bot-1\""
+                    "ord-risk-smoke-reject"
                 )
             )
             assertEquals(403, rejected.status)
-            assertContains(rejected.body, "\"code\":\"BOT_DISABLED\"")
+            assertContains(rejected.body, "\"code\":\"ACCOUNT_RISK_REJECTED\"")
             assertEquals(
                 404,
                 get(
@@ -254,7 +252,7 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
                 ).status
             )
 
-            accountRiskStore.upsertControl("BOT", "bot-1", AccountRiskDecision.ALLOW, "cleared", "", "", "")
+            accountRiskStore.upsertControl("ACCOUNT", "account-1", AccountRiskDecision.ALLOW, "cleared", "", "", "")
             val accepted = post(
                 port = server.address.port,
                 path = "/api/v1/orders/submit",
@@ -265,8 +263,7 @@ class PlatformHttpRiskControlsBoundaryTest : PlatformHttpBoundaryTestSupport() {
                 body = validSubmitBody(
                     "cmd-risk-smoke-accept",
                     "trace-risk-smoke-accept",
-                    "ord-risk-smoke-accept",
-                    extra = ",\"botId\":\"bot-1\""
+                    "ord-risk-smoke-accept"
                 )
             )
 

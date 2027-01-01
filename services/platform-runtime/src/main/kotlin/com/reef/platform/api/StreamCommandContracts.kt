@@ -58,8 +58,6 @@ data class StreamCommandEnvelope(
     val traceId: String,
     val correlationId: String,
     val causationId: String,
-    val botId: String,
-    val botVersion: String,
     val subject: String,
     val partition: Int,
     val payloadJson: String
@@ -184,8 +182,6 @@ object StreamCommandEnvelopeBuilder {
                 traceId = json.string("traceId"),
                 correlationId = json.string("correlationId"),
                 causationId = json.string("causationId"),
-                botId = json.string("botId"),
-                botVersion = json.string("botVersion"),
                 subject = subject,
                 partition = partition,
                 payloadJson = body

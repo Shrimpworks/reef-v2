@@ -223,9 +223,9 @@ class AdminIdentityService(
         const val RoleSecretAdmin = "secret-admin"
         const val RolePlatformAdmin = "platform-admin"
         val BaselineRoles = linkedMapOf(
-            RoleParticipant to "Can own accepted bots and manage own bot config",
-            RoleReviewer to "Can review bot submissions",
-            RoleOperator to "Can operate arena runs and game settings",
+            RoleParticipant to "Everyone who has signed in; grants nothing by itself",
+            RoleReviewer to "Given by an operator; grants nothing by itself",
+            RoleOperator to "Can manage users and hand out the reviewer role",
             RoleSecretAdmin to "Can perform explicit secret repair and rotation actions",
             RolePlatformAdmin to "Can administer the Reef control plane"
         )

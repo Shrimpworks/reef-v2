@@ -17,7 +17,6 @@ const domainOrder = [
   "command_log",
   "orchestration",
   "settlement",
-  "arena",
   "analytics",
   "stock_data",
 ];
@@ -177,15 +176,6 @@ function migrationTargets() {
       user: env("REEF_BOUNDARY_POSTGRES_USER", env("REEF_POSTGRES_USER", "reef")),
       dbName: env("REEF_BOUNDARY_POSTGRES_DB", env("REEF_POSTGRES_DB", "reef")),
       domains: ["runtime", "auth", "admin", "boundary", "command_log", "orchestration", "analytics"],
-    });
-  }
-  if (env("REEF_ARENA_POSTGRES_MIGRATIONS", "0") === "1") {
-    targets.push({
-      label: "arena",
-      service: env("REEF_ARENA_POSTGRES_SERVICE", "arena-postgres"),
-      user: env("REEF_ARENA_POSTGRES_USER", env("REEF_POSTGRES_USER", "reef")),
-      dbName: env("REEF_ARENA_POSTGRES_DB", env("REEF_POSTGRES_DB", "reef")),
-      domains: ["arena"],
     });
   }
   return targets;

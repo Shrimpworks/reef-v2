@@ -17,8 +17,8 @@ message CommandMetadata {
   string run_id = 8;
   string venue_session_id = 9;
   string client_order_id = 10;
-  string bot_id = 11;
-  string bot_version = 12;
+  reserved 11, 12;
+  reserved "bot_id", "bot_version";
 }
 
 message OrderQuantity {

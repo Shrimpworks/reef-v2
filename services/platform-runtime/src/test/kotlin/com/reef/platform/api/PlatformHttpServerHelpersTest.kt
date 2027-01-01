@@ -78,7 +78,7 @@ class PlatformHttpServerHelpersTest {
     }
 
     // Regression tests for a gap where /api/v1/orders/current|history|fills
-    // and /api/v1/arena/leaderboard read routes passed a caller-supplied
+    // read routes passed a caller-supplied
     // "limit" query param straight through to internal domain methods that
     // treat limit=0 as "no LIMIT clause at all" (unbounded). An absent or
     // explicit ?limit=0 used to mean unlimited results for those specific

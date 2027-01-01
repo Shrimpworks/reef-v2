@@ -158,8 +158,7 @@ class ExternalApiBoundaryTest {
     fun staticAccountRiskCheckReturnsConfiguredDecisions() {
         val hook = StaticAccountRiskCheck(
             rejectedAccounts = setOf("reject-account"),
-            backpressuredAccounts = setOf("slow-account"),
-            disabledBots = setOf("disabled-bot")
+            backpressuredAccounts = setOf("slow-account")
         )
 
         assertEquals(AccountRiskDecision.ALLOW, hook.evaluate(accountRiskRequest()).decision)
@@ -170,10 +169,6 @@ class ExternalApiBoundaryTest {
         assertEquals(
             AccountRiskDecision.BACKPRESSURE,
             hook.evaluate(accountRiskRequest(accountId = "slow-account")).decision
-        )
-        assertEquals(
-            AccountRiskDecision.DISABLED_BOT,
-            hook.evaluate(accountRiskRequest(botId = "disabled-bot")).decision
         )
         assertEquals(429, AccountRiskCheckResult(AccountRiskDecision.BACKPRESSURE).toBoundaryError()?.status)
     }
@@ -331,7 +326,7 @@ class ExternalApiBoundaryTest {
     @Test
     fun parseStaticTokenClientConfigsParsesIdentityScopes() {
         val parsed = parseStaticTokenClientConfigs(
-            "client-1:token-1:participants=participant-1|participant-2:accounts=account-1:actors=actor-1|actor-2:bots=bot-1"
+            "client-1:token-1:participants=participant-1|participant-2:accounts=account-1:actors=actor-1|actor-2"
         )
 
         val config = parsed.getValue("client-1")
@@ -339,7 +334,6 @@ class ExternalApiBoundaryTest {
         assertEquals(setOf("participant-1", "participant-2"), config.principal.participantIds)
         assertEquals(setOf("account-1"), config.principal.accountIds)
         assertEquals(setOf("actor-1", "actor-2"), config.principal.actorIds)
-        assertEquals(setOf("bot-1"), config.principal.botIds)
     }
 
     @Test
@@ -497,8 +491,8 @@ class ExternalApiBoundaryTest {
     @Test
     fun defaultBoundaryHooksBuildsConfiguredStaticGuardsAndChainsRiskExtensions() {
         val extension = AccountRiskCheckExtension { request ->
-            if (request.botId == "extension-disabled-bot") {
-                AccountRiskCheckResult(AccountRiskDecision.DISABLED_BOT, "EXTENSION_DISABLED", "disabled by extension")
+            if (request.accountId == "extension-account") {
+                AccountRiskCheckResult(AccountRiskDecision.BACKPRESSURE, "EXTENSION_BUSY", "slowed by extension")
             } else {
                 null
             }
@@ -522,7 +516,6 @@ class ExternalApiBoundaryTest {
                 "EXTERNAL_API_ACCOUNT_RISK_CHECK_MODE" to "static",
                 "EXTERNAL_API_ACCOUNT_RISK_REJECT_ACCOUNTS" to "reject-account",
                 "EXTERNAL_API_ACCOUNT_RISK_BACKPRESSURE_ACCOUNTS" to "slow-account",
-                "EXTERNAL_API_ACCOUNT_RISK_DISABLED_BOTS" to "disabled-bot",
                 "EXTERNAL_API_COMMAND_CAPTURE_MODE" to "inmemory",
                 "EXTERNAL_API_IDEMPOTENCY_STORE" to "inmemory",
                 "EXTERNAL_API_BOUNDARY_REJECTION_LOG" to "off"
@@ -536,8 +529,8 @@ class ExternalApiBoundaryTest {
         assertTrue(hooks.abuseProtectionHook is RejectRateAbuseProtectionHook)
         assertTrue(hooks.accountRiskCheck is ChainedAccountRiskCheck)
         assertEquals(
-            AccountRiskDecision.DISABLED_BOT,
-            hooks.accountRiskCheck.evaluate(accountRiskRequest(botId = "extension-disabled-bot")).decision
+            "EXTENSION_BUSY",
+            hooks.accountRiskCheck.evaluate(accountRiskRequest(accountId = "extension-account")).code
         )
         assertEquals(
             AccountRiskDecision.REJECT,
@@ -547,10 +540,7 @@ class ExternalApiBoundaryTest {
         assertEquals(CommandProcessingMode.SyncResult, hooks.commandProcessingMode)
     }
 
-    private fun accountRiskRequest(
-        accountId: String = "account-1",
-        botId: String = "bot-1"
-    ): AccountRiskCheckRequest {
+    private fun accountRiskRequest(accountId: String = "account-1"): AccountRiskCheckRequest {
         return AccountRiskCheckRequest(
             clientId = "client-1",
             route = "/api/v1/orders/submit",
@@ -561,7 +551,6 @@ class ExternalApiBoundaryTest {
             actorId = "actor-1",
             participantId = "participant-1",
             accountId = accountId,
-            botId = botId,
             runId = "run-1",
             venueSessionId = "session-1",
             instrumentId = "AAPL",

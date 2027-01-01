@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 
 class PlatformHttpAdminGatewayBoundaryTest : PlatformHttpBoundaryTestSupport() {
     @Test
-    fun adminGatewayRouteMapIncludesCoreAliasesAndExcludesOptionalProducts() {
+    fun adminGatewayRouteMapIncludesCoreAliasesAndNothingElse() {
         assertEquals(
             AdminGatewayRoute(
                 "/reference/instruments",
@@ -45,128 +45,8 @@ class PlatformHttpAdminGatewayBoundaryTest : PlatformHttpBoundaryTestSupport() {
             "/internal/admin/settlement/facts",
             adminGatewayRouteFor("/admin/v1/settlement/facts", "POST")?.internalPath
         )
-        assertEquals(null, adminGatewayRouteFor("/admin/v1/arena/bots", "GET"))
+        assertEquals(null, adminGatewayRouteFor("/admin/v1/unknown", "GET"))
         assertEquals(null, adminGatewayRouteFor("/admin/v1/analytics/run-exports", "GET"))
-    }
-
-    @Test
-    fun optionalProductRouteComposesThroughCoreAdminGateway() {
-        val extension = object : OptionalProductRouteExtension {
-            override val internalPaths = listOf("/internal/admin/example")
-            override val publicReadPaths = emptyList<String>()
-            override val adminRoutes = listOf(
-                OptionalProductAdminRoute(
-                    externalPath = "/admin/v1/example",
-                    methods = setOf("GET"),
-                    internalPath = "/internal/admin/example",
-                    fallbackTokenEnv = "EXAMPLE_API_TOKEN",
-                    fallbackActorEnv = "EXAMPLE_API_ACTOR_ID",
-                    serviceTokenFamilies = setOf(AdminServiceTokenFamily.Admin)
-                )
-            )
-
-            override fun handleInternal(
-                method: String,
-                path: String,
-                query: String?,
-                body: String,
-                principal: AdminRequestPrincipal
-            ): PlatformHotPathResponse? {
-                if (path != "/internal/admin/example") return null
-                return PlatformHotPathResponse(
-                    200,
-                    JsonCodec.writeObject(
-                        "method" to method,
-                        "actorId" to principal.actorId
-                    )
-                )
-            }
-
-            override fun handlePublicRead(path: String, query: String?): PlatformHotPathResponse? = null
-        }
-        val server = testServerWithGateway(
-            gateway = StaticAcceptedEngineGateway(),
-            localDevAdminAuthBypass = true,
-            productRouteExtensions = listOf(extension)
-        )
-        try {
-            val allowed = get(server.address.port, "/admin/v1/example")
-            val unsupportedMethod = post(server.address.port, "/admin/v1/example", emptyMap(), "{}")
-
-            assertEquals(200, allowed.status, allowed.body)
-            assertContains(allowed.body, "\"method\":\"GET\"")
-            assertContains(allowed.body, "\"actorId\":\"admin-cli\"")
-            assertEquals(404, unsupportedMethod.status, unsupportedMethod.body)
-        } finally {
-            server.stop(0)
-        }
-    }
-
-    @Test
-    fun optionalProductRouteEnforcesDeclaredServiceTokenFamily() {
-        val extension = object : OptionalProductRouteExtension {
-            override val internalPaths = listOf("/internal/admin/example")
-            override val publicReadPaths = emptyList<String>()
-            override val adminRoutes = listOf(
-                OptionalProductAdminRoute(
-                    externalPath = "/admin/v1/example",
-                    methods = setOf("GET"),
-                    internalPath = "/internal/admin/example",
-                    fallbackTokenEnv = "EXAMPLE_API_TOKEN",
-                    fallbackActorEnv = "EXAMPLE_API_ACTOR_ID",
-                    serviceTokenFamilies = setOf(AdminServiceTokenFamily.Admin)
-                )
-            )
-
-            override fun handleInternal(
-                method: String,
-                path: String,
-                query: String?,
-                body: String,
-                principal: AdminRequestPrincipal
-            ): PlatformHotPathResponse? = if (path == "/internal/admin/example") {
-                PlatformHotPathResponse(200, JsonCodec.writeObject("actorId" to principal.actorId))
-            } else {
-                null
-            }
-
-            override fun handlePublicRead(path: String, query: String?): PlatformHotPathResponse? = null
-        }
-        val auth = testAdminAuth()
-        val adminToken = auth.authService.issueServiceToken(
-            AdminServiceTokenFamily.Admin,
-            "admin-service",
-            ttl = null
-        )
-        val simToken = auth.authService.issueServiceToken(
-            AdminServiceTokenFamily.Sim,
-            "sim-service",
-            ttl = null
-        )
-        val server = testServerWithGateway(
-            gateway = StaticAcceptedEngineGateway(),
-            adminAuthService = auth.authService,
-            adminIdentityService = auth.identityService,
-            productRouteExtensions = listOf(extension)
-        )
-        try {
-            val denied = get(
-                server.address.port,
-                "/admin/v1/example",
-                mapOf("Authorization" to "Bearer ${simToken.token}")
-            )
-            val allowed = get(
-                server.address.port,
-                "/admin/v1/example",
-                mapOf("Authorization" to "Bearer ${adminToken.token}")
-            )
-
-            assertEquals(401, denied.status, denied.body)
-            assertEquals(200, allowed.status, allowed.body)
-            assertContains(allowed.body, "\"actorId\":\"admin-service\"")
-        } finally {
-            server.stop(0)
-        }
     }
 
     @Test
@@ -765,9 +645,9 @@ class PlatformHttpAdminGatewayBoundaryTest : PlatformHttpBoundaryTestSupport() {
         val session = auth.authService.createSession(user.reefUserId)
         val accountRiskStore = RecordingAccountRiskStore()
         accountRiskStore.upsertControl(
-            scopeType = "BOT",
-            scopeId = "bot-1",
-            decision = AccountRiskDecision.DISABLED_BOT,
+            scopeType = "ACCOUNT",
+            scopeId = "account-1",
+            decision = AccountRiskDecision.REJECT,
             reason = "operator disabled",
             maxQuantityUnits = "",
             maxNotional = "",
@@ -788,8 +668,8 @@ class PlatformHttpAdminGatewayBoundaryTest : PlatformHttpBoundaryTestSupport() {
             )
 
             assertEquals(200, response.status)
-            assertContains(response.body, "\"scopeId\":\"bot-1\"")
-            assertContains(response.body, "\"decision\":\"DISABLED_BOT\"")
+            assertContains(response.body, "\"scopeId\":\"account-1\"")
+            assertContains(response.body, "\"decision\":\"REJECT\"")
         } finally {
             server.stop(0)
         }

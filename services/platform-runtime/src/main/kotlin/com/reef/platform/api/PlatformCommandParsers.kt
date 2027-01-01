@@ -26,9 +26,7 @@ object PlatformCommandParsers {
         "seed",
         "venueSessionId",
         "instrumentId",
-        "clientOrderId",
-        "botId",
-        "botVersion"
+        "clientOrderId"
     )
     private val apiV1Contracts = mapOf(
         "/api/v1/orders/submit" to apiV1Contract(

@@ -62,9 +62,6 @@ function configureComposeProfiles(context) {
 
 async function startPostgres(context) {
   const services = ["postgres", "boundary-postgres", "projection-postgres"];
-  if (composeFiles(context.processEnv).includes("compose.arena.yml")) {
-    services.push("arena-postgres");
-  }
   await context.run("docker", composeArgs([
     "up",
     "-d",

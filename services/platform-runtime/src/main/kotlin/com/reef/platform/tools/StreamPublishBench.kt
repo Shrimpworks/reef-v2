@@ -178,8 +178,6 @@ private fun envelope(sequence: Long, config: StreamPublishBenchConfig, warmup: B
         traceId = "trace-$sequence",
         correlationId = "trace-$sequence",
         causationId = "",
-        botId = "",
-        botVersion = "",
         subject = subject,
         partition = partition,
         payloadJson = payload

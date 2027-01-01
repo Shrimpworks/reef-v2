@@ -38,13 +38,14 @@ Contract rules:
 - preserve canonical maker/taker attribution on every execution through the
   `ExecutionCreated.liquidity_role` field
 - include stream routing metadata on commands that may enter `stream-ack`
-  (`runId`, `venueSessionId`, `instrumentId`, order/client-order identifiers,
-  and bot attribution when present)
+  (`runId`, `venueSessionId`, `instrumentId`, order/client-order identifiers)
 - include `participantId` and `accountId` on cancel/modify commands; the API
   authorizes those claims and the engine rejects them when they do not match
   the target order
 - avoid floating-point price and quantity fields
 - version messages deliberately
+- keep the number and name of a field that goes `reserved`, so no later field can take them;
+  `bot_id` and `bot_version` went that way, and nothing had ever set them
 
 Compatibility guard:
 

@@ -47,8 +47,8 @@ class PostgresAccountRiskCheck(
                       currency TEXT NOT NULL DEFAULT '',
                       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                       PRIMARY KEY (scope_type, scope_id),
-                      CHECK (scope_type IN ('ACCOUNT', 'BOT')),
-                      CHECK (decision IN ('ALLOW', 'REJECT', 'BACKPRESSURE', 'DISABLED_BOT'))
+                      CHECK (scope_type = 'ACCOUNT'),
+                      CHECK (decision IN ('ALLOW', 'REJECT', 'BACKPRESSURE'))
                     )
                     """.trimIndent()
                 )
@@ -69,7 +69,6 @@ class PostgresAccountRiskCheck(
                       actor_id TEXT NOT NULL,
                       participant_id TEXT NOT NULL,
                       account_id TEXT NOT NULL,
-                      bot_id TEXT NOT NULL,
                       run_id TEXT NOT NULL,
                       venue_session_id TEXT NOT NULL,
                       instrument_id TEXT NOT NULL,
@@ -78,7 +77,7 @@ class PostgresAccountRiskCheck(
                       limit_price TEXT NOT NULL DEFAULT '',
                       currency TEXT NOT NULL DEFAULT '',
                       payload_hash TEXT NOT NULL,
-                      CHECK (decision IN ('REJECT', 'BACKPRESSURE', 'DISABLED_BOT'))
+                      CHECK (decision IN ('REJECT', 'BACKPRESSURE'))
                     )
                     """.trimIndent()
                 )
@@ -91,7 +90,7 @@ class PostgresAccountRiskCheck(
                 stmt.execute(
                     """
                     CREATE INDEX IF NOT EXISTS idx_account_risk_decisions_scope_time
-                      ON ${names.accountRiskDecisions}(account_id, bot_id, decided_at DESC)
+                      ON ${names.accountRiskDecisions}(account_id, decided_at DESC)
                     """.trimIndent()
                 )
             }
@@ -99,12 +98,9 @@ class PostgresAccountRiskCheck(
     }
 
     override fun evaluate(request: AccountRiskCheckRequest): AccountRiskCheckResult {
-        val controls = listOfNotNull(
-            if (request.botId.isBlank()) null else controlFor("BOT", request.botId),
-            if (request.accountId.isBlank()) null else controlFor("ACCOUNT", request.accountId)
-        )
-        val decision = firstNonAllow(controls.map { it.toDecision() })
-            ?: controls.firstNotNullOfOrNull { limitViolation(it, request) }
+        val control = if (request.accountId.isBlank()) null else controlFor("ACCOUNT", request.accountId)
+        val decision = control?.toDecision()?.takeIf { it.decision != AccountRiskDecision.ALLOW }
+            ?: control?.let { limitViolation(it, request) }
             ?: return AccountRiskCheckResult(AccountRiskDecision.ALLOW)
 
         recordDecision(request, decision)
@@ -120,7 +116,7 @@ class PostgresAccountRiskCheck(
         maxNotional: String,
         currency: String
     ) {
-        require(scopeType == "ACCOUNT" || scopeType == "BOT") { "scopeType must be ACCOUNT or BOT" }
+        require(scopeType == "ACCOUNT") { "scopeType must be ACCOUNT" }
         connection().use { conn ->
             conn.prepareStatement(
                 """
@@ -206,7 +202,6 @@ class PostgresAccountRiskCheck(
                        actor_id,
                        participant_id,
                        account_id,
-                       bot_id,
                        venue_session_id,
                        instrument_id,
                        order_id,
@@ -237,7 +232,6 @@ class PostgresAccountRiskCheck(
                                 actorId = rs.getString("actor_id"),
                                 participantId = rs.getString("participant_id"),
                                 accountId = rs.getString("account_id"),
-                                botId = rs.getString("bot_id"),
                                 venueSessionId = rs.getString("venue_session_id"),
                                 instrumentId = rs.getString("instrument_id"),
                                 orderId = rs.getString("order_id"),
@@ -251,10 +245,6 @@ class PostgresAccountRiskCheck(
                 }
             }
         }
-    }
-
-    private fun firstNonAllow(decisions: List<AccountRiskCheckResult>): AccountRiskCheckResult? {
-        return decisions.firstOrNull { it.decision != AccountRiskDecision.ALLOW }
     }
 
     private fun AccountRiskControl.toDecision(): AccountRiskCheckResult {
@@ -364,7 +354,6 @@ class PostgresAccountRiskCheck(
                       actor_id,
                       participant_id,
                       account_id,
-                      bot_id,
                       run_id,
                       venue_session_id,
                       instrument_id,
@@ -374,7 +363,7 @@ class PostgresAccountRiskCheck(
                       currency,
                       payload_hash
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """.trimIndent()
                 ).use { ps ->
                     ps.setString(1, UUID.randomUUID().toString())
@@ -390,15 +379,14 @@ class PostgresAccountRiskCheck(
                     ps.setString(11, request.actorId)
                     ps.setString(12, request.participantId)
                     ps.setString(13, request.accountId)
-                    ps.setString(14, request.botId)
-                    ps.setString(15, request.runId)
-                    ps.setString(16, request.venueSessionId)
-                    ps.setString(17, request.instrumentId)
-                    ps.setString(18, request.orderId)
-                    ps.setString(19, request.quantityUnits)
-                    ps.setString(20, request.limitPrice)
-                    ps.setString(21, request.currency)
-                    ps.setString(22, request.payloadHash)
+                    ps.setString(14, request.runId)
+                    ps.setString(15, request.venueSessionId)
+                    ps.setString(16, request.instrumentId)
+                    ps.setString(17, request.orderId)
+                    ps.setString(18, request.quantityUnits)
+                    ps.setString(19, request.limitPrice)
+                    ps.setString(20, request.currency)
+                    ps.setString(21, request.payloadHash)
                     ps.executeUpdate()
                 }
             }

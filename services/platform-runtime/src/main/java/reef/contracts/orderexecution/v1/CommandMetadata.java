@@ -38,8 +38,6 @@ private static final long serialVersionUID = 0L;
     runId_ = "";
     venueSessionId_ = "";
     clientOrderId_ = "";
-    botId_ = "";
-    botVersion_ = "";
   }
 
   public static final com.google.protobuf.Descriptors.Descriptor
@@ -445,84 +443,6 @@ private static final long serialVersionUID = 0L;
     }
   }
 
-  public static final int BOT_ID_FIELD_NUMBER = 11;
-  @SuppressWarnings("serial")
-  private volatile java.lang.Object botId_ = "";
-  /**
-   * <code>string bot_id = 11;</code>
-   * @return The botId.
-   */
-  @java.lang.Override
-  public java.lang.String getBotId() {
-    java.lang.Object ref = botId_;
-    if (ref instanceof java.lang.String) {
-      return (java.lang.String) ref;
-    } else {
-      com.google.protobuf.ByteString bs =
-          (com.google.protobuf.ByteString) ref;
-      java.lang.String s = bs.toStringUtf8();
-      botId_ = s;
-      return s;
-    }
-  }
-  /**
-   * <code>string bot_id = 11;</code>
-   * @return The bytes for botId.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getBotIdBytes() {
-    java.lang.Object ref = botId_;
-    if (ref instanceof java.lang.String) {
-      com.google.protobuf.ByteString b =
-          com.google.protobuf.ByteString.copyFromUtf8(
-              (java.lang.String) ref);
-      botId_ = b;
-      return b;
-    } else {
-      return (com.google.protobuf.ByteString) ref;
-    }
-  }
-
-  public static final int BOT_VERSION_FIELD_NUMBER = 12;
-  @SuppressWarnings("serial")
-  private volatile java.lang.Object botVersion_ = "";
-  /**
-   * <code>string bot_version = 12;</code>
-   * @return The botVersion.
-   */
-  @java.lang.Override
-  public java.lang.String getBotVersion() {
-    java.lang.Object ref = botVersion_;
-    if (ref instanceof java.lang.String) {
-      return (java.lang.String) ref;
-    } else {
-      com.google.protobuf.ByteString bs =
-          (com.google.protobuf.ByteString) ref;
-      java.lang.String s = bs.toStringUtf8();
-      botVersion_ = s;
-      return s;
-    }
-  }
-  /**
-   * <code>string bot_version = 12;</code>
-   * @return The bytes for botVersion.
-   */
-  @java.lang.Override
-  public com.google.protobuf.ByteString
-      getBotVersionBytes() {
-    java.lang.Object ref = botVersion_;
-    if (ref instanceof java.lang.String) {
-      com.google.protobuf.ByteString b =
-          com.google.protobuf.ByteString.copyFromUtf8(
-              (java.lang.String) ref);
-      botVersion_ = b;
-      return b;
-    } else {
-      return (com.google.protobuf.ByteString) ref;
-    }
-  }
-
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -567,12 +487,6 @@ private static final long serialVersionUID = 0L;
     if (!com.google.protobuf.GeneratedMessage.isStringEmpty(clientOrderId_)) {
       com.google.protobuf.GeneratedMessage.writeString(output, 10, clientOrderId_);
     }
-    if (!com.google.protobuf.GeneratedMessage.isStringEmpty(botId_)) {
-      com.google.protobuf.GeneratedMessage.writeString(output, 11, botId_);
-    }
-    if (!com.google.protobuf.GeneratedMessage.isStringEmpty(botVersion_)) {
-      com.google.protobuf.GeneratedMessage.writeString(output, 12, botVersion_);
-    }
     getUnknownFields().writeTo(output);
   }
 
@@ -612,12 +526,6 @@ private static final long serialVersionUID = 0L;
     if (!com.google.protobuf.GeneratedMessage.isStringEmpty(clientOrderId_)) {
       size += com.google.protobuf.GeneratedMessage.computeStringSize(10, clientOrderId_);
     }
-    if (!com.google.protobuf.GeneratedMessage.isStringEmpty(botId_)) {
-      size += com.google.protobuf.GeneratedMessage.computeStringSize(11, botId_);
-    }
-    if (!com.google.protobuf.GeneratedMessage.isStringEmpty(botVersion_)) {
-      size += com.google.protobuf.GeneratedMessage.computeStringSize(12, botVersion_);
-    }
     size += getUnknownFields().getSerializedSize();
     memoizedSize = size;
     return size;
@@ -653,10 +561,6 @@ private static final long serialVersionUID = 0L;
         .equals(other.getVenueSessionId())) return false;
     if (!getClientOrderId()
         .equals(other.getClientOrderId())) return false;
-    if (!getBotId()
-        .equals(other.getBotId())) return false;
-    if (!getBotVersion()
-        .equals(other.getBotVersion())) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -688,10 +592,6 @@ private static final long serialVersionUID = 0L;
     hash = (53 * hash) + getVenueSessionId().hashCode();
     hash = (37 * hash) + CLIENT_ORDER_ID_FIELD_NUMBER;
     hash = (53 * hash) + getClientOrderId().hashCode();
-    hash = (37 * hash) + BOT_ID_FIELD_NUMBER;
-    hash = (53 * hash) + getBotId().hashCode();
-    hash = (37 * hash) + BOT_VERSION_FIELD_NUMBER;
-    hash = (53 * hash) + getBotVersion().hashCode();
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -833,8 +733,6 @@ private static final long serialVersionUID = 0L;
       runId_ = "";
       venueSessionId_ = "";
       clientOrderId_ = "";
-      botId_ = "";
-      botVersion_ = "";
       return this;
     }
 
@@ -898,12 +796,6 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00000200) != 0)) {
         result.clientOrderId_ = clientOrderId_;
       }
-      if (((from_bitField0_ & 0x00000400) != 0)) {
-        result.botId_ = botId_;
-      }
-      if (((from_bitField0_ & 0x00000800) != 0)) {
-        result.botVersion_ = botVersion_;
-      }
     }
 
     @java.lang.Override
@@ -966,16 +858,6 @@ private static final long serialVersionUID = 0L;
       if (!other.getClientOrderId().isEmpty()) {
         clientOrderId_ = other.clientOrderId_;
         bitField0_ |= 0x00000200;
-        onChanged();
-      }
-      if (!other.getBotId().isEmpty()) {
-        botId_ = other.botId_;
-        bitField0_ |= 0x00000400;
-        onChanged();
-      }
-      if (!other.getBotVersion().isEmpty()) {
-        botVersion_ = other.botVersion_;
-        bitField0_ |= 0x00000800;
         onChanged();
       }
       this.mergeUnknownFields(other.getUnknownFields());
@@ -1054,16 +936,6 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00000200;
               break;
             } // case 82
-            case 90: {
-              botId_ = input.readStringRequireUtf8();
-              bitField0_ |= 0x00000400;
-              break;
-            } // case 90
-            case 98: {
-              botVersion_ = input.readStringRequireUtf8();
-              bitField0_ |= 0x00000800;
-              break;
-            } // case 98
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -1797,150 +1669,6 @@ private static final long serialVersionUID = 0L;
       checkByteStringIsUtf8(value);
       clientOrderId_ = value;
       bitField0_ |= 0x00000200;
-      onChanged();
-      return this;
-    }
-
-    private java.lang.Object botId_ = "";
-    /**
-     * <code>string bot_id = 11;</code>
-     * @return The botId.
-     */
-    public java.lang.String getBotId() {
-      java.lang.Object ref = botId_;
-      if (!(ref instanceof java.lang.String)) {
-        com.google.protobuf.ByteString bs =
-            (com.google.protobuf.ByteString) ref;
-        java.lang.String s = bs.toStringUtf8();
-        botId_ = s;
-        return s;
-      } else {
-        return (java.lang.String) ref;
-      }
-    }
-    /**
-     * <code>string bot_id = 11;</code>
-     * @return The bytes for botId.
-     */
-    public com.google.protobuf.ByteString
-        getBotIdBytes() {
-      java.lang.Object ref = botId_;
-      if (ref instanceof String) {
-        com.google.protobuf.ByteString b =
-            com.google.protobuf.ByteString.copyFromUtf8(
-                (java.lang.String) ref);
-        botId_ = b;
-        return b;
-      } else {
-        return (com.google.protobuf.ByteString) ref;
-      }
-    }
-    /**
-     * <code>string bot_id = 11;</code>
-     * @param value The botId to set.
-     * @return This builder for chaining.
-     */
-    public Builder setBotId(
-        java.lang.String value) {
-      if (value == null) { throw new NullPointerException(); }
-      botId_ = value;
-      bitField0_ |= 0x00000400;
-      onChanged();
-      return this;
-    }
-    /**
-     * <code>string bot_id = 11;</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearBotId() {
-      botId_ = getDefaultInstance().getBotId();
-      bitField0_ = (bitField0_ & ~0x00000400);
-      onChanged();
-      return this;
-    }
-    /**
-     * <code>string bot_id = 11;</code>
-     * @param value The bytes for botId to set.
-     * @return This builder for chaining.
-     */
-    public Builder setBotIdBytes(
-        com.google.protobuf.ByteString value) {
-      if (value == null) { throw new NullPointerException(); }
-      checkByteStringIsUtf8(value);
-      botId_ = value;
-      bitField0_ |= 0x00000400;
-      onChanged();
-      return this;
-    }
-
-    private java.lang.Object botVersion_ = "";
-    /**
-     * <code>string bot_version = 12;</code>
-     * @return The botVersion.
-     */
-    public java.lang.String getBotVersion() {
-      java.lang.Object ref = botVersion_;
-      if (!(ref instanceof java.lang.String)) {
-        com.google.protobuf.ByteString bs =
-            (com.google.protobuf.ByteString) ref;
-        java.lang.String s = bs.toStringUtf8();
-        botVersion_ = s;
-        return s;
-      } else {
-        return (java.lang.String) ref;
-      }
-    }
-    /**
-     * <code>string bot_version = 12;</code>
-     * @return The bytes for botVersion.
-     */
-    public com.google.protobuf.ByteString
-        getBotVersionBytes() {
-      java.lang.Object ref = botVersion_;
-      if (ref instanceof String) {
-        com.google.protobuf.ByteString b =
-            com.google.protobuf.ByteString.copyFromUtf8(
-                (java.lang.String) ref);
-        botVersion_ = b;
-        return b;
-      } else {
-        return (com.google.protobuf.ByteString) ref;
-      }
-    }
-    /**
-     * <code>string bot_version = 12;</code>
-     * @param value The botVersion to set.
-     * @return This builder for chaining.
-     */
-    public Builder setBotVersion(
-        java.lang.String value) {
-      if (value == null) { throw new NullPointerException(); }
-      botVersion_ = value;
-      bitField0_ |= 0x00000800;
-      onChanged();
-      return this;
-    }
-    /**
-     * <code>string bot_version = 12;</code>
-     * @return This builder for chaining.
-     */
-    public Builder clearBotVersion() {
-      botVersion_ = getDefaultInstance().getBotVersion();
-      bitField0_ = (bitField0_ & ~0x00000800);
-      onChanged();
-      return this;
-    }
-    /**
-     * <code>string bot_version = 12;</code>
-     * @param value The bytes for botVersion to set.
-     * @return This builder for chaining.
-     */
-    public Builder setBotVersionBytes(
-        com.google.protobuf.ByteString value) {
-      if (value == null) { throw new NullPointerException(); }
-      checkByteStringIsUtf8(value);
-      botVersion_ = value;
-      bitField0_ |= 0x00000800;
       onChanged();
       return this;
     }

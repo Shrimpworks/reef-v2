@@ -106,103 +106,103 @@ public final class OrderExecution extends com.google.protobuf.GeneratedFile {
   static {
     java.lang.String[] descriptorData = {
       "\n%contracts/proto/order_execution.proto\022" +
-      " reef.contracts.orderexecution.v1\"\210\002\n\017Co" +
+      " reef.contracts.orderexecution.v1\"\204\002\n\017Co" +
       "mmandMetadata\022\022\n\ncommand_id\030\001 \001(\t\022\026\n\016cor" +
       "relation_id\030\002 \001(\t\022\020\n\010actor_id\030\003 \001(\t\022\022\n\na" +
       "ctor_type\030\004 \001(\t\022\023\n\013occurred_at\030\005 \001(\t\022\020\n\010" +
       "trace_id\030\006 \001(\t\022\024\n\014causation_id\030\007 \001(\t\022\016\n\006" +
       "run_id\030\010 \001(\t\022\030\n\020venue_session_id\030\t \001(\t\022\027" +
-      "\n\017client_order_id\030\n \001(\t\022\016\n\006bot_id\030\013 \001(\t\022" +
-      "\023\n\013bot_version\030\014 \001(\t\"\036\n\rOrderQuantity\022\r\n" +
-      "\005units\030\001 \001(\t\"(\n\005Price\022\r\n\005nanos\030\001 \001(\t\022\020\n\010" +
-      "currency\030\002 \001(\t\"\352\003\n\013SubmitOrder\022C\n\010metada" +
-      "ta\030\001 \001(\01321.reef.contracts.orderexecution" +
-      ".v1.CommandMetadata\022\020\n\010order_id\030\002 \001(\t\022\025\n" +
-      "\rinstrument_id\030\003 \001(\t\022\026\n\016participant_id\030\004" +
-      " \001(\t\022\022\n\naccount_id\030\005 \001(\t\0229\n\004side\030\006 \001(\0162+" +
-      ".reef.contracts.orderexecution.v1.OrderS" +
-      "ide\022?\n\norder_type\030\007 \001(\0162+.reef.contracts" +
-      ".orderexecution.v1.OrderType\022A\n\010quantity" +
-      "\030\010 \001(\0132/.reef.contracts.orderexecution.v" +
-      "1.OrderQuantity\022<\n\013limit_price\030\t \001(\0132\'.r" +
-      "eef.contracts.orderexecution.v1.Price\022D\n" +
-      "\rtime_in_force\030\n \001(\0162-.reef.contracts.or" +
-      "derexecution.v1.TimeInForce\"\267\001\n\013CancelOr" +
-      "der\022C\n\010metadata\030\001 \001(\01321.reef.contracts.o" +
-      "rderexecution.v1.CommandMetadata\022\020\n\010orde" +
-      "r_id\030\002 \001(\t\022\016\n\006reason\030\003 \001(\t\022\025\n\rinstrument" +
-      "_id\030\004 \001(\t\022\026\n\016participant_id\030\005 \001(\t\022\022\n\nacc" +
-      "ount_id\030\006 \001(\t\"\250\002\n\013ModifyOrder\022C\n\010metadat" +
-      "a\030\001 \001(\01321.reef.contracts.orderexecution." +
-      "v1.CommandMetadata\022\020\n\010order_id\030\002 \001(\t\022A\n\010" +
-      "quantity\030\003 \001(\0132/.reef.contracts.orderexe" +
-      "cution.v1.OrderQuantity\022<\n\013limit_price\030\004" +
-      " \001(\0132\'.reef.contracts.orderexecution.v1." +
-      "Price\022\025\n\rinstrument_id\030\005 \001(\t\022\026\n\016particip" +
-      "ant_id\030\006 \001(\t\022\022\n\naccount_id\030\007 \001(\t\"a\n\rOrde" +
-      "rAccepted\022\020\n\010event_id\030\001 \001(\t\022\020\n\010order_id\030" +
-      "\002 \001(\t\022\027\n\017engine_order_id\030\003 \001(\t\022\023\n\013occurr" +
-      "ed_at\030\004 \001(\t\"f\n\rOrderRejected\022\020\n\010event_id" +
-      "\030\001 \001(\t\022\020\n\010order_id\030\002 \001(\t\022\014\n\004code\030\003 \001(\t\022\016" +
-      "\n\006reason\030\004 \001(\t\022\023\n\013occurred_at\030\005 \001(\t\"\306\002\n\020" +
-      "ExecutionCreated\022\020\n\010event_id\030\001 \001(\t\022\024\n\014ex" +
-      "ecution_id\030\002 \001(\t\022\020\n\010order_id\030\003 \001(\t\022\025\n\rin" +
-      "strument_id\030\004 \001(\t\022A\n\010quantity\030\005 \001(\0132/.re" +
-      "ef.contracts.orderexecution.v1.OrderQuan" +
-      "tity\022@\n\017execution_price\030\006 \001(\0132\'.reef.con" +
-      "tracts.orderexecution.v1.Price\022\023\n\013occurr" +
-      "ed_at\030\007 \001(\t\022G\n\016liquidity_role\030\010 \001(\0162/.re" +
-      "ef.contracts.orderexecution.v1.Liquidity" +
-      "Role\"\234\002\n\014TradeCreated\022\020\n\010event_id\030\001 \001(\t\022" +
-      "\020\n\010trade_id\030\002 \001(\t\022\024\n\014execution_id\030\003 \001(\t\022" +
-      "\024\n\014buy_order_id\030\004 \001(\t\022\025\n\rsell_order_id\030\005" +
-      " \001(\t\022\025\n\rinstrument_id\030\006 \001(\t\022A\n\010quantity\030" +
-      "\007 \001(\0132/.reef.contracts.orderexecution.v1" +
-      ".OrderQuantity\0226\n\005price\030\010 \001(\0132\'.reef.con" +
-      "tracts.orderexecution.v1.Price\022\023\n\013occurr" +
-      "ed_at\030\t \001(\t\"\246\001\n\016OrderCancelled\022\020\n\010event_" +
-      "id\030\001 \001(\t\022\020\n\010order_id\030\002 \001(\t\022K\n\022cancelled_" +
-      "quantity\030\003 \001(\0132/.reef.contracts.orderexe" +
-      "cution.v1.OrderQuantity\022\016\n\006reason\030\004 \001(\t\022" +
-      "\023\n\013occurred_at\030\005 \001(\t\"\365\002\n\021SubmitOrderResu" +
-      "lt\022C\n\010accepted\030\001 \001(\0132/.reef.contracts.or" +
-      "derexecution.v1.OrderAcceptedH\000\022C\n\010rejec" +
-      "ted\030\002 \001(\0132/.reef.contracts.orderexecutio" +
-      "n.v1.OrderRejectedH\000\022F\n\nexecutions\030\003 \003(\013" +
-      "22.reef.contracts.orderexecution.v1.Exec" +
-      "utionCreated\022>\n\006trades\030\004 \003(\0132..reef.cont" +
-      "racts.orderexecution.v1.TradeCreated\022C\n\t" +
-      "cancelled\030\005 \001(\01320.reef.contracts.orderex" +
-      "ecution.v1.OrderCancelledB\t\n\007outcome\"\024\n\022" +
-      "HealthCheckRequest\"6\n\023HealthCheckRespons" +
-      "e\022\017\n\007service\030\001 \001(\t\022\016\n\006status\030\002 \001(\t*c\n\rLi" +
-      "quidityRole\022\036\n\032LIQUIDITY_ROLE_UNSPECIFIE" +
-      "D\020\000\022\030\n\024LIQUIDITY_ROLE_MAKER\020\001\022\030\n\024LIQUIDI" +
-      "TY_ROLE_TAKER\020\002*P\n\tOrderSide\022\032\n\026ORDER_SI" +
-      "DE_UNSPECIFIED\020\000\022\022\n\016ORDER_SIDE_BUY\020\001\022\023\n\017" +
-      "ORDER_SIDE_SELL\020\002*=\n\tOrderType\022\032\n\026ORDER_" +
-      "TYPE_UNSPECIFIED\020\000\022\024\n\020ORDER_TYPE_LIMIT\020\001" +
-      "*Z\n\013TimeInForce\022\035\n\031TIME_IN_FORCE_UNSPECI" +
-      "FIED\020\000\022\025\n\021TIME_IN_FORCE_DAY\020\001\022\025\n\021TIME_IN" +
-      "_FORCE_IOC\020\0022\344\004\n\025OrderExecutionService\022q" +
-      "\n\013SubmitOrder\022-.reef.contracts.orderexec" +
-      "ution.v1.SubmitOrder\0323.reef.contracts.or" +
-      "derexecution.v1.SubmitOrderResult\022v\n\014Sub" +
-      "mitOrders\022-.reef.contracts.orderexecutio" +
+      "\n\017client_order_id\030\n \001(\tJ\004\010\013\020\014J\004\010\014\020\rR\006bot" +
+      "_idR\013bot_version\"\036\n\rOrderQuantity\022\r\n\005uni" +
+      "ts\030\001 \001(\t\"(\n\005Price\022\r\n\005nanos\030\001 \001(\t\022\020\n\010curr" +
+      "ency\030\002 \001(\t\"\352\003\n\013SubmitOrder\022C\n\010metadata\030\001" +
+      " \001(\01321.reef.contracts.orderexecution.v1." +
+      "CommandMetadata\022\020\n\010order_id\030\002 \001(\t\022\025\n\rins" +
+      "trument_id\030\003 \001(\t\022\026\n\016participant_id\030\004 \001(\t" +
+      "\022\022\n\naccount_id\030\005 \001(\t\0229\n\004side\030\006 \001(\0162+.ree" +
+      "f.contracts.orderexecution.v1.OrderSide\022" +
+      "?\n\norder_type\030\007 \001(\0162+.reef.contracts.ord" +
+      "erexecution.v1.OrderType\022A\n\010quantity\030\010 \001" +
+      "(\0132/.reef.contracts.orderexecution.v1.Or" +
+      "derQuantity\022<\n\013limit_price\030\t \001(\0132\'.reef." +
+      "contracts.orderexecution.v1.Price\022D\n\rtim" +
+      "e_in_force\030\n \001(\0162-.reef.contracts.ordere" +
+      "xecution.v1.TimeInForce\"\267\001\n\013CancelOrder\022" +
+      "C\n\010metadata\030\001 \001(\01321.reef.contracts.order" +
+      "execution.v1.CommandMetadata\022\020\n\010order_id" +
+      "\030\002 \001(\t\022\016\n\006reason\030\003 \001(\t\022\025\n\rinstrument_id\030" +
+      "\004 \001(\t\022\026\n\016participant_id\030\005 \001(\t\022\022\n\naccount" +
+      "_id\030\006 \001(\t\"\250\002\n\013ModifyOrder\022C\n\010metadata\030\001 " +
+      "\001(\01321.reef.contracts.orderexecution.v1.C" +
+      "ommandMetadata\022\020\n\010order_id\030\002 \001(\t\022A\n\010quan" +
+      "tity\030\003 \001(\0132/.reef.contracts.orderexecuti" +
+      "on.v1.OrderQuantity\022<\n\013limit_price\030\004 \001(\013" +
+      "2\'.reef.contracts.orderexecution.v1.Pric" +
+      "e\022\025\n\rinstrument_id\030\005 \001(\t\022\026\n\016participant_" +
+      "id\030\006 \001(\t\022\022\n\naccount_id\030\007 \001(\t\"a\n\rOrderAcc" +
+      "epted\022\020\n\010event_id\030\001 \001(\t\022\020\n\010order_id\030\002 \001(" +
+      "\t\022\027\n\017engine_order_id\030\003 \001(\t\022\023\n\013occurred_a" +
+      "t\030\004 \001(\t\"f\n\rOrderRejected\022\020\n\010event_id\030\001 \001" +
+      "(\t\022\020\n\010order_id\030\002 \001(\t\022\014\n\004code\030\003 \001(\t\022\016\n\006re" +
+      "ason\030\004 \001(\t\022\023\n\013occurred_at\030\005 \001(\t\"\306\002\n\020Exec" +
+      "utionCreated\022\020\n\010event_id\030\001 \001(\t\022\024\n\014execut" +
+      "ion_id\030\002 \001(\t\022\020\n\010order_id\030\003 \001(\t\022\025\n\rinstru" +
+      "ment_id\030\004 \001(\t\022A\n\010quantity\030\005 \001(\0132/.reef.c" +
+      "ontracts.orderexecution.v1.OrderQuantity" +
+      "\022@\n\017execution_price\030\006 \001(\0132\'.reef.contrac" +
+      "ts.orderexecution.v1.Price\022\023\n\013occurred_a" +
+      "t\030\007 \001(\t\022G\n\016liquidity_role\030\010 \001(\0162/.reef.c" +
+      "ontracts.orderexecution.v1.LiquidityRole" +
+      "\"\234\002\n\014TradeCreated\022\020\n\010event_id\030\001 \001(\t\022\020\n\010t" +
+      "rade_id\030\002 \001(\t\022\024\n\014execution_id\030\003 \001(\t\022\024\n\014b" +
+      "uy_order_id\030\004 \001(\t\022\025\n\rsell_order_id\030\005 \001(\t" +
+      "\022\025\n\rinstrument_id\030\006 \001(\t\022A\n\010quantity\030\007 \001(" +
+      "\0132/.reef.contracts.orderexecution.v1.Ord" +
+      "erQuantity\0226\n\005price\030\010 \001(\0132\'.reef.contrac" +
+      "ts.orderexecution.v1.Price\022\023\n\013occurred_a" +
+      "t\030\t \001(\t\"\246\001\n\016OrderCancelled\022\020\n\010event_id\030\001" +
+      " \001(\t\022\020\n\010order_id\030\002 \001(\t\022K\n\022cancelled_quan" +
+      "tity\030\003 \001(\0132/.reef.contracts.orderexecuti" +
+      "on.v1.OrderQuantity\022\016\n\006reason\030\004 \001(\t\022\023\n\013o" +
+      "ccurred_at\030\005 \001(\t\"\365\002\n\021SubmitOrderResult\022C" +
+      "\n\010accepted\030\001 \001(\0132/.reef.contracts.ordere" +
+      "xecution.v1.OrderAcceptedH\000\022C\n\010rejected\030" +
+      "\002 \001(\0132/.reef.contracts.orderexecution.v1" +
+      ".OrderRejectedH\000\022F\n\nexecutions\030\003 \003(\01322.r" +
+      "eef.contracts.orderexecution.v1.Executio" +
+      "nCreated\022>\n\006trades\030\004 \003(\0132..reef.contract" +
+      "s.orderexecution.v1.TradeCreated\022C\n\tcanc" +
+      "elled\030\005 \001(\01320.reef.contracts.orderexecut" +
+      "ion.v1.OrderCancelledB\t\n\007outcome\"\024\n\022Heal" +
+      "thCheckRequest\"6\n\023HealthCheckResponse\022\017\n" +
+      "\007service\030\001 \001(\t\022\016\n\006status\030\002 \001(\t*c\n\rLiquid" +
+      "ityRole\022\036\n\032LIQUIDITY_ROLE_UNSPECIFIED\020\000\022" +
+      "\030\n\024LIQUIDITY_ROLE_MAKER\020\001\022\030\n\024LIQUIDITY_R" +
+      "OLE_TAKER\020\002*P\n\tOrderSide\022\032\n\026ORDER_SIDE_U" +
+      "NSPECIFIED\020\000\022\022\n\016ORDER_SIDE_BUY\020\001\022\023\n\017ORDE" +
+      "R_SIDE_SELL\020\002*=\n\tOrderType\022\032\n\026ORDER_TYPE" +
+      "_UNSPECIFIED\020\000\022\024\n\020ORDER_TYPE_LIMIT\020\001*Z\n\013" +
+      "TimeInForce\022\035\n\031TIME_IN_FORCE_UNSPECIFIED" +
+      "\020\000\022\025\n\021TIME_IN_FORCE_DAY\020\001\022\025\n\021TIME_IN_FOR" +
+      "CE_IOC\020\0022\344\004\n\025OrderExecutionService\022q\n\013Su" +
+      "bmitOrder\022-.reef.contracts.orderexecutio" +
       "n.v1.SubmitOrder\0323.reef.contracts.ordere" +
-      "xecution.v1.SubmitOrderResult(\0010\001\022q\n\013Can" +
-      "celOrder\022-.reef.contracts.orderexecution" +
-      ".v1.CancelOrder\0323.reef.contracts.orderex" +
-      "ecution.v1.SubmitOrderResult\022q\n\013ModifyOr" +
-      "der\022-.reef.contracts.orderexecution.v1.M" +
-      "odifyOrder\0323.reef.contracts.orderexecuti" +
-      "on.v1.SubmitOrderResult\022z\n\013HealthCheck\0224" +
-      ".reef.contracts.orderexecution.v1.Health" +
-      "CheckRequest\0325.reef.contracts.orderexecu" +
-      "tion.v1.HealthCheckResponseBh\n reef.cont" +
-      "racts.orderexecution.v1P\001ZBgithub.com/di" +
-      "lls122/reef/contracts/proto/orderexecuti" +
-      "on/v1;orderv1b\006proto3"
+      "xecution.v1.SubmitOrderResult\022v\n\014SubmitO" +
+      "rders\022-.reef.contracts.orderexecution.v1" +
+      ".SubmitOrder\0323.reef.contracts.orderexecu" +
+      "tion.v1.SubmitOrderResult(\0010\001\022q\n\013CancelO" +
+      "rder\022-.reef.contracts.orderexecution.v1." +
+      "CancelOrder\0323.reef.contracts.orderexecut" +
+      "ion.v1.SubmitOrderResult\022q\n\013ModifyOrder\022" +
+      "-.reef.contracts.orderexecution.v1.Modif" +
+      "yOrder\0323.reef.contracts.orderexecution.v" +
+      "1.SubmitOrderResult\022z\n\013HealthCheck\0224.ree" +
+      "f.contracts.orderexecution.v1.HealthChec" +
+      "kRequest\0325.reef.contracts.orderexecution" +
+      ".v1.HealthCheckResponseBh\n reef.contract" +
+      "s.orderexecution.v1P\001ZBgithub.com/dills1" +
+      "22/reef/contracts/proto/orderexecution/v" +
+      "1;orderv1b\006proto3"
     };
     descriptor = com.google.protobuf.Descriptors.FileDescriptor
       .internalBuildGeneratedFileFrom(descriptorData,
@@ -213,7 +213,7 @@ public final class OrderExecution extends com.google.protobuf.GeneratedFile {
     internal_static_reef_contracts_orderexecution_v1_CommandMetadata_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_reef_contracts_orderexecution_v1_CommandMetadata_descriptor,
-        new java.lang.String[] { "CommandId", "CorrelationId", "ActorId", "ActorType", "OccurredAt", "TraceId", "CausationId", "RunId", "VenueSessionId", "ClientOrderId", "BotId", "BotVersion", });
+        new java.lang.String[] { "CommandId", "CorrelationId", "ActorId", "ActorType", "OccurredAt", "TraceId", "CausationId", "RunId", "VenueSessionId", "ClientOrderId", });
     internal_static_reef_contracts_orderexecution_v1_OrderQuantity_descriptor =
       getDescriptor().getMessageType(1);
     internal_static_reef_contracts_orderexecution_v1_OrderQuantity_fieldAccessorTable = new

@@ -155,6 +155,27 @@ class StreamIntakeRefusalTest : PlatformHttpBoundaryTestSupport() {
         assertEquals(cases.size, noted.size)
     }
 
+    /** Nothing here looks at bots, and a sender who counts on one being switched off has to hear that. */
+    @Test
+    fun anOrderThatNamesABotIsRefused() {
+        val direct = server(CommandProcessingMode.SyncResult)
+        val fast = server(CommandProcessingMode.StreamAck)
+        for (field in listOf("botId", "botVersion")) {
+            val told = "VALIDATION_ERROR" to "unknown field: $field"
+            for (route in listOf("submit", "cancel", "modify")) {
+                val order = body(route, "$field-$route").trimEnd().removeSuffix("}") + ""","$field":"bot-1"}"""
+                assertEquals(told, refusal(direct.send(route, order).body), "direct $route")
+                assertEquals(told, refusal(fast.send(route, order).body), "fast $route")
+                if (route == "submit") {
+                    val line = fast.handleStreamIngressSubmitAsync(order).get()
+                    assertEquals(400 to told.second, line.status to JsonCodec.parseObject(line.body).string("message"), "line")
+                }
+                assertNull(store.findByCommandId("cmd-$field-$route"))
+            }
+        }
+        assertEquals(0, stream.published.size)
+    }
+
     /** An order that is already in the log stays accepted, so its sender must not hear that it was refused. */
     @Test
     fun aRepeatOfAnAcceptedOrderIsStillAcceptedAfterTheRoleIsWithdrawn() {

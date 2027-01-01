@@ -146,8 +146,7 @@ abstract class PlatformHttpBoundaryTestSupport {
         orderLifecycleProjectorEnabled: Boolean = false,
         downstreamProjectionInstrumentationEnabled: Boolean = false,
         localDevAdminUiBaseUrl: String? = null,
-        runtimePersistence: InMemoryRuntimePersistence = InMemoryRuntimePersistence(),
-        productRouteExtensions: List<OptionalProductRouteExtension> = emptyList()
+        runtimePersistence: InMemoryRuntimePersistence = InMemoryRuntimePersistence()
     ): com.sun.net.httpserver.HttpServer {
         val persistence = runtimePersistence
         seedOrderReferenceData(persistence)
@@ -207,8 +206,7 @@ abstract class PlatformHttpBoundaryTestSupport {
             commandProcessingMode = commandProcessingMode,
             legacyMutationRoutesEnabled = legacyMutationRoutesEnabled,
             localDevAdminAuthBypass = localDevAdminAuthBypass,
-            localDevAdminUiBaseUrl = localDevAdminUiBaseUrl,
-            productRouteExtensions = productRouteExtensions
+            localDevAdminUiBaseUrl = localDevAdminUiBaseUrl
         ).start()
     }
 
@@ -519,7 +517,7 @@ abstract class PlatformHttpBoundaryTestSupport {
     }
 
     protected fun streamRoutingExtra(): String {
-        return ",\"runId\":\"run-1\",\"venueSessionId\":\"session-1\",\"clientOrderId\":\"clord-1\",\"botId\":\"bot-1\",\"botVersion\":\"v1\""
+        return ",\"runId\":\"run-1\",\"venueSessionId\":\"session-1\",\"clientOrderId\":\"clord-1\""
     }
 
     protected fun venueEventBatch(

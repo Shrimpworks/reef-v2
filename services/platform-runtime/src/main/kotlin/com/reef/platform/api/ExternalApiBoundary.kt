@@ -79,15 +79,7 @@ class ExternalApiBoundary(
 
         val participantError = requireScope("participant", command.string("participantId"), principal.participantIds)
         if (participantError != null) return participantError
-        val accountError = requireScope("account", command.string("accountId"), principal.accountIds)
-        if (accountError != null) return accountError
-
-        val botId = command.string("botId")
-        if (botId.isNotBlank()) {
-            val botError = requireScope("bot", botId, principal.botIds)
-            if (botError != null) return botError
-        }
-        return null
+        return requireScope("account", command.string("accountId"), principal.accountIds)
     }
 
     fun toErrorJson(error: BoundaryError, correlationId: String): String {
