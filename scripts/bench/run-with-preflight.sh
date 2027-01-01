@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Run a benchmark command only after scripts/bench/preflight.mjs passed, and stamp the result next to its output.
-#   scripts/bench/run-with-preflight.sh <class a|b|c> <launcher materializer|nodb|none> -- <command...>
+#   scripts/bench/run-with-preflight.sh <class a|c> <launcher materializer|nodb|none> -- <command...>
 # BENCH_PREFLIGHT=skip: documented escape hatch. Prints a loud banner before AND after the run and stamps
 # 'PREFLIGHT SKIPPED' (preflight.json + PREFLIGHT_SKIPPED.txt) so the numbers are never mistaken for valid.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-cls="${1:?class a|b|c required}"
+cls="${1:?class a|c required}"
 launcher="${2:?launcher materializer|nodb|none required}"
 shift 2
 [ "${1:-}" = "--" ] && shift
@@ -15,12 +15,6 @@ shift 2
 cd "$ROOT_DIR"
 stamp_ts="$(date +%Y%m%dT%H%M%S)"
 case "$cls" in
-  b)
-    # The soak derives its output directory from FC_ID; fix both here so the stamp lands next to the run.
-    export FC_ID="${FC_ID:-fc$(node -e 'process.stdout.write(String(Date.now()))')}"
-    export FC_OUT_DIR="${FC_OUT_DIR:-reports/calcify-fullchain/$FC_ID}"
-    stamp_dir="$FC_OUT_DIR"
-    ;;
   c)
     if [ "$launcher" = "materializer" ]; then
       stamp_dir="${DEV_STRESS_ARTIFACT_DIR:-/tmp/reef-venue-event-materializer-stress}"

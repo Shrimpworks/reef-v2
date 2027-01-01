@@ -25,7 +25,7 @@ const droplet = { platform: "linux", arch: "x64", cpus: 16, cpuModel: "Intel(R) 
 const goodFacts = { git: goodGit, host: laptop, docker: goodDocker, topics: null, tools: { go: "1.27.2", goRequired: "1.26.9", java: "21.0.5" } };
 
 // ---- profiles --------------------------------------------------------------------------------------
-test("all three profiles parse and every key documents why, default and enforce", () => {
+test("both profiles parse and every key documents why, default and enforce", () => {
   for (const [cls, profile] of Object.entries(profiles)) {
     assert.equal(profile.header.class, cls);
     assert.ok(profile.entries.length > 5, cls);
@@ -61,14 +61,7 @@ test("class C launcher annotations match the launcher scripts", () => {
   }
 });
 
-test("class B profile matches the Calcify bootstrap and has no unresolved overlay keys", () => {
-  const { overlay } = checks.extractBootstrapOverlay(read("scripts/dev/calcify-direct-bootstrap.mjs"), {});
-  const results = checks.checkOverlay(profiles.b.entries, overlay, "bootstrap");
-  assert.ok(results.length >= 20);
-  assert.deepEqual(results.filter((r) => r.status !== checks.PASS).map((r) => `${r.id} ${r.actual}`), []);
-});
-
-test("compose default claims in the C and B profiles hold on compose.base.yml", () => {
+test("compose default claims in the C profile hold on compose.base.yml", () => {
   assert.equal(composeDef.PLATFORM_HTTP_SERVER, "jdk");
   assert.equal(composeDef.STREAM_ACK_LOG_PROVIDER, "jetstream");
   assert.equal(composeDef.STREAM_ACK_INTAKE_STORE, "postgres");
@@ -162,43 +155,6 @@ test("class A tools: missing or old toolchain fails, newer JDK warns", () => {
   assert.equal(checks.checkTools({ go: "1.26.9", java: "21.0.5", goRequired: "1.26.9" })[1].status, checks.PASS);
 });
 
-// ---- class B ------------------------------------------------------------------------------------------------------------------------------
-test("class B: bad overlay values fail (jdk, postgres intake, 1 MiB cap, unpublished pipeline)", () => {
-  const { overlay } = checks.extractBootstrapOverlay(read("scripts/dev/calcify-direct-bootstrap.mjs"), {});
-  const bad = structuredClone(overlay);
-  Object.assign(bad.services["platform-api"].environment, { PLATFORM_HTTP_SERVER: "jdk", STREAM_ACK_INTAKE_STORE: "postgres", STREAM_ACK_PUBLISH_PIPELINE_ENABLED: "false", STREAM_ACK_PARTITION_COUNT: "4" });
-  bad.services["matching-engine"].environment.MATCHING_ENGINE_KAFKA_MAX_MESSAGE_BYTES = "1048576";
-  const failed = checks.checkOverlay(profiles.b.entries, bad, "x").filter((r) => r.status === checks.FAIL).map((r) => r.id);
-  for (const id of ["PLATFORM_HTTP_SERVER", "STREAM_ACK_INTAKE_STORE", "STREAM_ACK_PUBLISH_PIPELINE_ENABLED", "STREAM_ACK_PARTITION_COUNT"]) assert.ok(failed.includes(`overlay:platform-api.${id}`), id);
-  assert.ok(failed.includes("overlay:matching-engine.MATCHING_ENGINE_KAFKA_MAX_MESSAGE_BYTES"));
-});
-
-test("class B: env overrides of CALCIFY_DIRECT_* flow into the static overlay", () => {
-  const { overlay } = checks.extractBootstrapOverlay(read("scripts/dev/calcify-direct-bootstrap.mjs"), { CALCIFY_DIRECT_RESOLVER_THREADS: "1", CALCIFY_DIRECT_ENGINE_BATCH: "1000" });
-  assert.equal(overlay.services["calcify-resolver"].environment.CALCIFY_RESOLVER_THREADS, "1");
-  assert.equal(overlay.services["matching-engine"].environment.MATCHING_ENGINE_DIRECT_STREAM_BATCH_SIZE, "1000");
-});
-
-test("stale Calcify image tag and bootstrap-without-build fail; plain soak passes; FC_SKIP_BUILD warns", () => {
-  assert.equal(checks.checkImages({ CALCIFY_DIRECT_IMAGE: "reef-platform-runtime:calcify-10k-master461" })[0].status, checks.FAIL);
-  const direct = checks.checkImages({}, { entry: "bootstrap", defaultImages: {} });
-  assert.equal(direct[0].status, checks.FAIL);
-  assert.equal(checks.checkImages({}, { entry: "soak" })[0].status, checks.PASS);
-  assert.equal(checks.checkImages({ FC_SKIP_BUILD: "true" })[0].status, checks.WARN);
-  // bootstrap carries no default tags or project: it must refuse to run without explicit values
-  assert.deepEqual(checks.extractBootstrapOverlay(read("scripts/dev/calcify-direct-bootstrap.mjs")).defaultImages, { runtime: null, matching: null });
-});
-
-test("class B env knobs: two-step mode, evict off, tmpfs, skip-build and quantity are caught", () => {
-  const check = (key, value) => checks.checkEnvEntry(profiles.b.entries.find((e) => e.key === key), { [key]: { value, source: "x" } }, {}, "none").status;
-  assert.equal(check("FC_MODE", "two-step"), checks.FAIL);
-  assert.equal(check("FC_EVICT", "false"), checks.FAIL);
-  assert.equal(check("FC_TMPFS", "true"), checks.FAIL);
-  assert.equal(check("FC_SKIP_BUILD", "true"), checks.FAIL);
-  assert.equal(check("FC_QUANTITY", "100"), checks.FAIL);
-  assert.equal(check("FC_WORKERS", "256"), checks.WARN);
-});
-
 // ---- host / docker / git / broker -------------------------------------------------------------------------------------------------------
 test("Docker VM sizing", () => {
   assert.equal(checks.checkDockerVm(goodDocker)[0].status, checks.PASS);
@@ -236,22 +192,18 @@ test("class C on a laptop is diagnostic only; a 16 vCPU Linux host matches the c
   assert.match(laptopResult.why, /DIAGNOSTIC ONLY, DO NOT QUOTE/);
   assert.equal(laptopResult.diagnosticOnly, true);
   assert.equal(checks.checkHostClass(droplet, "c")[0].status, checks.PASS);
-  assert.equal(checks.checkHostClass(droplet, "b")[0].status, checks.WARN);
-  assert.equal(checks.checkHostClass({ ...droplet, cpuModel: "AMD EPYC 9555P" }, "b")[0].status, checks.PASS);
 });
 
-test("Redpanda topic checks: no broker is SKIPPED, bad write.caching and 1 MiB cap fail, good passes", () => {
-  assert.equal(checks.checkTopics(profiles.b.entries, null)[0].status, checks.SKIPPED);
-  assert.equal(checks.checkTopics(profiles.b.entries, [{ name: "unrelated", configs: {} }])[0].status, checks.SKIPPED);
+test("Redpanda topic checks: no broker is SKIPPED, bad write.caching warns and 1 MiB cap fails, good passes", () => {
+  assert.equal(checks.checkTopics(profiles.c.entries, null)[0].status, checks.SKIPPED);
+  assert.equal(checks.checkTopics(profiles.c.entries, [{ name: "unrelated", configs: {} }])[0].status, checks.SKIPPED);
   const good = [{ name: "REEF_X_COMMANDS", configs: { "write.caching": "false" } }, { name: "REEF_X_EVENTS", configs: { "write.caching": "false", "max.message.bytes": "4194304" } }];
-  assert.deepEqual(checks.checkTopics(profiles.b.entries, good).map((r) => r.status), ["PASS", "PASS", "PASS"]);
+  assert.deepEqual(checks.checkTopics(profiles.c.entries, good).map((r) => r.status), ["PASS", "PASS", "PASS"]);
   const bad = [{ name: "REEF_X_EVENTS", configs: { "write.caching": "true", "max.message.bytes": "1048576" } }];
-  const results = checks.checkTopics(profiles.b.entries, bad);
-  assert.deepEqual(results.map((r) => r.status), ["FAIL", "FAIL"]);
+  const results = checks.checkTopics(profiles.c.entries, bad);
+  assert.deepEqual(results.map((r) => r.status), ["WARN", "FAIL"]);
   assert.match(results[1].why, /rpk topic alter-config REEF_X_EVENTS --set max.message.bytes=4194304/);
-  // class C only warns about write.caching (correct value for the 10k gate is not determined) but fails the cap
-  const c = checks.checkTopics(profiles.c.entries, bad);
-  assert.deepEqual(c.map((r) => r.status), ["WARN", "FAIL"]);
+
 });
 
 test("verdict ordering: FAIL beats blocking SKIPPED beats WARN", () => {
@@ -295,14 +247,6 @@ test("CLI: class C good config exits 0 and bad config exits 1, stamp written, in
   const bad = cli(["--class", "c", "--facts", path], { ...profileEnv("c"), PLATFORM_HTTP_SERVER: "jdk", STREAM_ACK_INTAKE_STORE: "postgres" });
   assert.equal(bad.status, 1);
   assert.match(bad.stdout, /FAIL\s+PLATFORM_HTTP_SERVER/);
-});
-
-test("CLI: class B good exits 0 on fixture facts; stale image tag exits 1; no Docker exits 2", () => {
-  const { path } = factsFile({ ...goodFacts, host: droplet });
-  assert.equal(cli(["--class", "b", "--facts", path]).status, 0);
-  assert.equal(cli(["--class", "b", "--facts", path], { CALCIFY_DIRECT_IMAGE: "reef-platform-runtime:calcify-10k-master461" }).status, 1);
-  const down = factsFile({ ...goodFacts, docker: { available: false, reason: "down", containers: [] } });
-  assert.equal(cli(["--class", "b", "--facts", down.path]).status, 2);
 });
 
 test("CLI: BENCH_PREFLIGHT=skip prints the banner, stamps PREFLIGHT SKIPPED and writes the marker file", () => {

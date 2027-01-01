@@ -83,84 +83,6 @@ export function checkMessageCap(resolved, composeDef, launcher, { compressionByL
   )];
 }
 
-// ---- overlay family (Calcify bootstrap compose overlay) -----------------------------------------
-// overlay: { services: { name: { environment: {...} } } }
-export function checkOverlay(entries, overlay, sourceLabel) {
-  const out = [];
-  for (const entry of entries.filter((e) => e.family === "overlay")) {
-    const [service, ...rest] = entry.key.split(".");
-    const name = rest.join(".");
-    const actual = overlay?.services?.[service]?.environment?.[name];
-    const id = `overlay:${entry.key}`;
-    if (actual === undefined) {
-      out.push(result(id, SKIPPED, entry.key, entry.value, "(not determinable)", `${entry.why} Not found in ${sourceLabel}.`, { source: sourceLabel }));
-    } else if (String(actual) === entry.value) {
-      out.push(result(id, PASS, entry.key, entry.value, String(actual), entry.why, { source: sourceLabel }));
-    } else {
-      out.push(result(id, severity(entry), entry.key, entry.value, String(actual), entry.why, { source: sourceLabel }));
-    }
-  }
-  return out;
-}
-
-// Static extraction of the overlay from scripts/dev/calcify-direct-bootstrap.mjs. Returns
-// { overlay, defaultImage } where overlay has the same shape as the generated compose-profile.json.
-// Values that come from `process.env.X ?? 'default'` are resolved against processEnv.
-export function extractBootstrapOverlay(source, processEnv = {}) {
-  const services = {};
-  const pairs = (text, scope) => {
-    const env = {};
-    for (const m of text.matchAll(/([A-Z][A-Z0-9_]*):\s*(?:process\.env\.([A-Z0-9_]+)\s*\?\?\s*)?'([^']*)'/g)) {
-      const [, key, envVar, dflt] = m;
-      env[key] = envVar && processEnv[envVar] ? processEnv[envVar] : dflt;
-    }
-    if (scope) services[scope] = { environment: { ...(services[scope]?.environment ?? {}), ...env } };
-    return env;
-  };
-  const lineOf = (name) => source.split("\n").find((line) => line.startsWith(`const ${name}=`)) ?? "";
-  pairs(lineOf("ingress"), "platform-api");
-  pairs(lineOf("engine"), "matching-engine");
-  const common = pairs(lineOf("common"), null);
-  const overlayLine = lineOf("overlay");
-  const segment = (name) => {
-    const start = overlayLine.indexOf(`'${name}':`);
-    if (start < 0) return "";
-    const rest = overlayLine.slice(start + name.length + 3);
-    const next = rest.search(/'calcify-[a-z]+':|'matching-engine':/);
-    return next < 0 ? rest : rest.slice(0, next);
-  };
-  for (const name of ["calcify-extractor", "calcify-verifier", "calcify-resolver"]) {
-    const seg = segment(name);
-    pairs(seg, name);
-    services[name].environment = { ...common, ...services[name].environment };
-  }
-  const image = /const image=process\.env\.CALCIFY_DIRECT_IMAGE\s*\?\?\s*'([^']*)'/.exec(source)?.[1] ?? null;
-  const matcher = /CALCIFY_DIRECT_MATCHING_IMAGE\s*\?\?\s*'([^']*)'/.exec(source)?.[1] ?? null;
-  return { overlay: { services }, defaultImages: { runtime: image, matching: matcher } };
-}
-
-// ---- Calcify image tags ---------------------------------------------------------------------------
-export function checkImages(processEnv, { entry = "soak", defaultImages = {} } = {}) {
-  const stale = /master461/;
-  const out = [];
-  const envImages = ["CALCIFY_DIRECT_IMAGE", "CALCIFY_DIRECT_MATCHING_IMAGE"].filter((k) => processEnv[k]);
-  for (const key of envImages) {
-    out.push(result(`image:${key}`, stale.test(processEnv[key]) ? FAIL : PASS, key, "not the pinned calcify-10k-master461 tag", processEnv[key],
-      "The pinned tag is an old build: compose is invoked without --build, so old code is benchmarked silently."));
-  }
-  if (entry === "bootstrap" && envImages.length < 2) {
-    out.push(result("image:bootstrap-default", FAIL, "bootstrap default images", "explicit CALCIFY_DIRECT_IMAGE + CALCIFY_DIRECT_MATCHING_IMAGE built from this checkout",
-      `${defaultImages.runtime ?? "none (required, bootstrap refuses to start)"} / ${defaultImages.matching ?? "none (required)"}`,
-      "calcify-direct-bootstrap.mjs has no default image tags and exits unless CALCIFY_DIRECT_IMAGE, CALCIFY_DIRECT_MATCHING_IMAGE and CALCIFY_DIRECT_PROJECT are set. Use make calcify-fullchain-soak (it builds first and sets all three)."));
-  }
-  if (entry === "soak" && processEnv.FC_SKIP_BUILD === "true") {
-    out.push(result("image:skip-build", WARN, "FC_SKIP_BUILD", "false (images rebuilt from this checkout)", "true",
-      "The soak will reuse whatever images are tagged reef-platform-runtime / reef-matching-engine: stale-code risk after any change."));
-  }
-  if (out.length === 0) out.push(result("image:build", PASS, "images", "built from this checkout", "soak builds both images unless FC_SKIP_BUILD=true", "no stale tag configured"));
-  return out;
-}
-
 // ---- Docker VM / host -----------------------------------------------------------------------------------
 export function checkDockerVm(docker, { minCpus = 10, minMemGiB = 15 } = {}) {
   if (!docker?.available) {
@@ -212,13 +134,6 @@ export function checkHostClass(host, cls) {
       officialShape ? "Shape matches c-16; the OFFICIAL number still only comes from do-gate.mjs." :
         "DIAGNOSTIC ONLY, DO NOT QUOTE: laptop numbers overstate target hardware 2-2.7x. The official 10k gate is the DigitalOcean c-16 run (make do-materializer-10k-gate).",
       { diagnosticOnly: !officialShape })];
-  }
-  if (cls === "b") {
-    const epyc = /EPYC/i.test(cpuModel);
-    return [result("host:class-b", epyc ? PASS : WARN, "host CPU for finance-lane claims", "AMD EPYC (SHA instructions) for hot-lane claims",
-      `${host.platform}/${host.arch}, ${host.cpus} CPU, ${cpuModel || "unknown CPU"}`,
-      epyc ? "EPYC host." : "DIAGNOSTIC ONLY, DO NOT QUOTE: no capacity claim follows from a local or Xeon run (Xeon 8168 is 2.6x slower single-thread than EPYC 9555P for SHA-256; laptops overstate 2-2.7x).",
-      { diagnosticOnly: !epyc })];
   }
   return [];
 }

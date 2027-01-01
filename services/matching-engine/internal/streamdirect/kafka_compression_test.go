@@ -7,7 +7,7 @@ import (
 	"github.com/IBM/sarama"
 )
 
-func TestKafkaConfiguredClientCompression(t *testing.T) {
+func TestKafkaClientCompression(t *testing.T) {
 	cases := []struct {
 		name     string
 		engine   string
@@ -37,11 +37,7 @@ func TestKafkaConfiguredClientCompression(t *testing.T) {
 					}
 				}
 			}
-			finite := kafkaConfiguredClient(KafkaConfig{Finite: &FiniteBrokerCredentials{Username: "finite", Password: "test"}}, "finite-codec-test")
-			if got := finite.Producer.Compression; got != sarama.CompressionNone {
-				t.Errorf("finite compression = %v, want %v", got, sarama.CompressionNone)
-			}
-			ordinary := kafkaConfiguredClient(KafkaConfig{}, "ordinary-codec-test")
+			ordinary := newKafkaClientConfig("ordinary-codec-test")
 			if got := ordinary.Producer.Compression; got != tc.ordinary {
 				t.Errorf("ordinary compression = %v, want %v", got, tc.ordinary)
 			}

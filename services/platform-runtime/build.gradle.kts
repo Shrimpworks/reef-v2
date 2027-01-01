@@ -21,11 +21,9 @@ dependencies {
     implementation("io.grpc:grpc-stub:1.85.0")
     implementation("io.nats:jnats:2.26.4")
     implementation("org.apache.kafka:kafka-clients:4.4.0")
-    implementation("org.apache.kafka:kafka-streams:4.4.0")
     implementation("com.google.protobuf:protobuf-java:4.36.2")
 
     testImplementation(kotlin("test"))
-    testImplementation("org.apache.kafka:kafka-streams-test-utils:4.4.0")
 }
 
 application {
@@ -111,12 +109,6 @@ tasks.jacocoTestCoverageVerification {
 
 tasks.check {
     dependsOn(tasks.jacocoTestCoverageVerification)
-}
-
-// Test-only external process probes exercise real broker crash/recovery boundaries.
-tasks.register<Copy>("resolverProbeDependencies") {
-    from(configurations.testRuntimeClasspath)
-    into(layout.buildDirectory.dir("resolver-probe-deps"))
 }
 
 // Compat bootstrap packages same migration-owned order identity SQL as deployment.

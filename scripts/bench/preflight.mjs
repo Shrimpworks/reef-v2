@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Benchmark configuration preflight. Usage:
-//   node scripts/bench/preflight.mjs --class a|b|c [--env-file X]... [--json] [--launcher materializer|nodb|none]
-//        [--target local|droplet] [--entry soak|bootstrap] [--overlay compose-profile.json]
+//   node scripts/bench/preflight.mjs --class a|c [--env-file X]... [--json] [--launcher materializer|nodb|none]
+//        [--target local|droplet]
 //        [--stamp-dir DIR] [--facts facts.json]
 // Exit codes: 0 pass, 1 configuration FAIL, 2 could not check. BENCH_PREFLIGHT=skip prints a banner,
 // stamps "PREFLIGHT SKIPPED" and exits 0 so the run can proceed while being marked invalid.
@@ -18,7 +18,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 export const PROFILE_FILES = {
   a: "class-a-ci-guardrails.env",
-  b: "class-b-calcify-fullchain.env",
   c: "class-c-ingestion-10k.env",
 };
 export const SKIP_BANNER = [
@@ -30,26 +29,13 @@ export const SKIP_BANNER = [
 ].join("\n");
 
 // ---- orchestration (exported for tests) -----------------------------------------------------------------
-export function runChecks({ cls, profile, resolved, facts, launcher, target, entry, overlayData, processEnv, composeDef, bootstrapSource }) {
+export function runChecks({ cls, profile, resolved, facts, launcher, target, processEnv, composeDef }) {
   const results = [];
   const envEntries = profile.entries.filter((e) => e.family === "env");
   for (const e of envEntries) results.push(checks.checkEnvEntry(e, resolved, composeDef, launcher));
   if (cls === "c") results.push(...checks.checkMessageCap(resolved, composeDef, launcher, { compressionByLauncher: { nodb: "none" } }));
   if (cls === "a") results.push(...checks.checkTools(facts.tools));
-  if (cls === "b") {
-    let overlay = overlayData;
-    let label = "generated overlay";
-    let defaultImages = {};
-    if (!overlay && bootstrapSource) {
-      const extracted = checks.extractBootstrapOverlay(bootstrapSource, processEnv);
-      overlay = extracted.overlay;
-      defaultImages = extracted.defaultImages;
-      label = "scripts/dev/calcify-direct-bootstrap.mjs (static)";
-    }
-    results.push(...checks.checkOverlay(profile.entries, overlay, label));
-    results.push(...checks.checkImages(processEnv, { entry, defaultImages }));
-  }
-  if (cls === "b" || cls === "c") {
+  if (cls === "c") {
     results.push(...checks.checkDockerVm(facts.docker));
     results.push(...checks.checkRunningStacks(facts.docker, facts.docker?.containers ?? [], { allow: processEnv.BENCH_ALLOW_RUNNING_STACK === "1" }));
     results.push(...checks.checkTopics(profile.entries, facts.topics ?? null));
@@ -119,8 +105,6 @@ async function main() {
       json: { type: "boolean", default: false },
       launcher: { type: "string" },
       target: { type: "string", default: "local" },
-      entry: { type: "string", default: "soak" },
-      overlay: { type: "string" },
       "stamp-dir": { type: "string" },
       facts: { type: "string" },
       help: { type: "boolean", default: false },
@@ -128,13 +112,12 @@ async function main() {
   });
   const cls = values.class;
   if (values.help || !PROFILE_FILES[cls]) {
-    console.error("usage: node scripts/bench/preflight.mjs --class a|b|c [--env-file X] [--json] [--launcher materializer|nodb|none] [--target local|droplet] [--entry soak|bootstrap] [--overlay F] [--stamp-dir D]");
+    console.error("usage: node scripts/bench/preflight.mjs --class a|c [--env-file X] [--json] [--launcher materializer|nodb|none] [--target local|droplet] [--stamp-dir D]");
     process.exit(values.help ? 0 : 2);
   }
   const launcher = values.launcher ?? "none";
   if (!["materializer", "nodb", "none"].includes(launcher)) throw new Error(`bad --launcher ${launcher}`);
   if (!["local", "droplet"].includes(values.target)) throw new Error(`bad --target ${values.target}`);
-  if (!["soak", "bootstrap"].includes(values.entry)) throw new Error(`bad --entry ${values.entry}`);
 
   const profile = loadProfile(join(here, "profiles", PROFILE_FILES[cls]));
   const stampDir = values["stamp-dir"] ? resolve(values["stamp-dir"]) : null;
@@ -167,7 +150,6 @@ async function main() {
   };
 
   const composeFiles = (processEnv.REEF_COMPOSE_FILES ?? "compose.base.yml,compose.local.yml").split(",").map((s) => s.trim()).filter(Boolean);
-  if (cls === "b" && !composeFiles.includes("compose.calcify.yml")) composeFiles.push("compose.calcify.yml");
   let composeDef = composeDefaults(readFileSync(join(root, "compose.base.yml"), "utf8"));
   let composeSource = "compose.base.yml (static parse)";
   if (!injected) {
@@ -184,9 +166,7 @@ async function main() {
     }
   }
 
-  const overlayData = values.overlay ? JSON.parse(readFileSync(resolve(values.overlay), "utf8")) : null;
-  const bootstrapSource = cls === "b" ? readFileSync(join(root, "scripts/dev/calcify-direct-bootstrap.mjs"), "utf8") : null;
-  const results = runChecks({ cls, profile, resolved, facts, launcher, target: values.target, entry: values.entry, overlayData, processEnv, composeDef, bootstrapSource });
+  const results = runChecks({ cls, profile, resolved, facts, launcher, target: values.target, processEnv, composeDef });
   const verdictResult = checks.verdict(results);
   const factsSource = injected ? "injected (fixture, not a live host)" : "live";
   const stamp = buildStamp({ cls, profile, results, verdictResult, facts, resolved, launcher, target: values.target, factsSource, composeSource, skipped: false });

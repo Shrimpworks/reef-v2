@@ -66,14 +66,12 @@ func (e *fatalProcessorError) Error() string { return e.cause.Error() }
 func (e *fatalProcessorError) Unwrap() error { return e.cause }
 
 type Processor struct {
-	service              *app.Service
-	source               CommandSource
-	publisher            EventBatchPublisher
-	config               ProcessorConfig
-	stats                *Stats
-	now                  func() time.Time
-	lifecycleError       error
-	lifecycleProfileHash string
+	service   *app.Service
+	source    CommandSource
+	publisher EventBatchPublisher
+	config    ProcessorConfig
+	stats     *Stats
+	now       func() time.Time
 
 	// batchLimit is how many commands one fetch may take. It starts at
 	// config.BatchSize, halves when an event batch exceeds the producer message
@@ -116,19 +114,16 @@ func isEventBatchTooLarge(err error) bool {
 }
 
 type ProcessorConfig struct {
-	ShardID                    string
-	Partition                  int
-	BatchSize                  int
-	FetchTimeout               time.Duration
-	PollInterval               time.Duration
-	CommandStream              string
-	EventStreamName            string
-	Source                     string
-	StopAfterAckFail           bool
-	StopAfterPublishFail       bool
-	CalcifyLifecycleEnabled    bool
-	CalcifyFiniteBindingDigest string
-	finiteProof                *finiteActivationProof
+	ShardID              string
+	Partition            int
+	BatchSize            int
+	FetchTimeout         time.Duration
+	PollInterval         time.Duration
+	CommandStream        string
+	EventStreamName      string
+	Source               string
+	StopAfterAckFail     bool
+	StopAfterPublishFail bool
 }
 
 type Stats struct {
@@ -193,17 +188,16 @@ type VenueEventBatch struct {
 }
 
 type CommandOutcomeFact struct {
-	RunID            string                          `json:"runId,omitempty"`
-	CommandID        string                          `json:"commandId"`
-	CommandType      string                          `json:"commandType"`
-	StreamSequence   uint64                          `json:"streamSequence"`
-	DeliveredCount   uint64                          `json:"deliveredCount"`
-	PayloadHash      string                          `json:"payloadHash"`
-	InstrumentID     string                          `json:"instrumentId"`
-	OrderID          string                          `json:"orderId"`
-	Status           string                          `json:"status"`
-	Result           domain.SubmitOrderResult        `json:"result"`
-	LifecycleCommand *domain.OrderLifecycleCommandV1 `json:"lifecycleCommand,omitempty"`
+	RunID          string                   `json:"runId,omitempty"`
+	CommandID      string                   `json:"commandId"`
+	CommandType    string                   `json:"commandType"`
+	StreamSequence uint64                   `json:"streamSequence"`
+	DeliveredCount uint64                   `json:"deliveredCount"`
+	PayloadHash    string                   `json:"payloadHash"`
+	InstrumentID   string                   `json:"instrumentId"`
+	OrderID        string                   `json:"orderId"`
+	Status         string                   `json:"status"`
+	Result         domain.SubmitOrderResult `json:"result"`
 }
 
 func NewProcessor(service *app.Service, source CommandSource, publisher EventBatchPublisher, config ProcessorConfig) *Processor {
@@ -239,10 +233,6 @@ func NewProcessor(service *app.Service, source CommandSource, publisher EventBat
 	processor.growAfter = fullBatchesBeforeGrowth
 	processor.reprobeAfter = reprobeFullBatches
 	stats.BatchLimit.Store(int64(config.BatchSize))
-	processor.lifecycleError = validateCalcifyLifecycle(service, config.CalcifyLifecycleEnabled, config.CalcifyFiniteBindingDigest, config.BatchSize)
-	if config.CalcifyLifecycleEnabled && processor.lifecycleError == nil {
-		processor.lifecycleProfileHash = service.CalcifySourceProfileHash()
-	}
 	return processor
 }
 
@@ -286,11 +276,6 @@ func (p *Processor) Run(ctx context.Context) error {
 		processed, err := p.ProcessOnce(ctx)
 		if err != nil {
 			p.recordFailure(err)
-			if p.config.finiteProof != nil {
-				// A finite lane never grows retained aborted transactions by
-				// retrying source publication in an unbounded worker loop.
-				return err
-			}
 			var fatal *fatalProcessorError
 			if errors.As(err, &fatal) {
 				return err
@@ -312,14 +297,6 @@ func (p *Processor) Run(ctx context.Context) error {
 }
 
 func (p *Processor) ProcessOnce(ctx context.Context) (int, error) {
-	if p.lifecycleError != nil {
-		return 0, &fatalProcessorError{cause: p.lifecycleError}
-	}
-	if p.config.finiteProof != nil {
-		if err := p.config.finiteProof.check(p.service); err != nil {
-			return 0, &fatalProcessorError{cause: err}
-		}
-	}
 	deliveries, err := p.source.Fetch(ctx, p.batchLimit, p.config.FetchTimeout)
 	if err != nil {
 		return 0, err
@@ -437,14 +414,6 @@ func (p *Processor) afterPublishSuccess(fetched int) {
 // not publish historical event batches: those were made visible atomically
 // with the offsets that define the replay boundary.
 func (p *Processor) RestoreCommitted(ctx context.Context, replayer CommittedCommandReplayer) (int, error) {
-	if p.config.CalcifyLifecycleEnabled {
-		if p.config.finiteProof == nil {
-			return 0, fmt.Errorf("Calcify lifecycle committed replay requires durable bound recovery")
-		}
-		if err := p.config.finiteProof.check(p.service); err != nil {
-			return 0, err
-		}
-	}
 	return replayer.ReplayCommitted(ctx, p.config.BatchSize, func(deliveries []CommandDelivery) error {
 		_, _, rollback, err := p.buildBatchMode(
 			deliveries,
@@ -477,16 +446,6 @@ func (p *Processor) buildBatch(deliveries []CommandDelivery, createdAt string) (
 }
 
 func (p *Processor) buildBatchMode(deliveries []CommandDelivery, createdAt string, recordStats bool) (VenueEventBatch, []CommandDelivery, *app.BatchRollback, error) {
-	if p.config.finiteProof != nil {
-		if err := p.config.finiteProof.check(p.service); err != nil {
-			return VenueEventBatch{}, nil, nil, &fatalProcessorError{cause: err}
-		}
-		for _, delivery := range deliveries {
-			if err := p.config.finiteProof.validateDelivery(delivery); err != nil {
-				return VenueEventBatch{}, nil, nil, &fatalProcessorError{cause: err}
-			}
-		}
-	}
 	ackable := make([]CommandDelivery, 0, len(deliveries))
 	outcomes := make([]CommandOutcomeFact, 0, len(deliveries))
 	firstSeq := uint64(0)
@@ -545,17 +504,16 @@ func (p *Processor) buildBatchMode(deliveries []CommandDelivery, createdAt strin
 				status = "accepted"
 			}
 			fact = CommandOutcomeFact{
-				RunID:            outcome.RunID,
-				CommandID:        outcome.CommandID,
-				CommandType:      commandType,
-				StreamSequence:   delivery.StreamSequence(),
-				DeliveredCount:   delivery.DeliveredCount(),
-				PayloadHash:      sha256Hex(delivery.Data()),
-				InstrumentID:     outcome.InstrumentID,
-				OrderID:          outcome.OrderID,
-				Status:           status,
-				Result:           outcome.Result,
-				LifecycleCommand: outcome.LifecycleCommand,
+				RunID:          outcome.RunID,
+				CommandID:      outcome.CommandID,
+				CommandType:    commandType,
+				StreamSequence: delivery.StreamSequence(),
+				DeliveredCount: delivery.DeliveredCount(),
+				PayloadHash:    sha256Hex(delivery.Data()),
+				InstrumentID:   outcome.InstrumentID,
+				OrderID:        outcome.OrderID,
+				Status:         status,
+				Result:         outcome.Result,
 			}
 		}
 
@@ -633,14 +591,13 @@ func bestEffortCommandID(data []byte) string {
 }
 
 type processedOutcome struct {
-	RunID            string
-	CommandID        string
-	VenueSessionID   string
-	InstrumentID     string
-	OrderID          string
-	Result           domain.SubmitOrderResult
-	DecodeError      string
-	LifecycleCommand *domain.OrderLifecycleCommandV1
+	RunID          string
+	CommandID      string
+	VenueSessionID string
+	InstrumentID   string
+	OrderID        string
+	Result         domain.SubmitOrderResult
+	DecodeError    string
 }
 
 // decodeCommand unmarshals data into a T, returning the zero value and a
@@ -671,13 +628,12 @@ func (p *Processor) processDelivery(rollback *app.BatchRollback, delivery Comman
 		result := p.service.SubmitOrderInBatch(rollback, command)
 		result.AcceptedOrder = acceptedOrderFact(command, result)
 		return processedOutcome{
-			RunID:            command.RunID,
-			CommandID:        command.CommandID,
-			VenueSessionID:   command.VenueSessionID,
-			InstrumentID:     command.InstrumentID,
-			OrderID:          command.OrderID,
-			Result:           result,
-			LifecycleCommand: p.submitLifecycle(command),
+			RunID:          command.RunID,
+			CommandID:      command.CommandID,
+			VenueSessionID: command.VenueSessionID,
+			InstrumentID:   command.InstrumentID,
+			OrderID:        command.OrderID,
+			Result:         result,
 		}, true
 	case "ModifyOrder":
 		command, decodeErr := decodeCommand[domain.ModifyOrder](delivery.Data(), "modify")
@@ -694,13 +650,12 @@ func (p *Processor) processDelivery(rollback *app.BatchRollback, delivery Comman
 		command.VenueSessionID = venueSessionID
 		command.InstrumentID = instrumentID
 		return processedOutcome{
-			RunID:            command.RunID,
-			CommandID:        command.CommandID,
-			VenueSessionID:   venueSessionID,
-			InstrumentID:     instrumentID,
-			OrderID:          command.OrderID,
-			Result:           p.service.ModifyOrderInBatch(rollback, command),
-			LifecycleCommand: p.modifyLifecycle(command),
+			RunID:          command.RunID,
+			CommandID:      command.CommandID,
+			VenueSessionID: venueSessionID,
+			InstrumentID:   instrumentID,
+			OrderID:        command.OrderID,
+			Result:         p.service.ModifyOrderInBatch(rollback, command),
 		}, true
 	case "CancelOrder":
 		command, decodeErr := decodeCommand[domain.CancelOrder](delivery.Data(), "cancel")
@@ -713,13 +668,12 @@ func (p *Processor) processDelivery(rollback *app.BatchRollback, delivery Comman
 		command.VenueSessionID = venueSessionID
 		command.InstrumentID = instrumentID
 		return processedOutcome{
-			RunID:            command.RunID,
-			CommandID:        command.CommandID,
-			VenueSessionID:   venueSessionID,
-			InstrumentID:     instrumentID,
-			OrderID:          command.OrderID,
-			Result:           p.service.CancelOrderInBatch(rollback, command),
-			LifecycleCommand: p.cancelLifecycle(command),
+			RunID:          command.RunID,
+			CommandID:      command.CommandID,
+			VenueSessionID: venueSessionID,
+			InstrumentID:   instrumentID,
+			OrderID:        command.OrderID,
+			Result:         p.service.CancelOrderInBatch(rollback, command),
 		}, true
 	default:
 		return processedOutcome{CommandID: bestEffortCommandID(delivery.Data())}, false
@@ -759,51 +713,6 @@ func acceptedOrderFact(command domain.SubmitOrder, result domain.SubmitOrderResu
 		Currency:       command.Currency,
 		TimeInForce:    command.TimeInForce,
 		AcceptedAt:     occurredAt,
-	}
-}
-
-func (p *Processor) submitLifecycle(command domain.SubmitOrder) *domain.OrderLifecycleCommandV1 {
-	if !p.config.CalcifyLifecycleEnabled {
-		return nil
-	}
-	return &domain.OrderLifecycleCommandV1{
-		Schema: domain.OrderLifecycleCommandSchemaV1, SourceProfileHash: p.lifecycleProfileHash,
-		FiniteBindingDigest: p.config.CalcifyFiniteBindingDigest, CommandType: "SubmitOrder",
-		CommandID: command.CommandID, RunID: command.RunID, VenueSessionID: command.VenueSessionID, InstrumentID: command.InstrumentID,
-		OrderID: command.OrderID, ParticipantID: command.ParticipantID, AccountID: command.AccountID,
-		TraceID: command.TraceID, CausationID: command.CausationID, CorrelationID: command.CorrelationID, ActorID: command.ActorID, OccurredAt: command.OccurredAt,
-		Submit: &domain.OrderLifecycleSubmitV1{
-			ClientOrderID: command.ClientOrderID, Side: command.Side, OrderType: command.OrderType,
-			QuantityUnits: command.QuantityUnits, LimitPrice: command.LimitPrice, Currency: command.Currency, TimeInForce: command.TimeInForce,
-		},
-	}
-}
-
-func (p *Processor) modifyLifecycle(command domain.ModifyOrder) *domain.OrderLifecycleCommandV1 {
-	if !p.config.CalcifyLifecycleEnabled {
-		return nil
-	}
-	return &domain.OrderLifecycleCommandV1{
-		Schema: domain.OrderLifecycleCommandSchemaV1, SourceProfileHash: p.lifecycleProfileHash,
-		FiniteBindingDigest: p.config.CalcifyFiniteBindingDigest, CommandType: "ModifyOrder",
-		CommandID: command.CommandID, RunID: command.RunID, VenueSessionID: command.VenueSessionID, InstrumentID: command.InstrumentID,
-		OrderID: command.OrderID, ParticipantID: command.ParticipantID, AccountID: command.AccountID,
-		TraceID: command.TraceID, CausationID: command.CausationID, CorrelationID: command.CorrelationID, ActorID: command.ActorID, OccurredAt: command.OccurredAt,
-		Modify: &domain.OrderLifecycleModifyV1{QuantityUnits: command.QuantityUnits, LimitPrice: command.LimitPrice},
-	}
-}
-
-func (p *Processor) cancelLifecycle(command domain.CancelOrder) *domain.OrderLifecycleCommandV1 {
-	if !p.config.CalcifyLifecycleEnabled {
-		return nil
-	}
-	return &domain.OrderLifecycleCommandV1{
-		Schema: domain.OrderLifecycleCommandSchemaV1, SourceProfileHash: p.lifecycleProfileHash,
-		FiniteBindingDigest: p.config.CalcifyFiniteBindingDigest, CommandType: "CancelOrder",
-		CommandID: command.CommandID, RunID: command.RunID, VenueSessionID: command.VenueSessionID, InstrumentID: command.InstrumentID,
-		OrderID: command.OrderID, ParticipantID: command.ParticipantID, AccountID: command.AccountID,
-		TraceID: command.TraceID, CausationID: command.CausationID, CorrelationID: command.CorrelationID, ActorID: command.ActorID, OccurredAt: command.OccurredAt,
-		Cancel: &domain.OrderLifecycleCancelV1{Reason: command.Reason},
 	}
 }
 

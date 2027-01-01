@@ -4,13 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/dills122/reef/services/matching-engine/internal/app"
-	"os"
 	"reflect"
 	"testing"
+
+	"github.com/dills122/reef/services/matching-engine/internal/app"
 )
 
 func TestRunSourceLaneFixture(t *testing.T) {
@@ -165,15 +164,5 @@ func TestResolvedPairedSourceFixture(t *testing.T) {
 	}
 	if trades != 100 || !reflect.DeepEqual(batch.Outcomes, replayed.Outcomes) || batch.PayloadChecksum != replayed.PayloadChecksum {
 		t.Fatal("paired fixture count/replay drift")
-	}
-	if path := os.Getenv("CALCIFY_PAIRED_FIXTURE"); path != "" {
-		file, err := os.Create(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer file.Close()
-		if err := json.NewEncoder(file).Encode(batch); err != nil {
-			t.Fatal(err)
-		}
 	}
 }

@@ -3,11 +3,12 @@ package app
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	hotbook "github.com/dills122/reef/services/matching-engine/internal/book"
-	"github.com/dills122/reef/services/matching-engine/internal/domain"
 	"sort"
 	"strconv"
 	"strings"
+
+	hotbook "github.com/dills122/reef/services/matching-engine/internal/book"
+	"github.com/dills122/reef/services/matching-engine/internal/domain"
 )
 
 type Snapshot struct {
@@ -20,8 +21,6 @@ type Snapshot struct {
 const terminalRetentionPolicy = "book-scoped-v1"
 
 type SnapshotMetadata struct {
-	CalcifySourceProfileHash   string   `json:"calcifySourceProfileHash,omitempty"`
-	CalcifyFiniteBindingDigest string   `json:"calcifyFiniteBindingDigest,omitempty"`
 	SnapshotVersion            string   `json:"snapshotVersion"`
 	EngineVersion              string   `json:"engineVersion"`
 	BookCount                  int      `json:"bookCount"`
@@ -69,10 +68,6 @@ func (s *Service) SnapshotForInstrument(instrumentID string) (Snapshot, bool) {
 }
 
 func (s *Service) SnapshotForScope(scope BookScope) (Snapshot, bool) {
-	// A collocated finite profile restores complete run lifetime, not one run's subset.
-	if s.calcifySourceProfile != nil && len(s.calcifySourceProfile.RunIDs) > 1 {
-		return Snapshot{}, false
-	}
 	keys, books, unlock := s.lockSnapshotBooks(func(key string) bool { return key == scope.Key() })
 	defer unlock()
 	if len(keys) == 0 {
@@ -111,8 +106,6 @@ func (s *Service) buildSnapshot(bookIDs []string, books map[string]*orderBook, i
 		TerminalRetentionPolicy:    terminalRetentionPolicy,
 		TerminalRetentionLimit:     s.terminalRetention.limit,
 		InstrumentQuoteCatalogHash: s.instrumentQuoteCatalogHash(),
-		CalcifySourceProfileHash:   s.calcifySourceProfileHash(),
-		CalcifyFiniteBindingDigest: s.calcifyFiniteBindingDigest,
 		EngineVersion:              "matching-engine-app-v1",
 		BookCount:                  len(snapshot.Books),
 		OrderCount:                 len(snapshot.Orders),
@@ -171,12 +164,6 @@ func Restore(snapshot Snapshot, options ...Option) (*Service, bool) {
 		return nil, false
 	}
 	service := NewService(options...)
-	if !service.validCalcifySourceSnapshot(snapshot) {
-		return nil, false
-	}
-	if !service.validCalcifyFiniteSnapshot(snapshot) {
-		return nil, false
-	}
 	if snapshot.Metadata.InstrumentQuoteCatalogHash != service.instrumentQuoteCatalogHash() {
 		return nil, false
 	}
@@ -318,16 +305,6 @@ func serviceSnapshotChecksum(snapshot Snapshot) string {
 		builder.WriteString(snapshot.Metadata.TerminalRetentionPolicy)
 		builder.WriteByte(':')
 		builder.WriteString(strconv.Itoa(snapshot.Metadata.TerminalRetentionLimit))
-		builder.WriteByte(';')
-	}
-	if snapshot.Metadata.CalcifySourceProfileHash != "" {
-		builder.WriteString("calcify-source-profile:")
-		builder.WriteString(snapshot.Metadata.CalcifySourceProfileHash)
-		builder.WriteByte(';')
-	}
-	if snapshot.Metadata.CalcifyFiniteBindingDigest != "" {
-		builder.WriteString("calcify-finite-binding-v1:")
-		builder.WriteString(snapshot.Metadata.CalcifyFiniteBindingDigest)
 		builder.WriteByte(';')
 	}
 	if snapshot.Metadata.InstrumentQuoteCatalogHash != "" {

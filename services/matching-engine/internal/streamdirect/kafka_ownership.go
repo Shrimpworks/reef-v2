@@ -54,7 +54,7 @@ func acquireKafkaOwnershipLease(parent, waitContext context.Context, config Kafk
 	if err != nil {
 		return nil, err
 	}
-	clientConfig := kafkaConfiguredClient(config, "reef-matching-engine-ownership-"+shardID)
+	clientConfig := newKafkaClientConfig("reef-matching-engine-ownership-" + shardID)
 	clientConfig.Version = sarama.V2_3_0_0
 	clientConfig.Consumer.Group.InstanceId = shardID
 	clientConfig.Consumer.Group.Member.UserData = memberData

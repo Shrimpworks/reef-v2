@@ -58,32 +58,8 @@ Compatibility guard:
   `origin/main` or `origin/master`.
 - If no base ref or required tool is available, the guard fails closed.
 
-Calcify Phase 2 contract: [`calcify.proto`](./calcify.proto) defines
-`MatchContextResolvedV1` with complete immutable trade, both accepted-order facts,
-full acceptance events, command identities and exact source provenance. Generated
-Java lives under `reef/contracts/calcify/v1`; Go retains existing `orderv1` package
-because generation writes all schemas into one Go directory. Java drift guard
-covers all contract packages.
-
-Order-index identity is lane-local `(sourceGeneration, runId, orderId)`. Different
-runs may reuse IDs; conflicting immutable acceptance facts within one run remain
-a fault, even after terminal matcher retention. Same-run identity lifetime still
-requires upstream no-reuse or explicit incarnation before financial use. Optional
-[finite P0 source profile](../calcify/README.md#finite-p0-matching-source-profile-2026-10-07)
-now enforces retention0/no-reuse inside its declared bounded run scope; ordinary
-matcher eviction/reuse behavior remains unchanged.
-See [current run-scope contract](../calcify/README.md#resolver-run-scope-and-hidden-limit-compatibility-2026-10-02).
-Identical fact,
-acceptance and command replay preserves earliest provenance. Never overwrite
-original acceptance with modify economics. Both sides must share run/session/
-instrument, source generation/topic UUID/lane and currency. Acceptance in same
-outcome logically precedes its trades; later outcomes do not. Commitment ordinal
-counts every nested trade across ordered outcomes, including modify outcomes.
-Source generation must remain bound to registered broker topic UUID.
-
 Matching snapshot/retention compatibility (2026-10-01): terminal matcher retention
-is per exact `(runId, venueSessionId, instrumentId)` book, independently of
-Calcify's no-reuse acceptance identity. Matcher reservations and rollback preimages
+is per exact `(runId, venueSessionId, instrumentId)` book. Matcher reservations and rollback preimages
 use `(runId, orderId)`; different runs may independently reuse an order ID.
 Reservations remain held through provisional evictions until publication commits
 or rolls back.
