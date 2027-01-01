@@ -160,10 +160,10 @@ func TestKafkaMaxMessageBytesOverrideAndInvalidFallback(t *testing.T) {
 		name, raw string
 		want      int
 	}{
-		{"default", "", 1 << 20}, {"four MiB", "4194304", 4 << 20},
-		{"trimmed", " 4194304 ", 4 << 20}, {"zero", "0", 1 << 20},
-		{"negative", "-1", 1 << 20}, {"nonnumeric", "oops", 1 << 20},
-		{"overflow", "9999999999999999999999999", 1 << 20},
+		{"default", "", 4 << 20}, {"two MiB", "2097152", 2 << 20},
+		{"trimmed", " 2097152 ", 2 << 20}, {"zero", "0", 4 << 20},
+		{"negative", "-1", 4 << 20}, {"nonnumeric", "oops", 4 << 20},
+		{"overflow", "9999999999999999999999999", 4 << 20},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv("MATCHING_ENGINE_KAFKA_MAX_MESSAGE_BYTES", test.raw)
