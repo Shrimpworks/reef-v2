@@ -1,8 +1,7 @@
 package com.reef.platform.infrastructure.persistence
 
 import com.reef.platform.TestDatabase
-import java.nio.file.Files
-import java.nio.file.Path
+import com.reef.platform.installedFunction
 import java.sql.Connection
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -27,8 +26,7 @@ class PostgresDirtyProjectionConcurrencyIntegrationTest {
                 connection.exec("CREATE TABLE IF NOT EXISTS ${names.orderLifecycleDirty}(order_id TEXT PRIMARY KEY, dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
                 connection.exec("CREATE TABLE IF NOT EXISTS ${names.marketDataSnapshotDirty}(instrument_id TEXT PRIMARY KEY, dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
                 listOf("runtime_reject_execution_replay_conflict", "runtime_reject_submit_result_replay_conflict", "runtime_reject_trade_replay_conflict", "runtime_persist_submit_outcome_status_stage", "runtime_project_order_lifecycle_state")
-                    .forEach { name -> connection.exec(latestFunction(name).replace("runtime.", "$schema.")) }
-                applyLockOnlyMigration(connection, schema)
+                    .forEach { name -> connection.exec(connection.installedFunction(name).replace("runtime.", "$schema.")) }
                 connection.exec("INSERT INTO ${names.orders}(order_id,engine_order_id,instrument_id,participant_id,account_id,side,order_type,quantity_units,limit_price,currency,time_in_force,accepted_at) VALUES ('order','engine','instrument','participant','account','BUY','LIMIT','10','12','USD','GTC','2026-09-24T00:00:00Z')")
                 connection.exec("INSERT INTO ${names.orderLifecycleDirty}(order_id, dirtied_at) VALUES ('order', '2026-09-23T00:00:00Z')")
                 connection.exec("INSERT INTO ${names.marketDataSnapshotDirty}(instrument_id, dirtied_at) VALUES ('instrument', '2026-09-23T00:00:00Z')")
@@ -72,16 +70,8 @@ class PostgresDirtyProjectionConcurrencyIntegrationTest {
                 observer.exec("CREATE TABLE IF NOT EXISTS ${names.orderLifecycleDirty}(order_id TEXT PRIMARY KEY, dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
                 observer.exec("CREATE TABLE IF NOT EXISTS ${names.marketDataSnapshotDirty}(instrument_id TEXT PRIMARY KEY, dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
                 val functionNames = listOf("runtime_reject_execution_replay_conflict", "runtime_reject_submit_result_replay_conflict", "runtime_reject_trade_replay_conflict", "runtime_persist_submit_outcome_status_stage", "runtime_project_order_lifecycle_state", "runtime_project_market_data_snapshots")
-                functionNames.forEach { name -> observer.exec(latestFunction(name).replace("runtime.", "$schema.")) }
-                val planMigration = Path.of(System.getenv("REEF_DIRTY_PROJECTION_MIGRATION_DIR_TEST") ?: "../../scripts/dev/db/migrations/runtime")
-                    .resolve("0056_lifecycle_parameter_sensitive_plans.sql")
-                if (Files.exists(planMigration)) {
-                    observer.exec(Files.readString(planMigration).replace("runtime.", "$schema."))
-                }
-                applyLockOnlyMigration(observer, schema)
-                if (Files.exists(planMigration)) {
-                    assertEquals(1L, observer.scalar("SELECT count(*) FROM pg_proc WHERE oid='$schema.runtime_project_order_lifecycle_state(integer)'::regprocedure AND 'plan_cache_mode=force_custom_plan'=ANY(proconfig)"))
-                }
+                functionNames.forEach { name -> observer.exec(observer.installedFunction(name).replace("runtime.", "$schema.")) }
+                assertEquals(1L, observer.scalar("SELECT count(*) FROM pg_proc WHERE oid='$schema.runtime_project_order_lifecycle_state(integer)'::regprocedure AND 'plan_cache_mode=force_custom_plan'=ANY(proconfig)"))
                 observer.exec("SET plan_cache_mode='force_generic_plan'")
                 observer.exec("INSERT INTO ${names.orders}(order_id,engine_order_id,instrument_id,participant_id,account_id,side,order_type,quantity_units,limit_price,currency,time_in_force,accepted_at) VALUES ('order','engine','instrument','participant','account','BUY','LIMIT','10','12','USD','GTC','2026-09-24T00:00:00Z')")
                 observer.exec("INSERT INTO ${names.orderLifecycleDirty}(order_id) VALUES ('order')")
@@ -101,7 +91,7 @@ class PostgresDirtyProjectionConcurrencyIntegrationTest {
                         END;
                         ${'$'}${'$'}
                     """.trimIndent())
-                    val original = latestFunction(function)
+                    val original = observer.installedFunction(function)
                     assertEquals(1, Regex("LIMIT effective_batch_size").findAll(original).count(), "instrument exactly the bounded claim, not recompute SQL")
                     // OFFSET 0 changes no rows. Its expression is evaluated before claim row locks,
                     // after this SQL statement's MVCC snapshot has been established.
@@ -181,31 +171,6 @@ class PostgresDirtyProjectionConcurrencyIntegrationTest {
     }
 
     private fun payload() = """'[{"commandId":"command","resultType":"ACCEPTED","eventId":"event","orderId":"order","engineOrderId":"engine","code":"","reason":"","occurredAt":"2026-09-24T00:01:00Z","executions":[{"eventId":"fill","executionId":"fill","orderId":"order","instrumentId":"instrument","quantityUnits":"2","executionPrice":"12","currency":"USD","occurredAt":"2026-09-24T00:01:00Z"}],"trades":[]}]'"""
-
-    private fun latestFunction(name: String): String {
-        val dir = Path.of(System.getenv("REEF_DIRTY_PROJECTION_MIGRATION_DIR_TEST") ?: "../../scripts/dev/db/migrations/runtime")
-        val prefix = "CREATE OR REPLACE FUNCTION runtime.$name("
-        val sql = Files.list(dir).use { paths -> paths.filter { it.toString().endsWith(".sql") }.sorted().toList().map(Files::readString).last { prefix in it } }
-        val start = sql.indexOf(prefix)
-        return sql.substring(start, sql.indexOf("$$;", start) + 3)
-    }
-
-    private fun applyLockOnlyMigration(connection: Connection, schema: String) {
-        val migration = Path.of(System.getenv("REEF_DIRTY_PROJECTION_MIGRATION_DIR_TEST") ?: "../../scripts/dev/db/migrations/runtime")
-            .resolve("0065_lock_only_projection_dirty_conflicts.sql")
-        if (Files.exists(migration)) {
-            // New lifecycle SQL already scopes and optimizes dirty conflicts.
-            // Apply historical optimizer to fixture functions without adding WHERE twice.
-            val sql = Files.readString(migration)
-                .replace("ON CONFLICT (order_id)", "ON CONFLICT (run_id, order_id)")
-                .replace(
-                    "EXECUTE replace(function_definition, old_arm, old_arm || ' WHERE FALSE');",
-                    "IF position(old_arm || ' WHERE FALSE' IN function_definition) = 0 THEN " +
-                        "EXECUTE replace(function_definition, old_arm, old_arm || ' WHERE FALSE'); END IF;"
-                )
-            connection.exec(sql.replace("runtime.", "$schema."))
-        }
-    }
 
     private fun waitUntil(description: String, future: Future<*>? = null, condition: () -> Boolean) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)

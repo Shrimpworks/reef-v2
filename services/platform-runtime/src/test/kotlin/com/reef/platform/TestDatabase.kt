@@ -4,6 +4,7 @@ import com.reef.platform.infrastructure.persistence.RuntimeDataSources
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.extension.AfterEachCallback
 import org.junit.jupiter.api.extension.ExtensionContext
+import java.sql.Connection
 import java.sql.DriverManager
 import java.util.UUID
 
@@ -55,5 +56,13 @@ object TestDatabase {
     /** JUnit finds this by itself, see META-INF/services. */
     class Cleanup : AfterEachCallback {
         override fun afterEach(context: ExtensionContext) = drop()
+    }
+}
+
+/** A function as the migrations leave it in the database, whichever of them wrote or edited it. */
+internal fun Connection.installedFunction(name: String): String = createStatement().use { statement ->
+    statement.executeQuery("SELECT pg_get_functiondef(oid) FROM pg_proc WHERE proname = '$name' AND pronamespace = 'runtime'::regnamespace").use { rows ->
+        check(rows.next()) { "no function runtime.$name" }
+        rows.getString(1).also { check(!rows.next()) { "more than one runtime.$name" } }
     }
 }

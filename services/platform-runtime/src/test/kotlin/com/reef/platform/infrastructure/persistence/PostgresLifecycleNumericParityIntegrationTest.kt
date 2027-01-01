@@ -1,8 +1,7 @@
 package com.reef.platform.infrastructure.persistence
 
 import com.reef.platform.TestDatabase
-import java.nio.file.Files
-import java.nio.file.Path
+import com.reef.platform.installedFunction
 import java.sql.Connection
 import java.util.UUID
 import kotlin.test.Test
@@ -23,16 +22,7 @@ class PostgresLifecycleNumericParityIntegrationTest {
             source.connection.use { c ->
                 c.exec("CREATE TABLE IF NOT EXISTS ${names.orderLifecycleDirty}(order_id TEXT PRIMARY KEY, dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
                 c.exec("CREATE TABLE IF NOT EXISTS ${names.marketDataSnapshotDirty}(instrument_id TEXT PRIMARY KEY, dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
-                // Install the latest migration-owned function, preserving production SQL verbatim.
-                val migrationDir = Path.of("../../scripts/dev/db/migrations/runtime")
-                val functionSql = Files.list(migrationDir).use { files ->
-                    files.filter { it.toString().endsWith(".sql") }.sorted().toList()
-                        .map { Files.readString(it) }
-                        .last { it.contains("CREATE OR REPLACE FUNCTION runtime.runtime_project_order_lifecycle_state(") }
-                }
-                val start = functionSql.indexOf("CREATE OR REPLACE FUNCTION runtime.runtime_project_order_lifecycle_state(")
-                val end = functionSql.indexOf("$$;", start) + 3
-                c.exec(functionSql.substring(start, end).replace("runtime.", "$schema."))
+                c.exec(c.installedFunction("runtime_project_order_lifecycle_state").replace("runtime.", "$schema."))
                 val cases = listOf("open", "partial", "filled", "overfilled", "cancelled", "cancel_partial", "rejected", "reject_partial", "modified", "modify_cancel", "modify_filled", "zero")
                 cases.forEach { id ->
                     val quantity = if (id == "zero") "0" else "10.5"
