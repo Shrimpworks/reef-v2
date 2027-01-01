@@ -1,14 +1,20 @@
 #!/usr/bin/env bash
-# Start the engine and an intake service, run the black-box tests, stop both.
+# Start the engine and the intake service, run the black-box tests, stop both.
 #
-#   INTAKE_CMD=/path/to/intake/bin/intake ./tests/blackbox/run.sh
+#   (cd services/platform-runtime && ./gradlew installDist)
+#   ./tests/blackbox/run.sh
 #
-# The intake command listens on port 8080 and reaches the engine at
-# localhost:$PROXY_PORT, where the tests put a proxy they can break.
+# To test another intake service, set INTAKE_CMD to the command that starts it.
+# It must listen on port 8080 and reach the engine at localhost:$PROXY_PORT,
+# where the tests put a proxy they can break.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-: "${INTAKE_CMD:?set INTAKE_CMD to the command that starts an intake service}"
+INTAKE_CMD="${INTAKE_CMD:-services/platform-runtime/build/install/platform-runtime/bin/platform-runtime}"
+[ -x "${INTAKE_CMD%% *}" ] || { echo "no $INTAKE_CMD; build it with ./gradlew installDist" >&2; exit 1; }
+# One process with everything in memory, and the engine called directly.
+export EXTERNAL_API_COMMAND_CAPTURE_MODE="${EXTERNAL_API_COMMAND_CAPTURE_MODE:-inmemory}"
+export PLATFORM_LEGACY_MUTATION_ROUTES_ENABLED="${PLATFORM_LEGACY_MUTATION_ROUTES_ENABLED:-true}"
 export ENGINE_PORT="${ENGINE_PORT:-9081}" PROXY_PORT="${PROXY_PORT:-9082}"
 # Anything already listening would be tested in place of the service under test.
 if curl -s -o /dev/null http://localhost:8080/health; then
@@ -19,8 +25,8 @@ logs="$(mktemp -d)"
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
 
-(cd engine && go build -o "$logs/engine" ./cmd/engine)
-MATCHING_ENGINE_GRPC_ADDR=":$ENGINE_PORT" "$logs/engine" >"$logs/engine.log" 2>&1 &
+(cd services/matching-engine && go build -o "$logs/engine" ./cmd/matching-engine)
+MATCHING_ENGINE_ENABLE_GRPC=1 MATCHING_ENGINE_GRPC_ADDR=":$ENGINE_PORT" MATCHING_ENGINE_ADDR="${ENGINE_HTTP_ADDR:-:9083}" "$logs/engine" >"$logs/engine.log" 2>&1 &
 pids+=($!)
 
 MATCHING_ENGINE_GRPC_TARGET="localhost:$PROXY_PORT" $INTAKE_CMD >"$logs/intake.log" 2>&1 &
