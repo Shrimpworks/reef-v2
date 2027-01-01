@@ -123,6 +123,9 @@ class RequiredIdempotencyPolicy : IdempotencyPolicy {
                 message = "idempotency key header is required for mutating requests"
             )
         }
+        if (!isPlainText(idempotencyKey)) {
+            return BoundaryError(400, "IDEMPOTENCY_KEY_INVALID", "idempotency key must be plain text of at most $MAX_TEXT_CHARS characters")
+        }
         return null
     }
 }

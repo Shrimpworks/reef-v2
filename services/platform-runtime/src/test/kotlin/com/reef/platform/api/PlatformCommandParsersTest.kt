@@ -100,4 +100,37 @@ class PlatformCommandParsersTest {
             PlatformCommandParsers.validateApiV1Command("/api/v1/orders/submit", body)
         )
     }
+
+    /** Every field ends up in the log, the database and its indexes, which cannot take all that JSON can. */
+    @Test
+    fun apiV1RefusesTextThatCannotBeStored() {
+        val fine = "x".repeat(128)
+        val bad = mapOf(
+            "too long" to "x".repeat(129), "zero" to "a\u0000", "line break" to "a\nb", "delete" to "a\u007f", "half a character" to "a\ud800"
+        )
+        val commands = mapOf(
+            "submit" to mapOf("side" to "BUY", "orderType" to "LIMIT", "quantityUnits" to "1", "limitPrice" to "1", "currency" to "USD", "timeInForce" to "DAY"),
+            "cancel" to mapOf("reason" to "x"),
+            "modify" to mapOf("quantityUnits" to "1", "limitPrice" to "1")
+        )
+        val ids = listOf("commandId", "traceId", "causationId", "correlationId", "actorId", "orderId", "clientOrderId", "runId", "venueSessionId",
+            "instrumentId", "participantId", "accountId", "persona")
+        commands.forEach { (command, terms) ->
+            val route = "/api/v1/orders/$command"
+            val good = ids.associateWith { "id" } + terms + ("occurredAt" to "2026-01-01T00:00:00Z")
+            fun check(fields: Map<String, String>) = PlatformCommandParsers.validateApiV1Command(route, JsonCodec.writeObject(*fields.toList().toTypedArray()))
+            (ids + if (command == "cancel") listOf("reason") else emptyList()).forEach { field ->
+                assertEquals(null, check(good + (field to fine)), "$command $field")
+                bad.forEach { (what, value) ->
+                    assertEquals("$field must be plain text of at most 128 characters", check(good + (field to value)), "$command $field: $what")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun apiV1RefusesACommandPaddedToAGreatSize() {
+        val body = """{"commandId":"c-1"${" ".repeat(20_000)}}"""
+        assertEquals("command is longer than 16384 characters", PlatformCommandParsers.validateApiV1Command("/api/v1/orders/cancel", body))
+    }
 }

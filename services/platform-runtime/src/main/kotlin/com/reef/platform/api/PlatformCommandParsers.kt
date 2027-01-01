@@ -13,6 +13,17 @@ import com.reef.platform.domain.ActorRoleBinding
 import java.time.Instant
 import java.time.format.DateTimeParseException
 
+private const val MAX_COMMAND_CHARS = 16 * 1024
+internal const val MAX_TEXT_CHARS = 128
+
+/**
+ * What a client sends is kept for good: in the log, where one unreadable command stops everything after it, and in the
+ * database, which refuses a zero character anywhere and a long text in an index. The engine has the same rule
+ * (isPlainText in streamdirect/processor.go).
+ */
+internal fun isPlainText(value: String): Boolean =
+    value.length <= MAX_TEXT_CHARS && value.none { it.isISOControl() || it.isSurrogate() }
+
 object PlatformCommandParsers {
     private val apiV1CommonOptionalFields = setOf(
         "causationId",
@@ -95,6 +106,9 @@ object PlatformCommandParsers {
     // then read fields out of the same body (e.g. PlatformHttpServer's
     // account-risk-request assembly) don't have to re-parse it.
     fun parseAndValidateApiV1Command(route: String, body: String): ApiV1CommandValidation {
+        if (body.length > MAX_COMMAND_CHARS) {
+            return ApiV1CommandValidation.Invalid("command is longer than $MAX_COMMAND_CHARS characters")
+        }
         val json = try {
             JsonCodec.parseObject(body)
         } catch (_: Exception) {
@@ -108,9 +122,14 @@ object PlatformCommandParsers {
         if (contract == null) {
             return ApiV1CommandValidation.Valid(json)
         }
-        val unknownField = json.fieldNames().firstOrNull { it !in contract.allowedFields }
+        val fields = json.fieldNames()
+        val unknownField = fields.firstOrNull { it !in contract.allowedFields }
         if (unknownField != null) {
             return ApiV1CommandValidation.Invalid("unknown field: $unknownField")
+        }
+        val unusableField = fields.firstOrNull { !isPlainText(json.string(it)) }
+        if (unusableField != null) {
+            return ApiV1CommandValidation.Invalid("$unusableField must be plain text of at most $MAX_TEXT_CHARS characters")
         }
         val missingField = contract.requiredFields.firstOrNull { field ->
             !json.has(field) || json.string(field).isBlank()

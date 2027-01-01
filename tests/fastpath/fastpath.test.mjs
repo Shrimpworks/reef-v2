@@ -195,6 +195,31 @@ async function resultsAreRight() {
   assert.deepEqual(new Map(results.map(([id, , code]) => [id, code ?? ''])), expected)
 }
 
+// The member's view of every order, every trade and the depth of a market agree with the simple book.
+async function viewsAreRight({ instrumentId, book }) {
+  await eventually(`the views of ${instrumentId} are right`, async () => {
+    const shown = new Map(), fills = []
+    for (const who of members) {
+      const headers = { 'X-Actor-Id': who, 'X-Participant-Id': who }
+      const query = `participantId=${who}&instrumentId=${instrumentId}&limit=500`
+      const { json: { orders } } = await call(`/api/v1/orders/history?${query}`, { headers })
+      for (const o of orders) {
+        shown.set(o.orderId, { id: o.orderId, side: o.side, price: +o.limitPrice, remaining: +o.remainingQuantityUnits, status: o.status })
+      }
+      fills.push(...(await call(`/api/v1/orders/fills?${query}`, { headers })).json.fills)
+    }
+    assert.deepEqual(shown, new Map([...book.orders].map(([id, o]) => [id, book.view(o)])))
+    const line = (...parts) => parts.join(' ')
+    assert.deepEqual(
+      fills.map((f) => line(f.orderId, f.quantityUnits, f.executionPrice)).sort(),
+      book.trades.flatMap((t) => [line(t.buy, t.quantity, t.price), line(t.sell, t.quantity, t.price)]).sort())
+    // A market without open orders is answered with 404.
+    const { depth } = (await call(`/api/v1/market-data/depth/${instrumentId}?levels=50`)).json
+    const levels = (side) => (side ?? []).map((l) => [+l.price, +l.quantity])
+    assert.deepEqual([levels(depth?.bidLevels), levels(depth?.askLevels)], [book.levels('BUY'), book.levels('SELL')])
+  })
+}
+
 test('orders are matched once, stored and shown, though Kafka and every part after intake were killed on the way', async () => {
   const trade = () => Promise.all(markets.map((m) => m.trade(COMMANDS / 2)))
   let sending = true
@@ -211,31 +236,7 @@ test('orders are matched once, stored and shown, though Kafka and every part aft
   await trade()
 
   await resultsAreRight()
-
-  // The member's view of every order, every trade and the depth of every market agree with the simple book.
-  for (const { instrumentId, book } of markets) {
-    await eventually(`the views of ${instrumentId} are right`, async () => {
-      const shown = new Map(), fills = []
-      for (const who of members) {
-        const headers = { 'X-Actor-Id': who, 'X-Participant-Id': who }
-        const query = `participantId=${who}&instrumentId=${instrumentId}&limit=500`
-        const { json: { orders } } = await call(`/api/v1/orders/history?${query}`, { headers })
-        for (const o of orders) {
-          shown.set(o.orderId, { id: o.orderId, side: o.side, price: +o.limitPrice, remaining: +o.remainingQuantityUnits, status: o.status })
-        }
-        fills.push(...(await call(`/api/v1/orders/fills?${query}`, { headers })).json.fills)
-      }
-      assert.deepEqual(shown, new Map([...book.orders].map(([id, o]) => [id, book.view(o)])))
-      const line = (...parts) => parts.join(' ')
-      assert.deepEqual(
-        fills.map((f) => line(f.orderId, f.quantityUnits, f.executionPrice)).sort(),
-        book.trades.flatMap((t) => [line(t.buy, t.quantity, t.price), line(t.sell, t.quantity, t.price)]).sort())
-      // A market without open orders is answered with 404.
-      const { depth } = (await call(`/api/v1/market-data/depth/${instrumentId}?levels=50`)).json
-      const levels = (side) => (side ?? []).map((l) => [+l.price, +l.quantity])
-      assert.deepEqual([levels(depth?.bidLevels), levels(depth?.askLevels)], [book.levels('BUY'), book.levels('SELL')])
-    })
-  }
+  for (const m of markets) await viewsAreRight(m)
 })
 
 test('one order can trade with two thousand others', async () => {
@@ -250,6 +251,35 @@ test('one order can trade with two thousand others', async () => {
   })
 })
 
+test('a broken record in the log holds up nothing', async () => {
+  const good = { commandId: 'bad', traceId: 't', correlationId: 'c', actorId: 'ann', occurredAt: '2027-01-01T00:00:00Z', orderId: 'bad',
+    runId: run, venueSessionId: run, instrumentId: 'SWEEP', participantId: 'ann', accountId: 'acct-ann', side: 'SELL', orderType: 'LIMIT',
+    quantityUnits: '1', limitPrice: '1', currency: 'USD', timeInForce: 'DAY' }
+  const broken = [
+    ['SubmitOrder', { ...good, orderId: 'bad\0' }], ['SubmitOrder', { ...good, commandId: '\0' }], ['SubmitOrder', { ...good, orderId: 'x'.repeat(6000) }],
+    ['SubmitOrder', { ...good, commandId: 'y'.repeat(6000) }], ['SubmitOrder', { ...good, quantityUnits: 7 }], ['SubmitOrder', 'not json'],
+    ['SubmitOrder', { ...good, commandId: undefined }], ['CancelOrder', { ...good, reason: '\0' }], ['ModifyOrder', {}],
+  ]
+  // Intake lets none of the readable ones in.
+  for (const [type, body] of broken.slice(0, 5)) {
+    const r = await call('/api/v1/orders/submit', { body, headers: { 'Idempotency-Key': randomUUID() } })
+    assert.equal(r.status, 400, `${type} ${JSON.stringify(body).slice(0, 200)}: ${r.text}`)
+  }
+  // So write them to the log directly, often enough to reach every partition.
+  const records = Array.from({ length: 10 }, () => broken).flat().map(([type, body]) =>
+    `reef-stream-subject:reef.cmd.v1.p00.${run}.SWEEP.${type}\t${typeof body === 'string' ? body : JSON.stringify(body)}\n`)
+  execFileSync('docker', ['exec', '-i', KAFKA, '/opt/kafka/bin/kafka-console-producer.sh', '--bootstrap-server', 'localhost:9092',
+    '--topic', 'REEF_COMMANDS', '--reader-property', 'parse.headers=true', '--command-property',
+    'partitioner.class=org.apache.kafka.clients.producer.RoundRobinPartitioner'], { input: records.join(''), stdio: ['pipe', 'ignore', 'pipe'] })
+  for (const market of markets) await market.trade(1)
+  await eventually('orders after the broken records are matched and stored', () => {
+    const wanted = new Set(markets.flatMap((market) => [...market.expected.keys()]))
+    const [[stored]] = sql(`SELECT count(*) FROM runtime.canonical_command_outcomes WHERE instrument_id LIKE 'FP%'`)
+    assert.equal(Number(stored), wanted.size)
+  })
+  for (const m of markets) await viewsAreRight(m)
+})
+
 test('orders reach the engine through Kafka only', async () => {
   const order = { commandId: 'side-door', orderId: 'side-door' }
   for (const route of ['submit', 'cancel', 'modify']) {
@@ -261,11 +291,14 @@ test('orders reach the engine through Kafka only', async () => {
 })
 
 test('the log holds one result for each command', () => {
-  // Not the stored results: storing drops a repeat without a word.
+  // The engine's own word, before storing has had a chance to hide or mend anything.
   const log = execFileSync('docker', ['exec', KAFKA, '/opt/kafka/bin/kafka-console-consumer.sh', '--bootstrap-server', 'localhost:9092',
     '--topic', 'REEF_VENUE_EVENTS', '--from-beginning', '--isolation-level', 'read_committed', '--timeout-ms', '5000'],
   { encoding: 'utf8', maxBuffer: 1e9, stdio: ['ignore', 'pipe', 'ignore'] })
-  const results = log.split('\n').filter(Boolean).flatMap((batch) => JSON.parse(batch).outcomes.map((o) => o.commandId))
+  const batches = log.split('\n').filter(Boolean).map((batch) => JSON.parse(batch))
+  const failedIn = new Set(batches.filter((b) => b.outcomes.some((o) => o.status === 'failed')).map((b) => b.partition))
+  assert.equal(failedIn.size, 4, 'the broken records did not reach every partition')
+  const results = batches.flatMap((b) => b.outcomes.map((o) => o.commandId)).filter((id) => id.startsWith('c-'))
   assert.ok(results.length >= MARKETS * COMMANDS, `only ${results.length} results`)
   assert.equal(new Set(results).size, results.length)
 })

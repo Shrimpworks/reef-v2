@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/IBM/sarama"
 
@@ -498,7 +499,11 @@ func (p *Processor) buildBatchMode(deliveries []CommandDelivery, createdAt strin
 				p.stats.Failed.Add(1)
 				p.stats.LastError.Store(outcome.DecodeError)
 			}
-			fact = p.poisonOutcomeFact(delivery, commandType, outcome.CommandID, "POISON_COMMAND_DECODE_ERROR", outcome.DecodeError, instrumentID)
+			code := "POISON_COMMAND_DECODE_ERROR"
+			if outcome.DecodeError == unusableText {
+				code = "POISON_COMMAND_UNUSABLE_TEXT"
+			}
+			fact = p.poisonOutcomeFact(delivery, commandType, outcome.CommandID, code, outcome.DecodeError, instrumentID)
 		default:
 			status := "rejected"
 			if outcome.Result.Accepted != nil {
@@ -563,20 +568,49 @@ func (p *Processor) poisonOutcomeFact(delivery CommandDelivery, commandType stri
 		commandID = bestEffortCommandID(delivery.Data())
 	}
 	return CommandOutcomeFact{
-		CommandID:      commandID,
-		CommandType:    commandType,
+		CommandID:      plainText(commandID),
+		CommandType:    plainText(commandType),
 		StreamSequence: delivery.StreamSequence(),
 		DeliveredCount: delivery.DeliveredCount(),
 		PayloadHash:    sha256Hex(delivery.Data()),
-		InstrumentID:   instrumentID,
+		InstrumentID:   plainText(instrumentID),
 		Status:         "failed",
 		Result: domain.SubmitOrderResult{
 			Rejected: &domain.OrderRejected{
 				Code:   code,
-				Reason: reason,
+				Reason: plainText(reason),
 			},
 		},
 	}
+}
+
+// Every text of a command ends up in the database, which takes no zero character and no long text in an index. Intake
+// refuses such commands (isPlainText in PlatformCommandParsers.kt), at most 128 characters or 384 bytes. A command that
+// got into the log some other way fails here on its own, instead of holding up everything after it.
+const maxTextBytes = 384
+const unusableText = "every text must be plain and at most 384 bytes long"
+
+func isPlainText(texts ...string) bool {
+	for _, text := range texts {
+		if len(text) > maxTextBytes || strings.IndexFunc(text, unicode.IsControl) >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// plainText makes a result about such a command fit to be stored itself.
+func plainText(text string) string {
+	if isPlainText(text) {
+		return text
+	}
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, text)
+	return strings.ToValidUTF8(text[:min(len(text), maxTextBytes)], "")
 }
 
 type commandIdentity struct {
@@ -626,6 +660,11 @@ func (p *Processor) processDelivery(rollback *app.BatchRollback, delivery Comman
 		if command.VenueSessionID == "" {
 			command.VenueSessionID = venueSessionID
 		}
+		if !isPlainText(command.CommandID, command.TraceID, command.CausationID, command.CorrelationID, command.ActorID, command.OccurredAt,
+			command.OrderID, command.ClientOrderID, command.RunID, command.VenueSessionID, command.InstrumentID, command.ParticipantID,
+			command.AccountID, string(command.Side), command.OrderType, command.QuantityUnits, command.LimitPrice, command.Currency, command.TimeInForce) {
+			return processedOutcome{CommandID: command.CommandID, DecodeError: unusableText}, true
+		}
 		result := p.service.SubmitOrderInBatch(rollback, command)
 		result.AcceptedOrder = acceptedOrderFact(command, result)
 		return processedOutcome{
@@ -650,6 +689,11 @@ func (p *Processor) processDelivery(rollback *app.BatchRollback, delivery Comman
 		// rejects without mutating even if its payload claims another book.
 		command.VenueSessionID = venueSessionID
 		command.InstrumentID = instrumentID
+		if !isPlainText(command.CommandID, command.TraceID, command.CausationID, command.CorrelationID, command.ActorID, command.OccurredAt,
+			command.OrderID, command.RunID, command.VenueSessionID, command.InstrumentID, command.ParticipantID, command.AccountID,
+			command.QuantityUnits, command.LimitPrice) {
+			return processedOutcome{CommandID: command.CommandID, DecodeError: unusableText}, true
+		}
 		result := p.service.ModifyOrderInBatch(rollback, command)
 		result.RunID = command.RunID
 		return processedOutcome{
@@ -670,6 +714,11 @@ func (p *Processor) processDelivery(rollback *app.BatchRollback, delivery Comman
 		}
 		command.VenueSessionID = venueSessionID
 		command.InstrumentID = instrumentID
+		if !isPlainText(command.CommandID, command.TraceID, command.CausationID, command.CorrelationID, command.ActorID, command.OccurredAt,
+			command.OrderID, command.RunID, command.VenueSessionID, command.InstrumentID, command.ParticipantID, command.AccountID,
+			command.Reason) {
+			return processedOutcome{CommandID: command.CommandID, DecodeError: unusableText}, true
+		}
 		result := p.service.CancelOrderInBatch(rollback, command)
 		result.RunID = command.RunID
 		return processedOutcome{

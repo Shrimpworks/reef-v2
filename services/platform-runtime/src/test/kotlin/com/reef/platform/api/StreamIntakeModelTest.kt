@@ -241,6 +241,8 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
             val story = "seed $seed was accepted:\n$body"
             engineFields.filter { payload.hasNonNull(it) }.forEach { name ->
                 assertTrue(payload[name].isTextual, "$name is not text, so the engine cannot read it; $story")
+                val text = payload[name].asText()
+                assertTrue(text.length <= 128 && text.none { it.isISOControl() || it.isSurrogate() }, "$name cannot be stored; $story")
             }
             assertEquals(envelope.runId, payload.path("runId").asText(), "runId; $story")
             assertEquals(envelope.commandId, payload.path("commandId").asText(), "commandId; $story")

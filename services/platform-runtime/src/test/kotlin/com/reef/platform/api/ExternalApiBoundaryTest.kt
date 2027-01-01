@@ -563,4 +563,16 @@ class ExternalApiBoundaryTest {
         val values = pairs.toMap()
         return { key -> values[key] }
     }
+
+    @Test
+    fun writeNeedsAClientIdAndKeyThatCanBeStored() {
+        val boundary = ExternalApiBoundary()
+        fun check(client: String, key: String) = boundary.checkWrite(
+            Headers().apply { add("X-Client-Id", client); add("Idempotency-Key", key) }, "/api/v1/orders/submit"
+        )
+        val long = "x".repeat(129)
+        assertEquals(null, check("x".repeat(128), "x".repeat(128)))
+        assertEquals(400 to "CLIENT_ID_INVALID", check(long, "key")?.let { it.status to it.code })
+        assertEquals(400 to "IDEMPOTENCY_KEY_INVALID", check("client", long)?.let { it.status to it.code })
+    }
 }

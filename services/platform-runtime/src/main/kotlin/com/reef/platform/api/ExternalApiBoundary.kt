@@ -10,6 +10,9 @@ class ExternalApiBoundary(
     fun checkWrite(headers: Headers, route: String): BoundaryError? {
         val clientId = clientId(headers)
             ?: return BoundaryError(401, "CLIENT_ID_REQUIRED", "missing X-Client-Id header")
+        if (!isPlainText(clientId)) {
+            return BoundaryError(400, "CLIENT_ID_INVALID", "client id must be plain text of at most $MAX_TEXT_CHARS characters")
+        }
 
         val authError = authHook.authorize(clientId, headers.firstValue("Authorization"))
         if (authError != null) return authError

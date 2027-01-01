@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -1491,5 +1492,46 @@ func TestProcessorRunRecordsFailureOnFetchErrorAndKeepsPolling(t *testing.T) {
 	}
 	if stats.LastError != "fetch failed" {
 		t.Fatalf("expected last error to be fetch failed, got %q", stats.LastError)
+	}
+}
+
+// Intake refuses such text. If it gets into the log all the same, it must not stop the market: the database takes no
+// zero character and no long text in an index, and a result that is too big cannot be published.
+func TestTextThatCannotBeStoredFailsOnItsOwn(t *testing.T) {
+	good := func(id string) map[string]string {
+		return map[string]string{"commandId": "cmd-" + id, "traceId": "t", "causationId": "c", "correlationId": "c", "actorId": "a", "occurredAt": "2026-01-01T00:00:00Z",
+			"orderId": id, "clientOrderId": "c", "runId": "run", "venueSessionId": "session", "instrumentId": "STK001", "participantId": "p", "accountId": "acct", "side": "BUY",
+			"orderType": "LIMIT", "quantityUnits": "1", "limitPrice": "1", "currency": "USD", "timeInForce": "DAY", "reason": "r"}
+	}
+	fields := map[string][]string{
+		"SubmitOrder": {"commandId", "traceId", "causationId", "correlationId", "actorId", "orderId", "clientOrderId", "runId", "venueSessionId", "instrumentId", "participantId", "accountId"},
+		"CancelOrder": {"commandId", "traceId", "causationId", "correlationId", "actorId", "orderId", "runId", "participantId", "accountId", "reason"},
+		"ModifyOrder": {"commandId", "traceId", "causationId", "correlationId", "actorId", "orderId", "runId", "participantId", "accountId"},
+	}
+	for commandType, names := range fields {
+		for _, name := range names {
+			for what, text := range map[string]string{"a zero": "a\x00", "a line break": "a\n", "great length": strings.Repeat("x", 6000)} {
+				bad := good("bad")
+				bad[name] = text
+				subject := "reef.cmd.v1.p00.session.STK001."
+				source := &fakeSource{deliveries: []CommandDelivery{newFakeDelivery(subject+commandType, 1, bad), newFakeDelivery(subject+"SubmitOrder", 2, good("next"))}}
+				publisher := &fakePublisher{}
+				service := app.NewService()
+				if _, err := NewProcessor(service, source, publisher, ProcessorConfig{}).ProcessOnce(context.Background()); err != nil {
+					t.Fatalf("%s %s with %s: %v", commandType, name, what, err)
+				}
+				outcomes := publisher.batches[0].Outcomes
+				if outcomes[0].Status != "failed" || outcomes[0].Result.Rejected.Code != "POISON_COMMAND_UNUSABLE_TEXT" {
+					t.Fatalf("%s %s with %s: %+v", commandType, name, what, outcomes[0])
+				}
+				if outcomes[1].Status != "accepted" || service.Snapshot().Metadata.OrderCount != 1 {
+					t.Fatalf("%s %s with %s: the order after it: %+v", commandType, name, what, outcomes[1])
+				}
+				published, _ := json.Marshal(outcomes[0])
+				if len(published) > 2000 || strings.Contains(string(published), `\u0000`) || strings.Contains(string(published), `\n`) {
+					t.Fatalf("%s %s with %s: the result cannot be stored either: %.300s", commandType, name, what, published)
+				}
+			}
+		}
 	}
 }
