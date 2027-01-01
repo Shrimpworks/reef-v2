@@ -97,10 +97,19 @@ func TestSubmitCommandUsesCancelRoute(t *testing.T) {
 	}
 }
 
+// The venue shows everybody's orders and trades only to a caller that says it is one of its own tools, and who it is.
+func forInternalUse(body string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Reef-Internal-Route") != "true" || r.Header.Get("X-Client-Id") == "" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	})
+}
+
 func TestFetchNewTrades(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"trades":[{"eventId":"e1","tradeId":"t1"},{"eventId":"e2","tradeId":"t2"}]}`))
-	}))
+	server := httptest.NewServer(forInternalUse(`{"trades":[{"eventId":"e1","tradeId":"t1"},{"eventId":"e2","tradeId":"t2"}]}`))
 	defer server.Close()
 
 	client := &http.Client{Timeout: 2 * time.Second}
@@ -138,9 +147,7 @@ func TestFetchNewTradesHandlesErrorsGracefully(t *testing.T) {
 }
 
 func TestFetchNewEvents(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"events":[{"eventId":"e1","eventType":"OrderAccepted"},{"eventId":"e2","eventType":"OrderRejected"}]}`))
-	}))
+	server := httptest.NewServer(forInternalUse(`{"events":[{"eventId":"e1","eventType":"OrderAccepted"},{"eventId":"e2","eventType":"OrderRejected"}]}`))
 	defer server.Close()
 
 	client := &http.Client{Timeout: 2 * time.Second}
@@ -155,9 +162,7 @@ func TestFetchNewEvents(t *testing.T) {
 }
 
 func TestCheckTraceOnceValidatesSequenceOrdering(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"events":[{"traceId":"trace-1","sequenceNumber":2},{"traceId":"trace-1","sequenceNumber":1}]}`))
-	}))
+	server := httptest.NewServer(forInternalUse(`{"events":[{"traceId":"trace-1","sequenceNumber":2},{"traceId":"trace-1","sequenceNumber":1}]}`))
 	defer server.Close()
 
 	client := &http.Client{Timeout: 2 * time.Second}

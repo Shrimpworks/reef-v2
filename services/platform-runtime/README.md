@@ -19,9 +19,10 @@ Current state includes:
 
 - Kotlin source and Gradle build scaffold
 - `GET /health`
-- `POST /orders/submit` (legacy/internal; requires `PLATFORM_LEGACY_MUTATION_ROUTES_ENABLED=true` and `X-Reef-Internal-Route: true`)
-- `POST /orders/cancel` (legacy/internal; requires `PLATFORM_LEGACY_MUTATION_ROUTES_ENABLED=true` and `X-Reef-Internal-Route: true`)
-- `POST /orders/modify` (legacy/internal; requires `PLATFORM_LEGACY_MUTATION_ROUTES_ENABLED=true` and `X-Reef-Internal-Route: true`)
+- routes without a version, for the venue's own tools only: `POST /orders/submit`, `/orders/cancel` and `/orders/modify`,
+  `GET /orders`, `/orders/{orderId}`, `/trades`, `/events` and `/traces/{traceId}/events` (everybody's orders and trades),
+  and everything under `/reference/` and `/auth/`. They need `PLATFORM_LEGACY_MUTATION_ROUTES_ENABLED=true` and the header
+  `X-Reef-Internal-Route: true`, and answer other machines only with `PLATFORM_INTERNAL_HTTP_MODE=enabled`
 - `POST /api/v1/orders/submit` (requires `X-Client-Id` + `Idempotency-Key`)
 - `POST /api/v1/orders/cancel` (requires `X-Client-Id` + `Idempotency-Key`)
 - `POST /api/v1/orders/modify` (requires `X-Client-Id` + `Idempotency-Key`)
@@ -165,4 +166,4 @@ Order command authorization:
 
 - submit/cancel/modify require actor role permissions (`order.submit`, `order.cancel`, `order.modify`)
 - local seed scripts can upsert `order_trader` through internal `/auth/roles` and `/auth/actor-roles` endpoints
-- those HTTP seed endpoints are guarded by `X-Reef-Internal-Route: true` and the same legacy mutation route flag as reference-data seed endpoints
+- those HTTP seed endpoints are guarded by `X-Reef-Internal-Route: true` and the same flag as reference-data seed endpoints

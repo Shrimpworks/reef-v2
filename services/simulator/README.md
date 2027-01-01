@@ -31,7 +31,7 @@ What it includes:
 - automatic reference-data and order-actor role seeding
 - latency percentiles (global + per-action)
 - status-code and error breakdown
-- trace integrity checks (`/traces/{traceId}/events`) for sequence continuity
+- trace integrity checks (`/traces/{traceId}/events`, which the venue must have open for its own tools) for sequence continuity
 
 ### Run
 

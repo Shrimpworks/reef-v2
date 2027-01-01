@@ -156,7 +156,7 @@ func tailLoop(ctx context.Context, client *http.Client, cfg Config) {
 }
 
 func fetchNewTrades(client *http.Client, baseURL string, seen map[string]struct{}, limit int) []trade {
-	resp, err := client.Get(fmt.Sprintf("%s/trades?limit=%d", baseURL, limit))
+	resp, err := getInternal(client, fmt.Sprintf("%s/trades?limit=%d", baseURL, limit))
 	if err != nil {
 		return nil
 	}
@@ -186,7 +186,7 @@ func fetchNewTrades(client *http.Client, baseURL string, seen map[string]struct{
 }
 
 func fetchNewEvents(client *http.Client, baseURL string, seen map[string]struct{}, limit int) []event {
-	resp, err := client.Get(fmt.Sprintf("%s/events?limit=%d", baseURL, limit))
+	resp, err := getInternal(client, fmt.Sprintf("%s/events?limit=%d", baseURL, limit))
 	if err != nil {
 		return nil
 	}
@@ -215,6 +215,17 @@ func fetchNewEvents(client *http.Client, baseURL string, seen map[string]struct{
 	return out
 }
 
+// getInternal reads one of the routes that show everybody's orders and trades. The venue keeps them for its own tools.
+func getInternal(client *http.Client, url string) (*http.Response, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-Reef-Internal-Route", "true")
+	req.Header.Set("X-Client-Id", "load-tester")
+	return client.Do(req)
+}
+
 func checkTrace(client *http.Client, baseURL, traceID string) bool {
 	for attempt := 0; attempt < 3; attempt++ {
 		if checkTraceOnce(client, baseURL, traceID) {
@@ -226,7 +237,7 @@ func checkTrace(client *http.Client, baseURL, traceID string) bool {
 }
 
 func checkTraceOnce(client *http.Client, baseURL, traceID string) bool {
-	resp, err := client.Get(baseURL + "/traces/" + traceID + "/events")
+	resp, err := getInternal(client, baseURL+"/traces/"+traceID+"/events")
 	if err != nil {
 		return false
 	}

@@ -37,9 +37,9 @@ class PlatformHttpLegacyMutationGateBoundaryTest : PlatformHttpBoundaryTestSuppo
             assertEquals(403, submit.status)
             assertEquals(403, reference.status)
             assertEquals(403, role.status)
-            assertContains(submit.body, "\"error\":\"legacy mutation route disabled\"")
-            assertContains(reference.body, "\"error\":\"legacy mutation route disabled\"")
-            assertContains(role.body, "\"error\":\"legacy mutation route disabled\"")
+            assertContains(submit.body, "\"error\":\"legacy route disabled\"")
+            assertContains(reference.body, "\"error\":\"legacy route disabled\"")
+            assertContains(role.body, "\"error\":\"legacy route disabled\"")
         } finally {
             server.stop(0)
         }
@@ -236,7 +236,7 @@ class PlatformHttpLegacyMutationGateBoundaryTest : PlatformHttpBoundaryTestSuppo
         )
 
         assertEquals(403, response?.status)
-        assertContains(response?.body.orEmpty(), "\"error\":\"legacy mutation route requires loopback access\"")
+        assertContains(response?.body.orEmpty(), "\"error\":\"legacy route requires loopback access\"")
     }
 
     @Test

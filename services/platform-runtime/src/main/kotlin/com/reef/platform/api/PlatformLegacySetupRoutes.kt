@@ -51,7 +51,7 @@ internal class PlatformLegacySetupRoutes(
         request: PlatformHotPathRequest,
         postOperation: (String) -> String
     ): PlatformHotPathResponse {
-        allowLegacyMutationRoute(request.headers, request.remoteAddress)?.let { return it }
+        allowLegacyRoute(request.headers, request.remoteAddress)?.let { return it }
         if (request.body.toByteArray().size > maxRequestBodyBytes) {
             return PlatformHotPathResponse(
                 413,
@@ -71,7 +71,7 @@ internal class PlatformLegacySetupRoutes(
         getOperation: (() -> String)?
     ): PlatformHotPathResponse {
         val operation = getOperation ?: return methodNotAllowedResponse()
-        allowLegacyMutationRoute(headers, remoteAddress)?.let { return it }
+        allowLegacyRoute(headers, remoteAddress)?.let { return it }
         return try {
             PlatformHotPathResponse(200, operation())
         } catch (ex: Exception) {
@@ -79,9 +79,9 @@ internal class PlatformLegacySetupRoutes(
         }
     }
 
-    private fun allowLegacyMutationRoute(headers: Headers, remoteAddress: String?): PlatformHotPathResponse? {
+    private fun allowLegacyRoute(headers: Headers, remoteAddress: String?): PlatformHotPathResponse? {
         if (!legacyMutationRoutesEnabled) {
-            return PlatformHotPathResponse(403, simpleErrorJson("legacy mutation route disabled"))
+            return PlatformHotPathResponse(403, simpleErrorJson("legacy route disabled"))
         }
         when (internalHttpExposureMode) {
             InternalHttpExposureMode.Disabled -> return PlatformHotPathResponse(404, "")
@@ -90,7 +90,7 @@ internal class PlatformLegacySetupRoutes(
                     return PlatformHotPathResponse(
                         403,
                         JsonCodec.writeObject(
-                            "error" to "legacy mutation route requires loopback access",
+                            "error" to "legacy route requires loopback access",
                             "mode" to "local"
                         )
                     )
@@ -103,7 +103,7 @@ internal class PlatformLegacySetupRoutes(
             return PlatformHotPathResponse(
                 403,
                 JsonCodec.writeObject(
-                    "error" to "legacy mutation route requires internal marker",
+                    "error" to "legacy route requires internal marker",
                     "header" to LEGACY_INTERNAL_ROUTE_HEADER
                 )
             )

@@ -279,26 +279,34 @@ class PlatformHttpReadApiBoundaryTest : PlatformHttpBoundaryTestSupport() {
         }
     }
 
+    /** These show everybody's orders and trades, or the setup, without asking who wants to know. */
     @Test
-    fun legacyGlobalReadEndpointsRequireApiBoundaryIdentity() {
+    fun legacyReadsAreForInternalUseOnly() {
+        val everybodysOrders = listOf(
+            "/orders", "/orders/ord-legacy-read", "/orders/ord-legacy-read/events", "/trades", "/events"
+        )
+        val others = listOf(
+            "/traces/trace-1/events", "/reference/instruments", "/reference/participants", "/reference/accounts", "/auth/roles"
+        )
+        val internal = mapOf("X-Reef-Internal-Route" to "true")
         val server = testServerWithGateway(EchoOrderEngineGateway())
+        val closed = testServerWithGateway(EchoOrderEngineGateway(), legacyMutationRoutesEnabled = false)
         try {
-            listOf(
-                "/orders",
-                "/orders/ord-legacy-read",
-                "/orders/ord-legacy-read/events",
-                "/trades",
-                "/events"
-            ).forEach { path ->
-                val denied = get(server.address.port, path)
-                val allowed = get(server.address.port, path, headers = apiReadHeaders())
-
+            (everybodysOrders + others).forEach { path ->
+                val unmarked = get(server.address.port, path, apiReadHeaders())
+                assertEquals(403, unmarked.status, path)
+                assertContains(unmarked.body, "X-Reef-Internal-Route")
+                assertEquals(403, get(closed.address.port, path, apiReadHeaders() + internal).status, path)
+                assertTrue(get(server.address.port, path, apiReadHeaders() + internal).status in setOf(200, 404), path)
+            }
+            everybodysOrders.forEach { path ->
+                val denied = get(server.address.port, path, internal)
                 assertEquals(401, denied.status, path)
                 assertContains(denied.body, "\"code\":\"CLIENT_ID_REQUIRED\"")
-                assertTrue(allowed.status == 200 || allowed.status == 404, path)
             }
         } finally {
             server.stop(0)
+            closed.stop(0)
         }
     }
 
@@ -333,11 +341,12 @@ class PlatformHttpReadApiBoundaryTest : PlatformHttpBoundaryTestSupport() {
             )
         })
         val server = testServerWithGateway(EchoOrderEngineGateway(), runtimePersistence = persistence)
+        val headers = apiReadHeaders() + ("X-Reef-Internal-Route" to "true")
         try {
             listOf("/trades" to "tradeId", "/events" to "eventId").forEach { (path, field) ->
-                val default = get(server.address.port, path, headers = apiReadHeaders())
-                val zero = get(server.address.port, "$path?limit=0", headers = apiReadHeaders())
-                val oversized = get(server.address.port, "$path?limit=9999", headers = apiReadHeaders())
+                val default = get(server.address.port, path, headers = headers)
+                val zero = get(server.address.port, "$path?limit=0", headers = headers)
+                val oversized = get(server.address.port, "$path?limit=9999", headers = headers)
 
                 assertEquals(200, default.status)
                 assertEquals(50, Regex("\\\"$field\\\"").findAll(default.body).count(), path)

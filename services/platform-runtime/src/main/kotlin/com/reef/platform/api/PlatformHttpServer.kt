@@ -741,11 +741,14 @@ class PlatformHttpServer(
         server.createContext("/reference/instruments") { exchange ->
             when (exchange.requestMethod) {
                 "POST" -> {
-                    if (!allowLegacyMutationRoute(exchange)) return@createContext
+                    if (!allowLegacyRoute(exchange)) return@createContext
                     val body = readRequestBody(exchange) ?: return@createContext
                     adminSessionAuth.writeJson(exchange, 200, api.createInstrument(body))
                 }
-                "GET" -> adminSessionAuth.writeJson(exchange, 200, api.instruments())
+                "GET" -> {
+                    if (!allowLegacyRoute(exchange)) return@createContext
+                    adminSessionAuth.writeJson(exchange, 200, api.instruments())
+                }
                 else -> adminSessionAuth.methodNotAllowed(exchange)
             }
         }
@@ -753,11 +756,14 @@ class PlatformHttpServer(
         server.createContext("/reference/participants") { exchange ->
             when (exchange.requestMethod) {
                 "POST" -> {
-                    if (!allowLegacyMutationRoute(exchange)) return@createContext
+                    if (!allowLegacyRoute(exchange)) return@createContext
                     val body = readRequestBody(exchange) ?: return@createContext
                     adminSessionAuth.writeJson(exchange, 200, api.createParticipant(body))
                 }
-                "GET" -> adminSessionAuth.writeJson(exchange, 200, api.participants())
+                "GET" -> {
+                    if (!allowLegacyRoute(exchange)) return@createContext
+                    adminSessionAuth.writeJson(exchange, 200, api.participants())
+                }
                 else -> adminSessionAuth.methodNotAllowed(exchange)
             }
         }
@@ -765,11 +771,14 @@ class PlatformHttpServer(
         server.createContext("/reference/accounts") { exchange ->
             when (exchange.requestMethod) {
                 "POST" -> {
-                    if (!allowLegacyMutationRoute(exchange)) return@createContext
+                    if (!allowLegacyRoute(exchange)) return@createContext
                     val body = readRequestBody(exchange) ?: return@createContext
                     adminSessionAuth.writeJson(exchange, 200, api.createAccount(body))
                 }
-                "GET" -> adminSessionAuth.writeJson(exchange, 200, api.accounts())
+                "GET" -> {
+                    if (!allowLegacyRoute(exchange)) return@createContext
+                    adminSessionAuth.writeJson(exchange, 200, api.accounts())
+                }
                 else -> adminSessionAuth.methodNotAllowed(exchange)
             }
         }
@@ -777,12 +786,12 @@ class PlatformHttpServer(
         server.createContext("/auth/roles") { exchange ->
             when (exchange.requestMethod) {
                 "POST" -> {
-                    if (!allowLegacyMutationRoute(exchange)) return@createContext
+                    if (!allowLegacyRoute(exchange)) return@createContext
                     val body = readRequestBody(exchange) ?: return@createContext
                     adminSessionAuth.writeJson(exchange, 200, api.createRole(body))
                 }
                 "GET" -> {
-                    if (!allowLegacyMutationRoute(exchange)) return@createContext
+                    if (!allowLegacyRoute(exchange)) return@createContext
                     adminSessionAuth.writeJson(exchange, 200, api.roles())
                 }
                 else -> adminSessionAuth.methodNotAllowed(exchange)
@@ -792,12 +801,12 @@ class PlatformHttpServer(
         server.createContext("/auth/actor-roles") { exchange ->
             when (exchange.requestMethod) {
                 "POST" -> {
-                    if (!allowLegacyMutationRoute(exchange)) return@createContext
+                    if (!allowLegacyRoute(exchange)) return@createContext
                     val body = readRequestBody(exchange) ?: return@createContext
                     adminSessionAuth.writeJson(exchange, 200, api.assignRole(body))
                 }
                 "GET" -> {
-                    if (!allowLegacyMutationRoute(exchange)) return@createContext
+                    if (!allowLegacyRoute(exchange)) return@createContext
                     val actorId = exchange.queryValue("actorId")
                     adminSessionAuth.writeJson(exchange, 200, api.actorRoles(actorId))
                 }
@@ -854,7 +863,7 @@ class PlatformHttpServer(
                 adminSessionAuth.methodNotAllowed(exchange)
                 return@createContext
             }
-            if (!allowApiV1Read(exchange, "/orders/{orderId}")) {
+            if (!allowLegacyRoute(exchange) || !allowApiV1Read(exchange, "/orders/{orderId}")) {
                 return@createContext
             }
 
@@ -875,7 +884,7 @@ class PlatformHttpServer(
                 adminSessionAuth.methodNotAllowed(exchange)
                 return@createContext
             }
-            if (!allowApiV1Read(exchange, "/orders")) {
+            if (!allowLegacyRoute(exchange) || !allowApiV1Read(exchange, "/orders")) {
                 return@createContext
             }
             adminSessionAuth.writeJson(exchange, 200, api.orders())
@@ -1081,7 +1090,7 @@ class PlatformHttpServer(
                 adminSessionAuth.methodNotAllowed(exchange)
                 return@createContext
             }
-            if (!allowApiV1Read(exchange, "/trades")) {
+            if (!allowLegacyRoute(exchange) || !allowApiV1Read(exchange, "/trades")) {
                 return@createContext
             }
             val limit = boundedQueryLimit(exchange.queryValue("limit"), defaultValue = 50)
@@ -1093,7 +1102,7 @@ class PlatformHttpServer(
                 adminSessionAuth.methodNotAllowed(exchange)
                 return@createContext
             }
-            if (!allowApiV1Read(exchange, "/events")) {
+            if (!allowLegacyRoute(exchange) || !allowApiV1Read(exchange, "/events")) {
                 return@createContext
             }
             val limit = boundedQueryLimit(exchange.queryValue("limit"), defaultValue = 50)
@@ -1105,6 +1114,7 @@ class PlatformHttpServer(
                 adminSessionAuth.methodNotAllowed(exchange)
                 return@createContext
             }
+            if (!allowLegacyRoute(exchange)) return@createContext
 
             val path = exchange.requestURI.path.removePrefix("/traces/")
             if (!path.endsWith("/events")) {
@@ -1772,12 +1782,12 @@ class PlatformHttpServer(
             adminSessionAuth.writeJson(exchange, 403, simpleErrorJson("orders go through the log; use /api/v1${exchange.requestURI.path}"))
             return false
         }
-        return allowLegacyMutationRoute(exchange)
+        return allowLegacyRoute(exchange)
     }
 
-    private fun allowLegacyMutationRoute(exchange: HttpExchange): Boolean {
+    private fun allowLegacyRoute(exchange: HttpExchange): Boolean {
         if (!legacyMutationRoutesEnabled) {
-            adminSessionAuth.writeJson(exchange, 403, simpleErrorJson("legacy mutation route disabled"))
+            adminSessionAuth.writeJson(exchange, 403, simpleErrorJson("legacy route disabled"))
             return false
         }
         when (internalHttpExposureMode) {
@@ -1792,7 +1802,7 @@ class PlatformHttpServer(
                         exchange,
                         403,
                         JsonCodec.writeObject(
-                            "error" to "legacy mutation route requires loopback access",
+                            "error" to "legacy route requires loopback access",
                             "mode" to "local"
                         )
                     )
@@ -1807,7 +1817,7 @@ class PlatformHttpServer(
                 exchange,
                 403,
                 JsonCodec.writeObject(
-                    "error" to "legacy mutation route requires internal marker",
+                    "error" to "legacy route requires internal marker",
                     "header" to LEGACY_INTERNAL_ROUTE_HEADER
                 )
             )
