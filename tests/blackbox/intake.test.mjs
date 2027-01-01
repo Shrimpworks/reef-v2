@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import net from 'node:net'
 import { after, before, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 const intake = process.env.INTAKE_URL ?? 'http://localhost:8080'
 const enginePort = Number(process.env.ENGINE_PORT ?? 9081)
@@ -210,7 +211,12 @@ test('after a lost engine reply, a retry reports what really happened', { timeou
   cutConnections()
   assert.ok(!lost.json?.accepted && !lost.json?.rejected, `intake claimed an outcome: ${lost.text}`)
 
-  const retry = await m.submit(sell, key)
+  // Intake may not have noticed the cut yet and send a retry into it. It then says 503, and a client tries again.
+  let retry = await m.submit(sell, key)
+  for (let again = 0; again < 10 && retry.status === 503; again++) {
+    await sleep(100)
+    retry = await m.submit(sell, key)
+  }
   accepted(retry)
 
   // The order really is in the book.
