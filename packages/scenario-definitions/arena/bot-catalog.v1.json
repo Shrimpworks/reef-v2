@@ -1,0 +1,526 @@
+{
+  "schemaVersion": "reef.arena.botCatalog.v1",
+  "catalogId": "builtin-phase-1",
+  "version": "2026-07-07",
+  "bots": [
+    {
+      "botId": "builtin-mm-simple",
+      "displayName": "Blue Saber Trading",
+      "versionId": "local-1",
+      "runnerKey": "simple",
+      "role": "market-maker",
+      "schedulingClass": "house_responsive",
+      "entryPath": "packages/bot-sdk/examples/simple-market-maker.ts",
+      "riskProfile": "house_liquidity",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/builtin-mm-simple",
+        "values": {
+          "instrumentId": "AAPL",
+          "orderSize": 10,
+          "spread": 0.2
+        }
+      },
+      "scoreEligible": false,
+      "publicLeaderboard": false
+    },
+    {
+      "botId": "builtin-mm-lifecycle-safe",
+      "displayName": "Twin Sun Liquidity",
+      "versionId": "local-1",
+      "runnerKey": "lifecycle",
+      "role": "market-maker",
+      "schedulingClass": "house_responsive",
+      "entryPath": "packages/bot-sdk/examples/lifecycle-safe-market-maker.ts",
+      "riskProfile": "house_liquidity",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/builtin-mm-lifecycle-safe",
+        "values": {
+          "instrumentId": "AAPL",
+          "orderSize": 10,
+          "spread": 0.2
+        }
+      },
+      "scoreEligible": false,
+      "publicLeaderboard": false
+    },
+    {
+      "botId": "builtin-mm-refreshing",
+      "displayName": "Red Five Markets",
+      "versionId": "local-1",
+      "runnerKey": "refreshing",
+      "role": "market-maker",
+      "schedulingClass": "house_responsive",
+      "entryPath": "packages/bot-sdk/examples/refreshing-market-maker.ts",
+      "riskProfile": "house_liquidity",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/builtin-mm-refreshing",
+        "values": {
+          "instrumentId": "AAPL",
+          "orderSize": 10,
+          "spread": 0.2,
+          "quoteTtlMs": 1000,
+          "replacementCooldownMs": 1000,
+          "cancelSuppressMs": 300000,
+          "maxCancelsPerTick": 1
+        }
+      },
+      "scoreEligible": false,
+      "publicLeaderboard": false
+    },
+    {
+      "botId": "builtin-mm-msft-lifecycle",
+      "displayName": "Echo Base Markets",
+      "versionId": "local-1",
+      "runnerKey": "lifecycle",
+      "role": "market-maker",
+      "schedulingClass": "house_responsive",
+      "entryPath": "packages/bot-sdk/examples/lifecycle-safe-market-maker.ts",
+      "riskProfile": "house_liquidity",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/builtin-mm-msft-lifecycle",
+        "values": {
+          "instrumentId": "MSFT",
+          "orderSize": 10,
+          "spread": 0.4
+        }
+      },
+      "scoreEligible": false,
+      "publicLeaderboard": false
+    },
+    {
+      "botId": "builtin-mm-nvda-lifecycle",
+      "displayName": "Nova Squadron Liquidity",
+      "versionId": "local-1",
+      "runnerKey": "lifecycle",
+      "role": "market-maker",
+      "schedulingClass": "house_responsive",
+      "entryPath": "packages/bot-sdk/examples/lifecycle-safe-market-maker.ts",
+      "riskProfile": "house_liquidity",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/builtin-mm-nvda-lifecycle",
+        "values": {
+          "instrumentId": "NVDA",
+          "orderSize": 10,
+          "spread": 1
+        }
+      },
+      "scoreEligible": false,
+      "publicLeaderboard": false
+    },
+    {
+      "botId": "builtin-mm-tsla-lifecycle",
+      "displayName": "Binary Sunset Markets",
+      "versionId": "local-1",
+      "runnerKey": "lifecycle",
+      "role": "market-maker",
+      "schedulingClass": "house_responsive",
+      "entryPath": "packages/bot-sdk/examples/lifecycle-safe-market-maker.ts",
+      "riskProfile": "house_liquidity",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/builtin-mm-tsla-lifecycle",
+        "values": {
+          "instrumentId": "TSLA",
+          "orderSize": 10,
+          "spread": 0.5
+        }
+      },
+      "scoreEligible": false,
+      "publicLeaderboard": false
+    },
+    {
+      "botId": "builtin-mm-amzn-lifecycle",
+      "displayName": "Outer Rim Liquidity",
+      "versionId": "local-1",
+      "runnerKey": "lifecycle",
+      "role": "market-maker",
+      "schedulingClass": "house_responsive",
+      "entryPath": "packages/bot-sdk/examples/lifecycle-safe-market-maker.ts",
+      "riskProfile": "house_liquidity",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/builtin-mm-amzn-lifecycle",
+        "values": {
+          "instrumentId": "AMZN",
+          "orderSize": 10,
+          "spread": 0.3
+        }
+      },
+      "scoreEligible": false,
+      "publicLeaderboard": false
+    },
+    {
+      "botId": "builtin-npc-momentum",
+      "displayName": "Kessel Momentum",
+      "versionId": "local-1",
+      "runnerKey": "multi-symbol",
+      "role": "npc",
+      "schedulingClass": "npc_tick",
+      "entryPath": "packages/bot-sdk/examples/multi-symbol-strategy-bot.ts",
+      "riskProfile": "npc_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/builtin-npc-momentum",
+        "values": {
+          "orderSize": 10
+        }
+      },
+      "scoreEligible": false,
+      "publicLeaderboard": false
+    },
+    {
+      "botId": "builtin-npc-taker-aapl",
+      "displayName": "AAPL Rogue Taker",
+      "versionId": "local-1",
+      "runnerKey": "aggressive-taker",
+      "role": "npc",
+      "actorProfileRef": "npc-bad-aggressive-retail",
+      "schedulingClass": "npc_tick",
+      "entryPath": "packages/bot-sdk/examples/configurable-aggressive-taker-bot.ts",
+      "riskProfile": "npc_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/builtin-npc-taker-aapl",
+        "values": {
+          "instrumentId": "AAPL",
+          "side": "ALTERNATE",
+          "orderSize": 1,
+          "crossOffset": 0.01,
+          "startAfterTicks": 5
+        }
+      },
+      "scoreEligible": false,
+      "publicLeaderboard": false
+    },
+    {
+      "botId": "builtin-npc-taker-msft",
+      "displayName": "MSFT Rogue Taker",
+      "versionId": "local-1",
+      "runnerKey": "aggressive-taker",
+      "role": "npc",
+      "actorProfileRef": "npc-bad-aggressive-retail",
+      "schedulingClass": "npc_tick",
+      "entryPath": "packages/bot-sdk/examples/configurable-aggressive-taker-bot.ts",
+      "riskProfile": "npc_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/builtin-npc-taker-msft",
+        "values": {
+          "instrumentId": "MSFT",
+          "side": "ALTERNATE",
+          "orderSize": 1,
+          "crossOffset": 0.01,
+          "startAfterTicks": 5
+        }
+      },
+      "scoreEligible": false,
+      "publicLeaderboard": false
+    },
+    {
+      "botId": "builtin-npc-taker-nvda",
+      "displayName": "NVDA Rogue Taker",
+      "versionId": "local-1",
+      "runnerKey": "aggressive-taker",
+      "role": "npc",
+      "actorProfileRef": "npc-bad-aggressive-retail",
+      "schedulingClass": "npc_tick",
+      "entryPath": "packages/bot-sdk/examples/configurable-aggressive-taker-bot.ts",
+      "riskProfile": "npc_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/builtin-npc-taker-nvda",
+        "values": {
+          "instrumentId": "NVDA",
+          "side": "ALTERNATE",
+          "orderSize": 1,
+          "crossOffset": 0.01,
+          "startAfterTicks": 5
+        }
+      },
+      "scoreEligible": false,
+      "publicLeaderboard": false
+    },
+    {
+      "botId": "builtin-npc-taker-tsla",
+      "displayName": "TSLA Rogue Taker",
+      "versionId": "local-1",
+      "runnerKey": "aggressive-taker",
+      "role": "npc",
+      "actorProfileRef": "npc-bad-aggressive-retail",
+      "schedulingClass": "npc_tick",
+      "entryPath": "packages/bot-sdk/examples/configurable-aggressive-taker-bot.ts",
+      "riskProfile": "npc_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/builtin-npc-taker-tsla",
+        "values": {
+          "instrumentId": "TSLA",
+          "side": "ALTERNATE",
+          "orderSize": 1,
+          "crossOffset": 0.01,
+          "startAfterTicks": 5
+        }
+      },
+      "scoreEligible": false,
+      "publicLeaderboard": false
+    },
+    {
+      "botId": "builtin-npc-taker-amzn",
+      "displayName": "AMZN Rogue Taker",
+      "versionId": "local-1",
+      "runnerKey": "aggressive-taker",
+      "role": "npc",
+      "actorProfileRef": "npc-bad-aggressive-retail",
+      "schedulingClass": "npc_tick",
+      "entryPath": "packages/bot-sdk/examples/configurable-aggressive-taker-bot.ts",
+      "riskProfile": "npc_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/builtin-npc-taker-amzn",
+        "values": {
+          "instrumentId": "AMZN",
+          "side": "ALTERNATE",
+          "orderSize": 1,
+          "crossOffset": 0.01,
+          "startAfterTicks": 5
+        }
+      },
+      "scoreEligible": false,
+      "publicLeaderboard": false
+    },
+    {
+      "botId": "custom-technical-indicator",
+      "displayName": "Twin Ion Quant",
+      "versionId": "local-1",
+      "runnerKey": "technical",
+      "role": "competitor",
+      "entryPath": "packages/bot-sdk/examples/technical-indicator-strategy-bot.ts",
+      "riskProfile": "competitor_standard",
+      "scoreEligible": true,
+      "publicLeaderboard": true
+    },
+    {
+      "botId": "custom-passive-aapl-buy",
+      "displayName": "AAPL Blue Bid",
+      "versionId": "local-1",
+      "runnerKey": "passive",
+      "role": "competitor",
+      "entryPath": "packages/bot-sdk/examples/configurable-passive-strategy-bot.ts",
+      "riskProfile": "competitor_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/custom-passive-aapl-buy",
+        "values": {
+          "instrumentId": "AAPL",
+          "side": "BUY",
+          "orderSize": 1,
+          "priceOffset": 0.1
+        }
+      },
+      "scoreEligible": true,
+      "publicLeaderboard": true
+    },
+    {
+      "botId": "custom-passive-aapl-sell",
+      "displayName": "AAPL Red Offer",
+      "versionId": "local-1",
+      "runnerKey": "passive",
+      "role": "competitor",
+      "entryPath": "packages/bot-sdk/examples/configurable-passive-strategy-bot.ts",
+      "riskProfile": "competitor_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/custom-passive-aapl-sell",
+        "values": {
+          "instrumentId": "AAPL",
+          "side": "SELL",
+          "orderSize": 1,
+          "priceOffset": 0.1
+        }
+      },
+      "scoreEligible": true,
+      "publicLeaderboard": true
+    },
+    {
+      "botId": "custom-passive-msft-buy",
+      "displayName": "MSFT Blue Bid",
+      "versionId": "local-1",
+      "runnerKey": "passive",
+      "role": "competitor",
+      "entryPath": "packages/bot-sdk/examples/configurable-passive-strategy-bot.ts",
+      "riskProfile": "competitor_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/custom-passive-msft-buy",
+        "values": {
+          "instrumentId": "MSFT",
+          "side": "BUY",
+          "orderSize": 1,
+          "priceOffset": 0.2
+        }
+      },
+      "scoreEligible": true,
+      "publicLeaderboard": true
+    },
+    {
+      "botId": "custom-passive-msft-sell",
+      "displayName": "MSFT Red Offer",
+      "versionId": "local-1",
+      "runnerKey": "passive",
+      "role": "competitor",
+      "entryPath": "packages/bot-sdk/examples/configurable-passive-strategy-bot.ts",
+      "riskProfile": "competitor_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/custom-passive-msft-sell",
+        "values": {
+          "instrumentId": "MSFT",
+          "side": "SELL",
+          "orderSize": 1,
+          "priceOffset": 0.2
+        }
+      },
+      "scoreEligible": true,
+      "publicLeaderboard": true
+    },
+    {
+      "botId": "custom-passive-nvda-buy",
+      "displayName": "NVDA Blue Bid",
+      "versionId": "local-1",
+      "runnerKey": "passive",
+      "role": "competitor",
+      "entryPath": "packages/bot-sdk/examples/configurable-passive-strategy-bot.ts",
+      "riskProfile": "competitor_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/custom-passive-nvda-buy",
+        "values": {
+          "instrumentId": "NVDA",
+          "side": "BUY",
+          "orderSize": 1,
+          "priceOffset": 0.5
+        }
+      },
+      "scoreEligible": true,
+      "publicLeaderboard": true
+    },
+    {
+      "botId": "custom-passive-nvda-sell",
+      "displayName": "NVDA Red Offer",
+      "versionId": "local-1",
+      "runnerKey": "passive",
+      "role": "competitor",
+      "entryPath": "packages/bot-sdk/examples/configurable-passive-strategy-bot.ts",
+      "riskProfile": "competitor_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/custom-passive-nvda-sell",
+        "values": {
+          "instrumentId": "NVDA",
+          "side": "SELL",
+          "orderSize": 1,
+          "priceOffset": 0.5
+        }
+      },
+      "scoreEligible": true,
+      "publicLeaderboard": true
+    },
+    {
+      "botId": "custom-passive-tsla-buy",
+      "displayName": "TSLA Blue Bid",
+      "versionId": "local-1",
+      "runnerKey": "passive",
+      "role": "competitor",
+      "entryPath": "packages/bot-sdk/examples/configurable-passive-strategy-bot.ts",
+      "riskProfile": "competitor_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/custom-passive-tsla-buy",
+        "values": {
+          "instrumentId": "TSLA",
+          "side": "BUY",
+          "orderSize": 1,
+          "priceOffset": 0.25
+        }
+      },
+      "scoreEligible": true,
+      "publicLeaderboard": true
+    },
+    {
+      "botId": "custom-passive-tsla-sell",
+      "displayName": "TSLA Red Offer",
+      "versionId": "local-1",
+      "runnerKey": "passive",
+      "role": "competitor",
+      "entryPath": "packages/bot-sdk/examples/configurable-passive-strategy-bot.ts",
+      "riskProfile": "competitor_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/custom-passive-tsla-sell",
+        "values": {
+          "instrumentId": "TSLA",
+          "side": "SELL",
+          "orderSize": 1,
+          "priceOffset": 0.25
+        }
+      },
+      "scoreEligible": true,
+      "publicLeaderboard": true
+    },
+    {
+      "botId": "custom-passive-amzn-buy",
+      "displayName": "AMZN Blue Bid",
+      "versionId": "local-1",
+      "runnerKey": "passive",
+      "role": "competitor",
+      "entryPath": "packages/bot-sdk/examples/configurable-passive-strategy-bot.ts",
+      "riskProfile": "competitor_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/custom-passive-amzn-buy",
+        "values": {
+          "instrumentId": "AMZN",
+          "side": "BUY",
+          "orderSize": 1,
+          "priceOffset": 0.15
+        }
+      },
+      "scoreEligible": true,
+      "publicLeaderboard": true
+    },
+    {
+      "botId": "custom-passive-amzn-sell",
+      "displayName": "AMZN Red Offer",
+      "versionId": "local-1",
+      "runnerKey": "passive",
+      "role": "competitor",
+      "entryPath": "packages/bot-sdk/examples/configurable-passive-strategy-bot.ts",
+      "riskProfile": "competitor_standard",
+      "runtimeConfig": {
+        "secretPath": "secret/bots/local/custom-passive-amzn-sell",
+        "values": {
+          "instrumentId": "AMZN",
+          "side": "SELL",
+          "orderSize": 1,
+          "priceOffset": 0.15
+        }
+      },
+      "scoreEligible": true,
+      "publicLeaderboard": true
+    },
+    {
+      "botId": "custom-too-many-orders",
+      "displayName": "Thermal Exhaust Stressor",
+      "versionId": "local-1",
+      "runnerKey": "too-many-orders",
+      "role": "competitor",
+      "entryPath": "packages/bot-sdk/test-fixtures/bad-bots/too-many-orders-bot.ts",
+      "riskProfile": "competitor_standard",
+      "scoreEligible": true,
+      "publicLeaderboard": false
+    }
+  ],
+  "riskProfiles": {
+    "house_liquidity": {
+      "assetLedgerMode": "bypass",
+      "maxActionsPerTick": 10,
+      "maxOpenOrdersPerInstrument": 50,
+      "maxTickLatencyMs": 50
+    },
+    "npc_standard": {
+      "assetLedgerMode": "tracked",
+      "maxActionsPerTick": 5,
+      "maxOpenOrdersPerInstrument": 10,
+      "maxTickLatencyMs": 50
+    },
+    "competitor_standard": {
+      "assetLedgerMode": "tracked",
+      "maxActionsPerTick": 5,
+      "maxOpenOrdersPerInstrument": 10,
+      "maxTickLatencyMs": 50
+    }
+  }
+}
