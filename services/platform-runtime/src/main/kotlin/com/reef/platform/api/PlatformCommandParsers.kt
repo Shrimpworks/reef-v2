@@ -179,8 +179,9 @@ object PlatformCommandParsers {
         )
     }
 
-    fun submitOrder(body: String): SubmitOrderCommand {
-        val json = JsonCodec.parseObject(body)
+    fun submitOrder(body: String): SubmitOrderCommand = submitOrder(JsonCodec.parseObject(body))
+
+    fun submitOrder(json: JsonDocument): SubmitOrderCommand {
         return SubmitOrderCommand(
             commandId = json.string("commandId"),
             traceId = json.string("traceId"),
@@ -204,8 +205,9 @@ object PlatformCommandParsers {
         )
     }
 
-    fun cancelOrder(body: String): CancelOrderCommand {
-        val json = JsonCodec.parseObject(body)
+    fun cancelOrder(body: String): CancelOrderCommand = cancelOrder(JsonCodec.parseObject(body))
+
+    fun cancelOrder(json: JsonDocument): CancelOrderCommand {
         return CancelOrderCommand(
             commandId = json.string("commandId"),
             traceId = json.string("traceId"),
@@ -223,8 +225,9 @@ object PlatformCommandParsers {
         )
     }
 
-    fun modifyOrder(body: String): ModifyOrderCommand {
-        val json = JsonCodec.parseObject(body)
+    fun modifyOrder(body: String): ModifyOrderCommand = modifyOrder(JsonCodec.parseObject(body))
+
+    fun modifyOrder(json: JsonDocument): ModifyOrderCommand {
         return ModifyOrderCommand(
             commandId = json.string("commandId"),
             traceId = json.string("traceId"),

@@ -101,6 +101,10 @@ External boundary config:
 - `EXTERNAL_API_IDEMPOTENCY_STORE=inmemory|postgres` (default `inmemory`)
 - `EXTERNAL_API_COMMAND_CAPTURE_MODE=postgres|inmemory|disabled` (default `postgres`)
 - `EXTERNAL_API_COMMAND_PROCESSING_MODE=sync-result|stream-ack` (default `sync-result`, which waits for the engine; `stream-ack` is the fast path and requires the configured JetStream or Kafka-compatible durable provider)
+  Both make the same checks. On the fast path, a command whose actor lacks the permission gets 403 `AUTHORIZATION_ERROR`,
+  and an order naming an instrument, participant or account that does not exist gets 400 `REFERENCE_DATA_ERROR`, before
+  anything reaches the log. Repeating an accepted command still gets 202. These refusals are stored only with
+  `EXTERNAL_API_BOUNDARY_REJECTION_LOG=postgres`, or `auto` when a risk control uses Postgres.
 - `RUNTIME_PERSISTENCE=inmemory|postgres|noop` (`noop` is benchmark-only: keeps reference/auth setup data but drops command outcomes, orders, trades, events, canonical facts, and projections)
 - `STREAM_ACK_INTAKE_STORE=postgres|inmemory` selects stream-ack idempotency/intake reservation storage. For no-DB long soaks with `inmemory`, keep `STREAM_ACK_INMEMORY_INTAKE_MAX_ENTRIES` positive to bound replay-window memory and use `STREAM_ACK_INMEMORY_INTAKE_SHARDS` to reduce monitor contention.
 - `STREAM_ACK_PUBLISHER=stream|log|noop` selects the stream-ack publisher override. `noop` is benchmark-only and must not be used for durable acceptance claims because the response no longer proves broker append.

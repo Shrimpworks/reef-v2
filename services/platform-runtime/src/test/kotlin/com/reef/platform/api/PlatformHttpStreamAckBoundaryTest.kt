@@ -220,6 +220,7 @@ class PlatformHttpStreamAckBoundaryTest : PlatformHttpBoundaryTestSupport() {
     fun hotPathRejectsWrongInstrumentQuoteBeforeReserveOrPublish() {
         val persistence = InMemoryRuntimePersistence()
         seedOrderReferenceData(persistence)
+        seedOrderAuthorization(persistence, "bot-capture-1")
         val publisher = RecordingStreamCommandPublisher()
         val intake = InMemoryStreamCommandIntakeStore()
         val server = PlatformHttpServer(port = 0,

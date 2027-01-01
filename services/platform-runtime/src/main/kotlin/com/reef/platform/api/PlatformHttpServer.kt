@@ -1923,13 +1923,13 @@ class PlatformHttpServer(
             return
         }
 
-        if (route == "/api/v1/orders/submit" && !api.instrumentCurrencyMatches(body)) {
-            adminSessionAuth.writeJson(exchange, 400, boundary.toErrorJson(BoundaryError(400, "CURRENCY_MISMATCH", "currency differs from instrument quote currency"), correlationId))
+        if (commandProcessingMode == CommandProcessingMode.StreamAck) {
+            handleStreamAckMutation(exchange, route, clientId, participantId(exchange.requestHeaders), idempotencyKey, correlationId, body)
             return
         }
 
-        if (commandProcessingMode == CommandProcessingMode.StreamAck) {
-            handleStreamAckMutation(exchange, route, clientId, participantId(exchange.requestHeaders), idempotencyKey, correlationId, body)
+        if (route == "/api/v1/orders/submit" && !api.instrumentCurrencyMatches(body)) {
+            adminSessionAuth.writeJson(exchange, 400, boundary.toErrorJson(BoundaryError(400, "CURRENCY_MISMATCH", "currency differs from instrument quote currency"), correlationId))
             return
         }
 
@@ -2064,6 +2064,12 @@ class PlatformHttpServer(
         if (commandProcessingMode == CommandProcessingMode.StreamAck) {
             return handleStreamAckMutationResponse(route, clientId, participantId, idempotencyKey, correlationId, body)
                 .get()
+        }
+
+        if (route == "/api/v1/orders/submit" && !api.instrumentCurrencyMatches(body)) {
+            return PlatformHotPathResponse(
+                400, boundary.toErrorJson(BoundaryError(400, "CURRENCY_MISMATCH", "currency differs from instrument quote currency"), correlationId)
+            )
         }
 
         val riskRequest = accountRiskRequest(clientId, route, idempotencyKey, correlationId, body, null, prepared.parsedBody)
@@ -2241,12 +2247,6 @@ class PlatformHttpServer(
             )
         }
 
-        if (route == "/api/v1/orders/submit" && !api.instrumentCurrencyMatches(body)) {
-            return PreparedApiV1MutationResult.Rejected(PlatformHotPathResponse(
-                400, boundary.toErrorJson(BoundaryError(400, "CURRENCY_MISMATCH", "currency differs from instrument quote currency"), correlationId)
-            ))
-        }
-
         return PreparedApiV1MutationResult.Prepared(
             PreparedApiV1Mutation(
                 route = route,
@@ -2314,7 +2314,8 @@ class PlatformHttpServer(
             is EitherBoundaryError.Envelope -> envelopeResult.envelope
         }
 
-        val riskRequest = accountRiskRequest(clientId, route, idempotencyKey, correlationId, body, envelope)
+        val json = JsonCodec.parseObject(body)
+        val riskRequest = accountRiskRequest(clientId, route, idempotencyKey, correlationId, body, envelope, json)
         val breakerViolation = HotPathMetrics.time("api.streamAck.commandCircuitBreaker") {
             commandCircuitBreakerViolation(riskRequest)
         }
@@ -2369,6 +2370,19 @@ class PlatformHttpServer(
 
         val initialReference = envelope.reference(streamCommandConfig.streamName)
         val reservation = try {
+            val refusal = HotPathMetrics.time("api.streamAck.refusal") {
+                api.refusal(route, json)
+            }
+            // A repeat was allowed the first time and may be in the log, so it gets the first answer.
+            if (refusal != null && !isReserved(intakeStore, initialReference)) {
+                val unauthorized = refusal.code == "AUTHORIZATION_ERROR"
+                val violation = BoundaryError(if (unauthorized) 403 else 400, refusal.code, refusal.reason)
+                recordGuardrailRejection(if (unauthorized) "authorization" else "reference-data", riskRequest, violation)
+                return completedStreamAckResponse(
+                    started,
+                    PlatformHotPathResponse(violation.status, boundary.toErrorJson(violation, correlationId))
+                )
+            }
             HotPathMetrics.time("api.streamAck.reserve") {
                 intakeStore.reserve(envelope, initialReference)
             }
@@ -2438,6 +2452,12 @@ class PlatformHttpServer(
         }.whenComplete { _, _ ->
             HotPathMetrics.record("api.streamAck.total", System.nanoTime() - started)
         }
+    }
+
+    private fun isReserved(store: StreamCommandIntakeStore, request: StreamCommandReference): Boolean {
+        val reserved = store.findByCommandId(request.commandId) ?: return false
+        return reserved.clientId == request.clientId && reserved.route == request.route &&
+            reserved.idempotencyKey == request.idempotencyKey
     }
 
     private fun publishResponseFuture(
@@ -2567,6 +2587,9 @@ class PlatformHttpServer(
     ): Pair<String, String> {
         if (guardrailType == "instrument-price-collar") {
             return "INSTRUMENT" to request.instrumentId
+        }
+        if (guardrailType == "authorization") {
+            return "ACTOR" to request.actorId
         }
         val match = Regex("for ([A-Z_]+):([^:]+)(:|$)").find(error.message)
         if (match != null) {

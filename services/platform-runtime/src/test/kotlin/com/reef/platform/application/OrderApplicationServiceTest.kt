@@ -25,6 +25,7 @@ import com.reef.platform.infrastructure.persistence.RuntimePersistence
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OrderApplicationServiceTest {
@@ -302,6 +303,26 @@ class OrderApplicationServiceTest {
 
         assertNotNull(accepted.accepted)
         assertEquals(1, gateway.submitCalls)
+    }
+
+    /** Callers choose the names that are looked up, so what is remembered needs a limit. */
+    @Test
+    fun namesThatDoNotExistDoNotPileUpInMemory() {
+        val persistence = CountingRuntimePersistence()
+        val service = OrderApplicationService(RecordingEngineGateway(), persistence, 60_000L, 60_000L, clockMillis = { 0L })
+        seedReferenceData(service)
+        seedOrderAuthorization(service, "trader")
+        val order = submitCommand("cmd", "ord", "trader")
+        assertNull(service.refusal(order))
+        repeat(25_000) {
+            assertEquals("AUTHORIZATION_ERROR", service.refusal(order.copy(actorId = "unknown-$it"))?.code)
+            assertEquals("REFERENCE_DATA_ERROR", service.refusal(order.copy(accountId = "unknown-$it"))?.code)
+        }
+        listOf("actorRoleCache", "referenceDataCache").forEach { name ->
+            val cache = OrderApplicationService::class.java.getDeclaredField(name).apply { isAccessible = true }.get(service) as Map<*, *>
+            assertTrue(cache.size <= 10_000, "$name holds ${cache.size}")
+        }
+        assertNull(service.refusal(order))
     }
 
     @Test

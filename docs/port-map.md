@@ -10,7 +10,7 @@ and its tests run on 31 December 2026. "Read" means judged from the code only.
 | Piece | Work needed | Basis |
 |---|---|---|
 | Order book (`internal/book`) | None expected | Tested: passes on its own |
-| Intake, streaming path and log | None to keep its speed. It skips the role and reference-data checks, which have to be added | Tested: see [throughput](throughput.md) |
+| Intake, streaming path and log | None to keep its speed. In v1 it skipped the role and reference-data checks; they are added | Tested: see [throughput](throughput.md) |
 | Engine service (`internal/app`) | Remove Calcify hooks; add venue time and trace fields to published results | Tested: all engine tests pass as is, but the core does not build without the Calcify files. Removal looks mechanical (read) |
 | Engine publish and replay (`internal/streamdirect`) | Keep the atomic output-and-position commit and the rebuild that fails closed; wire in snapshots later | Read |
 | Deterministic ids, checksummed batches | Keep | Read |

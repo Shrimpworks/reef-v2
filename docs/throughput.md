@@ -61,6 +61,23 @@ Three runs each left room for doubt, so there are six, half of them with the ord
 averages are 2% apart, inside the spread. The engine alone (`BenchmarkLaneProcessOnce`, median of
 five) does 31,993 order pairs a second before and 32,219 after. Nothing failed or went missing.
 
+**Checking roles and reference data on the fast path** (same method, later the same day). The machine had
+become slower: this morning's version, run again as it was, reached 4,288 where it had reached 7,228. So
+compare these only with each other. The order was before, after, after, before, before, after.
+
+| | Run 1 | Run 2 | Run 3 | Average |
+|---|---|---|---|---|
+| Before, roles and accounts in memory | 4,096 | 3,572 | 4,050 | 3,906 |
+| After, roles and accounts in memory | 3,872 | 3,817 | 3,877 | 3,855 |
+| Before, roles and accounts in Postgres | 4,463 | 4,526 | 3,700 | 4,230 |
+| After, roles and accounts in Postgres | 4,655 | 3,988 | 3,798 | 4,147 |
+
+The averages are 1% and 2% apart, inside the spread, so no change. Nothing failed or went missing. In memory
+is how the other runs here work; Postgres is the default in normal use. Inside intake alone, one order takes
+63 to 68 microseconds of processor time after and 67 to 72 before (four runs each, at the same moment). The
+new checks cost a little, and no longer looking at the currency twice saves it again. What was looked up is
+remembered for a second, so the cost grows with the number of traders, not orders; these runs have five.
+
 These are for comparing two versions on one machine. They are not a claim about capacity.
 
 ## Order views

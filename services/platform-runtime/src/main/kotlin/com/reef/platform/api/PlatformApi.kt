@@ -3,6 +3,7 @@ package com.reef.platform.api
 import com.reef.platform.domain.RuntimeOrderIdentity
 import com.reef.platform.application.OrderApplicationService
 import com.reef.platform.domain.CancelOrderCommand
+import com.reef.platform.domain.EngineOrderRejected
 import com.reef.platform.domain.ExecutionCreated
 import com.reef.platform.domain.IntradayBar
 import com.reef.platform.domain.ModifyOrderCommand
@@ -45,6 +46,14 @@ class PlatformApi(
     private val defaultMarketDataProjectionName = "market-data-top-of-book"
 
     fun instrumentCurrencyMatches(body: String): Boolean = orderService.instrumentCurrencyMatches(PlatformCommandParsers.submitOrder(body))
+
+    fun refusal(route: String, command: JsonDocument): EngineOrderRejected? = when (route) {
+        "/api/v1/orders/submit" -> orderService.refusal(PlatformCommandParsers.submitOrder(command))
+        "/api/v1/orders/cancel" -> orderService.refusal(PlatformCommandParsers.cancelOrder(command))
+        "/api/v1/orders/modify" -> orderService.refusal(PlatformCommandParsers.modifyOrder(command))
+        else -> error("no checks for $route")
+    }
+
     internal fun bindCapturedCommandPayloadLookup(lookup: (String) -> String?) {
         orderService.bindCapturedCommandPayloadLookup(lookup)
     }

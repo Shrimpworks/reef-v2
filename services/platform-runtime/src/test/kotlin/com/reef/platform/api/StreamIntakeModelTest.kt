@@ -1,6 +1,7 @@
 package com.reef.platform.api
 
 import com.reef.platform.application.OrderApplicationService
+import com.reef.platform.domain.RoleDefinition
 import com.reef.platform.infrastructure.persistence.InMemoryRuntimePersistence
 import com.sun.net.httpserver.Headers
 import java.util.concurrent.CompletableFuture
@@ -47,12 +48,18 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
         }
     }
 
-    private fun intake(stream: Stream, store: StreamCommandIntakeStore): (String, String, String, String) -> PlatformHotPathResponse? {
-        val persistence = InMemoryRuntimePersistence().also { seedOrderReferenceData(it) }
+    private fun intake(
+        stream: Stream,
+        store: StreamCommandIntakeStore,
+        orders: OrderApplicationService = OrderApplicationService(EchoOrderEngineGateway(), InMemoryRuntimePersistence().also {
+            seedOrderReferenceData(it)
+            seedOrderAuthorization(it, "bot-capture-1")
+        })
+    ): (String, String, String, String) -> PlatformHotPathResponse? {
         val server = PlatformHttpServer(
             port = 0,
             runtimeRole = PlatformRuntimeRole.Api,
-            api = PlatformApi(OrderApplicationService(EchoOrderEngineGateway(), persistence)),
+            api = PlatformApi(orders),
             boundary = ExternalApiBoundary(),
             idempotencyStore = InMemoryIdempotencyStore(),
             idempotencyRetentionPolicy = DefaultIdempotencyRetentionPolicy(),
@@ -80,6 +87,9 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
         fun find(key: String, commandId: String) =
             entries.find { it.key == key } ?: entries.find { it.commandId == commandId }
 
+        /** The same request again: it was allowed when it first came in, and that stands. */
+        fun isRepeat(key: String, commandId: String) = entries.any { it.key == key && it.commandId == commandId }
+
         fun remember(entry: Entry) {
             entries.add(entry)
             if (limit > 0 && entries.size > limit) entries.removeAt(0)
@@ -91,13 +101,16 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
     }
 
     @Test
-    fun retriesConflictsAndBrokerFailuresAgreeWithTheModel() {
+    fun retriesConflictsRoleChangesAndBrokerFailuresAgreeWithTheModel() {
         repeat(runs) { seed ->
             val random = Random(seed)
             val limit = listOf(0, 0, 2, 5).random(random)
             val stream = Stream()
-            val send = intake(stream, InMemoryStreamCommandIntakeStore(limit, if (limit == 0) 4 else 1))
+            val persistence = InMemoryRuntimePersistence().also { seedOrderReferenceData(it); seedOrderAuthorization(it, "bot-capture-1") }
+            val orders = OrderApplicationService(EchoOrderEngineGateway(), persistence)
+            val send = intake(stream, InMemoryStreamCommandIntakeStore(limit, if (limit == 0) 4 else 1), orders)
             val model = Model(limit)
+            var allowed = setOf("submit", "cancel", "modify")
             val steps = mutableListOf("remembers ${if (limit == 0) "everything" else "$limit commands"}")
 
             repeat(1 + seed * 40 / runs) {
@@ -105,6 +118,12 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
                     val late = stream.confirm(random.nextInt(stream.unconfirmed.size))
                     model.confirmed(late.commandId)
                     steps.add("the broker confirms ${late.commandId} late")
+                    return@repeat
+                }
+                if (random.nextInt(8) == 0) {
+                    allowed = listOf("submit", "cancel", "modify").filter { random.nextInt(4) != 0 }.toSet()
+                    orders.createRole(RoleDefinition("order_trader", allowed.map { "order.$it" }))
+                    steps.add("the trader may now $allowed")
                     return@repeat
                 }
                 val client = listOf("client-1", "client-2").random(random)
@@ -124,9 +143,11 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
                 val response = send(path, client, key, body)
                 val sent = stream.bodies.size + stream.unconfirmed.size - sentBefore
 
+                val refused = route !in allowed && !model.isRepeat("$client $route $key", commandId)
                 val known = model.find("$client $route $key", commandId)
-                if (known == null) model.remember(Model.Entry("$client $route $key", commandId, body))
+                if (known == null && !refused) model.remember(Model.Entry("$client $route $key", commandId, body))
                 val (status: Int?, publishes: Int) = when {
+                    refused -> 403 to 0
                     known != null && known.body != body -> 409 to 0
                     known != null && known.published -> 202 to 0
                     stream.behaviour == Broker.Confirms -> 202 to 1
@@ -209,7 +230,7 @@ class StreamIntakeModelTest : PlatformHttpBoundaryTestSupport() {
             val response = send("/api/v1/orders/$route", "client-1", "key-$seed", body)!!
             JsonCodec.parseObject(response.body)
             // Two runs can make the same odd command id: 409, or a replay if the rest is the same too.
-            assertTrue(response.status in setOf(202, 400, 409), "seed $seed: ${response.status} ${response.body}\n$body")
+            assertTrue(response.status in setOf(202, 400, 403, 409), "seed $seed: ${response.status} ${response.body}\n$body")
             if (response.status != 202) {
                 assertEquals(before, stream.envelopes.size, "refused but published, seed $seed\n$body")
                 return@repeat

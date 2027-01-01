@@ -942,6 +942,7 @@ class OrderApplicationService(
             return cached.value
         }
         val loaded = runtimePersistence.actorRoleBindings(actorId)
+        actorRoleCache.makeRoom()
         actorRoleCache[actorId] = HotPathCacheEntry(loaded, now + authorizationCacheTtlMs)
         return loaded
     }
@@ -950,6 +951,22 @@ class OrderApplicationService(
         roleCache.clear()
         actorRoleCache.clear()
     }
+
+    /** Why this command may not go to the engine, or null if it may: the checks of the direct route, for the fast path. */
+    fun refusal(command: SubmitOrderCommand): EngineOrderRejected? = with(command) {
+        unauthorized(commandId, orderId, occurredAt, actorId, Permission.ORDER_SUBMIT) ?: validateReferenceData(this)?.rejected
+    }
+
+    fun refusal(command: CancelOrderCommand): EngineOrderRejected? = with(command) {
+        unauthorized(commandId, orderId, occurredAt, actorId, Permission.ORDER_CANCEL)
+    }
+
+    fun refusal(command: ModifyOrderCommand): EngineOrderRejected? = with(command) {
+        unauthorized(commandId, orderId, occurredAt, actorId, Permission.ORDER_MODIFY)
+    }
+
+    private fun unauthorized(commandId: String, orderId: String, occurredAt: String, actorId: String, permission: String) =
+        if (hasPermission(actorId, permission)) null else unauthorizedResult(commandId, orderId, occurredAt, actorId, permission).rejected
 
     fun instrumentCurrencyMatches(command: SubmitOrderCommand): Boolean {
         val validation = cachedReferenceDataValidation(command.instrumentId, command.participantId, command.accountId)
@@ -1043,6 +1060,7 @@ class OrderApplicationService(
             return cached.value
         }
         val loaded = runtimePersistence.validateReferenceData(instrumentId, participantId, accountId)
+        referenceDataCache.makeRoom()
         referenceDataCache[key] = HotPathCacheEntry(loaded, now + referenceDataCacheTtlMs)
         return loaded
     }
@@ -1058,6 +1076,13 @@ private data class ValidatedSubmitContext(
 )
 
 private const val RolesCacheKey = "roles"
+
+// The keys are names that callers send, so any number of them can turn up.
+private const val MaxCacheEntries = 10_000
+
+private fun ConcurrentHashMap<*, *>.makeRoom() {
+    if (size >= MaxCacheEntries) clear()
+}
 
 private data class HotPathCacheEntry<T>(
     val value: T,

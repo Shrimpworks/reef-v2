@@ -232,6 +232,8 @@ The stable fingerprint intentionally excludes wall-clock timestamps and latency 
 
 `cmd/intake-bench` is a narrower accepted-command ingress benchmark. It sends minimal valid `/api/v1/orders/submit` payloads and reports raw accepted RPS, latency percentiles, status-code counts, and errors. It intentionally skips strategy selection, lifecycle state, seeding, trace checks, and tailing so it can separate platform-runtime intake capacity from simulator behavior.
 
+Intake refuses orders from traders it does not know, so run the load tester once first: it sets up the traders, accounts and instrument that this tool uses.
+
 Example:
 
 ```bash
