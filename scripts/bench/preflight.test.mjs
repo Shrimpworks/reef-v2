@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import * as checks from "./lib/checks.mjs";
 import { composeDefaults, parseEnvFile, resolveEnv } from "./lib/env.mjs";
+import { gatherTopics } from "./lib/facts.mjs";
 import { loadProfile, parseProfile } from "./lib/profile.mjs";
 import { PROFILE_FILES, buildStamp, renderTable, runChecks } from "./preflight.mjs";
 
@@ -115,7 +116,7 @@ test("class C: raw compose defaults (nothing set, no launcher) trip every hot-pa
     "env:STREAM_ACK_PARTITION_COUNT", "env:STREAM_ACK_PUBLISH_PIPELINE_ENABLED", "env:MATCHING_ENGINE_KAFKA_MAX_MESSAGE_BYTES"]) assert.ok(failed.includes(id), id);
 });
 
-test("class C: STREAM_ACK_LOG_PROVIDER is forced to redpanda by the nodb launcher", () => {
+test("class C: STREAM_ACK_LOG_PROVIDER is forced to kafka by the nodb launcher", () => {
   const results = evalC({ STREAM_ACK_LOG_PROVIDER: null }, "nodb");
   assert.equal(byId(results, "env:STREAM_ACK_LOG_PROVIDER").status, checks.PASS);
   assert.equal(byId(evalC({ STREAM_ACK_LOG_PROVIDER: null }, "materializer"), "env:STREAM_ACK_LOG_PROVIDER").status, checks.PASS);
@@ -194,16 +195,41 @@ test("class C on a laptop is diagnostic only; a 16 vCPU Linux host matches the c
   assert.equal(checks.checkHostClass(droplet, "c")[0].status, checks.PASS);
 });
 
-test("Redpanda topic checks: no broker is SKIPPED, bad write.caching warns and 1 MiB cap fails, good passes", () => {
+test("Kafka topic checks: no broker is SKIPPED, a 1 MiB cap fails, good passes", () => {
   assert.equal(checks.checkTopics(profiles.c.entries, null)[0].status, checks.SKIPPED);
   assert.equal(checks.checkTopics(profiles.c.entries, [{ name: "unrelated", configs: {} }])[0].status, checks.SKIPPED);
-  const good = [{ name: "REEF_X_COMMANDS", configs: { "write.caching": "false" } }, { name: "REEF_X_EVENTS", configs: { "write.caching": "false", "max.message.bytes": "4194304" } }];
-  assert.deepEqual(checks.checkTopics(profiles.c.entries, good).map((r) => r.status), ["PASS", "PASS", "PASS"]);
-  const bad = [{ name: "REEF_X_EVENTS", configs: { "write.caching": "true", "max.message.bytes": "1048576" } }];
+  const good = [{ name: "REEF_X_COMMANDS", configs: { "max.message.bytes": "1048588" } }, { name: "REEF_X_EVENTS", configs: { "max.message.bytes": "4194304" } }];
+  assert.deepEqual(checks.checkTopics(profiles.c.entries, good).map((r) => r.status), ["PASS"]);
+  const bad = [{ name: "REEF_X_EVENTS", configs: { "max.message.bytes": "1048588" } }];
   const results = checks.checkTopics(profiles.c.entries, bad);
-  assert.deepEqual(results.map((r) => r.status), ["WARN", "FAIL"]);
-  assert.match(results[1].why, /rpk topic alter-config REEF_X_EVENTS --set max.message.bytes=4194304/);
+  assert.deepEqual(results.map((r) => r.status), ["FAIL"]);
+  assert.match(results[0].why, /kafka-configs\.sh .*--entity-name REEF_X_EVENTS --add-config max\.message\.bytes=4194304/);
 
+});
+
+test("topic settings are read from what Kafka prints, defaults included, without its internal topics", () => {
+  // Shortened from `kafka-configs.sh --describe --all --entity-type topics` on apache/kafka:4.4.0.
+  const stdout = `All configs for topic REEF_X_EVENTS are:
+  cleanup.policy=delete sensitive=false synonyms={DEFAULT_CONFIG:log.cleanup.policy=delete}
+  flush.messages=1 sensitive=false synonyms={DYNAMIC_TOPIC_CONFIG:flush.messages=1, DEFAULT_CONFIG:log.flush.interval.messages=9223372036854775807}
+  follower.replication.throttled.replicas= sensitive=false synonyms={}
+  max.message.bytes=4194304 sensitive=false synonyms={DYNAMIC_TOPIC_CONFIG:max.message.bytes=4194304, DEFAULT_CONFIG:message.max.bytes=1048588}
+All configs for topic REEF_X_COMMANDS are:
+  flush.messages=9223372036854775807 sensitive=false synonyms={DEFAULT_CONFIG:log.flush.interval.messages=9223372036854775807}
+  max.message.bytes=1048588 sensitive=false synonyms={DEFAULT_CONFIG:message.max.bytes=1048588}
+All configs for topic __consumer_offsets are:
+  flush.messages=9223372036854775807 sensitive=false synonyms={}
+`;
+  const ran = [];
+  const run = (command, args) => { ran.push([command, ...args].join(" ")); return { status: 0, stdout }; };
+  const topics = gatherTopics(run, [{ name: "reef-postgres" }, { name: "reef-kafka" }]);
+  assert.match(ran[0], /^docker exec reef-kafka /);
+  assert.deepEqual(topics.map((t) => t.name), ["REEF_X_EVENTS", "REEF_X_COMMANDS"]);
+  assert.equal(topics[0].configs["flush.messages"], "1");
+  assert.equal(topics[0].configs["max.message.bytes"], "4194304");
+  assert.equal(topics[1].configs["max.message.bytes"], "1048588");
+  assert.equal(gatherTopics(run, [{ name: "reef-postgres" }]), null);
+  assert.equal(gatherTopics(() => ({ status: 1, stdout: "" }), [{ name: "reef-kafka" }]), null);
 });
 
 test("verdict ordering: FAIL beats blocking SKIPPED beats WARN", () => {

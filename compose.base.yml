@@ -54,7 +54,7 @@ x-platform-runtime-environment: &platform-runtime-environment
   STREAM_ACK_NATS_URL: "${STREAM_ACK_NATS_URL:-nats://nats:4222}"
   STREAM_ACK_LOG_PROVIDER: "${STREAM_ACK_LOG_PROVIDER:-jetstream}"
   STREAM_ACK_PUBLISHER: "${STREAM_ACK_PUBLISHER:-}"
-  STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS: "${STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS:-redpanda:9092}"
+  STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS: "${STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}"
   STREAM_ACK_KAFKA_PUBLISH_MAX_IN_FLIGHT: "${STREAM_ACK_KAFKA_PUBLISH_MAX_IN_FLIGHT:-16384}"
   STREAM_ACK_KAFKA_MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION: "${STREAM_ACK_KAFKA_MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION:-5}"
   STREAM_ACK_KAFKA_LINGER_MS: "${STREAM_ACK_KAFKA_LINGER_MS:-1}"
@@ -227,7 +227,7 @@ services:
       MATCHING_ENGINE_EVENT_SUBJECT_PREFIX: "${MATCHING_ENGINE_EVENT_SUBJECT_PREFIX:-reef.venue.events.v1}"
       STREAM_ACK_LOG_PROVIDER: "${STREAM_ACK_LOG_PROVIDER:-jetstream}"
       STREAM_ACK_NATS_URL: "${STREAM_ACK_NATS_URL:-nats://nats:4222}"
-      STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS: "${STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS:-redpanda:9092}"
+      STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS: "${STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}"
       STREAM_ACK_KAFKA_LINGER_MS: "${STREAM_ACK_KAFKA_LINGER_MS:-1}"
       STREAM_ACK_KAFKA_BATCH_SIZE: "${STREAM_ACK_KAFKA_BATCH_SIZE:-65536}"
       STREAM_ACK_KAFKA_COMPRESSION_TYPE: "${STREAM_ACK_KAFKA_COMPRESSION_TYPE:-lz4}"
@@ -381,7 +381,7 @@ services:
         condition: service_healthy
       matching-engine:
         condition: service_healthy
-      redpanda:
+      kafka:
         condition: service_healthy
   platform-materializer-1:
     <<: *platform-runtime-service
@@ -406,7 +406,7 @@ services:
         condition: service_healthy
       matching-engine:
         condition: service_healthy
-      redpanda:
+      kafka:
         condition: service_healthy
   platform-materializer-2:
     <<: *platform-runtime-service
@@ -431,7 +431,7 @@ services:
         condition: service_healthy
       matching-engine:
         condition: service_healthy
-      redpanda:
+      kafka:
         condition: service_healthy
   platform-materializer-3:
     <<: *platform-runtime-service
@@ -456,5 +456,5 @@ services:
         condition: service_healthy
       matching-engine:
         condition: service_healthy
-      redpanda:
+      kafka:
         condition: service_healthy

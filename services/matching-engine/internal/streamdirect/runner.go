@@ -37,7 +37,7 @@ func StartRunner(parent context.Context, service *app.Service, config RuntimeCon
 	switch config.LogProvider {
 	case "", "jetstream":
 		return startRunnerWithRetry(parent, service, config, startNatsRunner)
-	case "redpanda":
+	case "kafka":
 		return startRunnerWithRetry(parent, service, config, startKafkaRunner)
 	default:
 		return nil, fmt.Errorf("unsupported direct stream provider %q", config.LogProvider)
@@ -206,7 +206,7 @@ func startKafkaRunner(parent context.Context, service *app.Service, config Runti
 			PollInterval:         config.PollInterval,
 			CommandStream:        config.CommandStream,
 			EventStreamName:      config.EventStream,
-			Source:               "redpanda",
+			Source:               "kafka",
 			StopAfterAckFail:     config.TestStopAfterAckFail,
 			StopAfterPublishFail: config.TestStopAfterPublishFail,
 		})
@@ -232,12 +232,12 @@ func startKafkaRunner(parent context.Context, service *app.Service, config Runti
 			return nil, &fatalStartupError{cause: fmt.Errorf("matching-engine recovery failed: %w", err)}
 		}
 		if replayed > 0 {
-			log.Printf("matching-engine direct redpanda partition=%d restored commands=%d", lane.partition, replayed)
+			log.Printf("matching-engine direct kafka partition=%d restored commands=%d", lane.partition, replayed)
 		}
 	}
 	restoredSnapshot := service.Snapshot()
 	log.Printf(
-		"matching-engine direct redpanda recovery complete partitions=%v books=%d orders=%d checksum=%s",
+		"matching-engine direct kafka recovery complete partitions=%v books=%d orders=%d checksum=%s",
 		config.Partitions,
 		restoredSnapshot.Metadata.BookCount,
 		restoredSnapshot.Metadata.OrderCount,
@@ -248,9 +248,9 @@ func startKafkaRunner(parent context.Context, service *app.Service, config Runti
 		runner.wg.Add(1)
 		go func(partition int, processor *Processor) {
 			defer runner.wg.Done()
-			log.Printf("matching-engine direct redpanda partition=%d started", partition)
+			log.Printf("matching-engine direct kafka partition=%d started", partition)
 			if err := processor.Run(ctx); err != nil && ctx.Err() == nil {
-				log.Printf("matching-engine direct redpanda partition=%d stopped with error: %v", partition, err)
+				log.Printf("matching-engine direct kafka partition=%d stopped with error: %v", partition, err)
 				var fatal *fatalProcessorError
 				if errors.As(err, &fatal) {
 					// A fenced owner or indeterminate commit cannot keep serving a

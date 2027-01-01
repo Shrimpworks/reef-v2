@@ -14,7 +14,7 @@ one trade through it, watch it under load, and kill a machine without losing any
 | `tests/blackbox/` | HTTP tests any intake must pass |
 | `scripts/` | v1's database migrations, load runs and benchmark checks |
 
-The fast path is HTTP, then a Kafka-protocol log, then matching reading from that log. See
+The fast path is HTTP, then Apache Kafka 4, then matching reading from Kafka. See
 [throughput](docs/throughput.md) for what it does and how to measure it.
 
 ## Run the tests
@@ -27,6 +27,16 @@ Needs Go 1.26, JDK 21 and Node.
 
 ```bash
 (cd services/matching-engine && go test ./...)
+```
+
+That skips the matching tests that need Kafka. To run those too (needs Docker):
+
+```bash
+docker compose -f compose.base.yml -f compose.local.yml up -d --wait kafka
+```
+
+```bash
+(cd services/matching-engine && REEF_KAFKA_INTEGRATION_BOOTSTRAP=localhost:9092 go test ./internal/streamdirect)
 ```
 
 ```bash

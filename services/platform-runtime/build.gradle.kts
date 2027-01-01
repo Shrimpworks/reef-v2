@@ -44,9 +44,7 @@ kotlin {
 }
 
 tasks.test {
-    // Tests tagged "broker" start a disposable Redpanda container (Docker). Run them with -PbrokerTests; they are excluded from the default run.
     useJUnitPlatform {
-        if (!project.hasProperty("brokerTests")) excludeTags("broker")
         if (!project.hasProperty("researchTests")) excludeTags("research")
     }
     // Research runs hold millions of entities in memory (S3c scale spike); the default 512 MiB test heap cannot.

@@ -361,7 +361,7 @@ object StreamCommandWorkerFactory {
                 filterSubject = filterSubject(config, partition),
                 durableName = durableName
             )
-            StreamCommandLogProvider.Redpanda -> KafkaStreamCommandSource(
+            StreamCommandLogProvider.Kafka -> KafkaStreamCommandSource(
                 config = config,
                 partition = partition,
                 durableName = durableName

@@ -88,6 +88,30 @@ remembered for a second, so the cost grows with the number of traders, not order
 Inside the spread, so no change. Nothing failed or went missing. Inside intake alone, one order takes 51 to
 58 microseconds of processor time after and 53 to 60 before (four runs each, with the same orders).
 
+**Apache Kafka 4.4 in place of Redpanda** (same machine, a slower day). Separate runs could not settle
+this: the machine's own speed moved more than the difference, and the same Redpanda setup gave 4,394 and
+2,630 in one afternoon. So both stacks ran at once and the load switched between them, 20 seconds at a
+time in mixed order, 8 turns each, after two minutes of warm-up each:
+
+| | Orders a second | Lowest to highest | Slowest 1% | Broker processor time per order |
+|---|---|---|---|---|
+| Redpanda, every write forced to disk (as before) | 3,053 | 2,505 to 3,348 | 242 ms | 169 µs |
+| Redpanda, not forced | 3,102 | 2,585 to 3,513 | 247 ms | 150 µs |
+| Kafka, not forced | 3,181 | 2,601 to 3,773 | 246 ms | 152 µs |
+
+No slower. All 844,080 orders accepted on Kafka and all 1,359,523 on Redpanda were stored, once each.
+Two things to know:
+
+- **Kafka starts slow.** It is Java and compiles itself while it runs, so for the first minute or two it
+  uses up to three times the processor time. A short run from cold makes it look slower than it is.
+- **Forced disk writes are off.** v1 forced them for its benchmark topics only. On Kafka that costs about
+  a third of the throughput (2,231 a second against 3,735 in neighbouring runs), and its design relies on
+  copies instead. See [what that costs](design.md#machines-failing).
+
+Killing the broker and then matching in the middle of a load: 52,970 orders accepted, all stored, none
+twice. Nothing was accepted for 19 seconds on Kafka and 7 on Redpanda; with one broker, Kafka waits for the
+dead one's registration to run out before it takes the new one.
+
 These are for comparing two versions on one machine. They are not a claim about capacity.
 
 ## Order views
@@ -137,7 +161,7 @@ work already.
 Needs Docker, Go and Node.
 
 ```bash
-DEV_COMPOSE_PROFILES=redpanda,venue-event-materializer DEV_STRESS_RATES=7500,10000 DEV_STRESS_DURATION=30s DEV_STRESS_SWEEP_WORKERS=256 node scripts/dev/venue-event-materializer-stress.mjs
+DEV_COMPOSE_PROFILES=kafka,venue-event-materializer DEV_STRESS_RATES=7500,10000 DEV_STRESS_DURATION=30s DEV_STRESS_SWEEP_WORKERS=256 node scripts/dev/venue-event-materializer-stress.mjs
 ```
 
 For the order views add `STREAM_ACK_PROJECTOR_ENABLED=true`, `STREAM_ACK_PROJECTION_SOURCE=venue-event-batch`

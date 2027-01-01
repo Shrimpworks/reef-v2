@@ -1179,7 +1179,7 @@ class PlatformHttpServer(
         val canonicalProjectorReady = runtimeLoopStarter.projectorPartitions().isNotEmpty()
         val venueEventMaterializerRequired = runtimeLoopStarter.venueEventMaterializerShouldStart()
         val venueEventMaterializerReady = try {
-            StreamCommandLogProvider.fromEnv() == StreamCommandLogProvider.Redpanda
+            StreamCommandLogProvider.fromEnv() == StreamCommandLogProvider.Kafka
         } catch (_: IllegalArgumentException) {
             false
         }
@@ -1196,7 +1196,7 @@ class PlatformHttpServer(
             "dbPools" to readinessDetail(true, dbPoolsReady, "database pool has waiting threads"),
             "streamIngress" to readinessDetail(streamAckRequired, streamReady, "stream-ack pipeline is not fully configured or healthy"),
             "streamWorker" to readinessDetail(streamWorkerRequired, streamWorkerReady, "stream worker requires intake store, stream health, and partitions"),
-            "venueEventMaterializer" to readinessDetail(venueEventMaterializerRequired, venueEventMaterializerReady, "venue event materializer requires Redpanda log provider"),
+            "venueEventMaterializer" to readinessDetail(venueEventMaterializerRequired, venueEventMaterializerReady, "venue event materializer requires Kafka log provider"),
             "canonicalProjector" to readinessDetail(canonicalProjectorRequired, canonicalProjectorReady, "canonical projector has no configured partitions"),
             "orderLifecycleProjector" to readinessDetail(orderLifecycleProjectorRequired, true),
             "marketDataProjector" to readinessDetail(marketDataProjectorRequired, true),

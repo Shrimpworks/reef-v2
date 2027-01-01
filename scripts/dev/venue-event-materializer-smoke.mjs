@@ -43,7 +43,7 @@ const marketDataProjectionName = env("DEV_VENUE_EVENT_MATERIALIZER_MARKET_DATA_P
 const depthProjectionName = env("DEV_VENUE_EVENT_MATERIALIZER_DEPTH_PROJECTION_NAME", `market-data-depth-${smokeId}`);
 const streamToken = smokeId.replace(/[^A-Za-z0-9_-]/g, "_");
 
-setValue("STREAM_ACK_LOG_PROVIDER", "redpanda");
+setValue("STREAM_ACK_LOG_PROVIDER", "kafka");
 setDefault("STREAM_ACK_COMMAND_STREAM", `REEF_MATERIALIZER_SMOKE_COMMANDS_${streamToken.toUpperCase()}`);
 setDefault("STREAM_ACK_SUBJECT_PREFIX", `reef.materializer.smoke.${streamToken}.cmd.v1`);
 setDefault("STREAM_ACK_PARTITION_COUNT", "4");
@@ -57,7 +57,7 @@ setValue("PLATFORM_INTERNAL_HTTP_MODE", "enabled");
 setDefault("VENUE_EVENT_MATERIALIZER_BATCH_SIZE", "50");
 setDefault("VENUE_EVENT_MATERIALIZER_POLL_MS", "10");
 setDefault("VENUE_EVENT_MATERIALIZER_FETCH_TIMEOUT_MS", "200");
-setDefault("DEV_COMPOSE_PROFILES", appendProfiles(env("DEV_COMPOSE_PROFILES"), ["redpanda", "venue-event-materializer"]));
+setDefault("DEV_COMPOSE_PROFILES", appendProfiles(env("DEV_COMPOSE_PROFILES"), ["kafka", "venue-event-materializer"]));
 setValue("DEV_STREAM_DIRECT_NODB_PROJECTOR_ENABLED", "1");
 setValue("STREAM_ACK_PROJECTION_SOURCE", "venue-event-batch");
 setValue("STREAM_ACK_PROJECTION_NAME", projectionName);
@@ -73,7 +73,7 @@ setValue("MARKET_DATA_PROJECTOR_SOURCE_PROJECTION_NAME", projectionName);
 setDefault("MARKET_DATA_PROJECTOR_BATCH_SIZE", "1000");
 setDefault("MARKET_DATA_PROJECTOR_POLL_MS", "10");
 
-console.log("starting Redpanda direct-stream materializer smoke stack...");
+console.log("starting Kafka direct-stream materializer smoke stack...");
 if (env("DEV_VENUE_EVENT_MATERIALIZER_SKIP_STACK_UP", "0") === "1") {
   console.log("skipping stack startup; using existing materializer smoke stack");
 } else {

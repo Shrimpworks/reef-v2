@@ -92,7 +92,7 @@ export function checkDockerVm(docker, { minCpus = 10, minMemGiB = 15 } = {}) {
   const mem = docker.memBytes / GIB;
   const ok = docker.ncpu >= minCpus && mem >= minMemGiB;
   return [result("docker:vm", ok ? PASS : FAIL, "Docker VM size", `>= ${minCpus} CPU / ${minMemGiB} GiB`, `${docker.ncpu} CPU / ${mem.toFixed(1)} GiB`,
-    "Every ledger entry assumes a 10 CPU / 15.6 GiB Docker VM (Redpanda + 3 Postgres + Java sidecars + capacity JVM -Xmx8g). A smaller VM starves services and the numbers are misleading.")];
+    "Every ledger entry assumes a 10 CPU / 15.6 GiB Docker VM (Kafka + 3 Postgres + Java sidecars + capacity JVM -Xmx8g). A smaller VM starves services and the numbers are misleading.")];
 }
 
 // containers: [{ name, ports, labels }]
@@ -138,16 +138,16 @@ export function checkHostClass(host, cls) {
   return [];
 }
 
-// ---- Redpanda topics (broker reachable) ------------------------------------------------------------
-// topics: [{ name, configs: { 'write.caching': 'false', 'max.message.bytes': '4194304' } }]
+// ---- Kafka topics (broker reachable) ------------------------------------------------------------
+// topics: [{ name, configs: { 'max.message.bytes': '4194304' } }]
 export function checkTopics(entries, topics, { eventTopicPattern = /_EVENTS$/, commandTopicPattern = /_COMMANDS$/ } = {}) {
   if (topics === null || topics === undefined) {
-    return [result("broker:topics", SKIPPED, "Redpanda topic config", "write.caching=false, max.message.bytes=4 MiB on event topics", "(no broker reachable)",
-      "Topic configuration is verified when a broker is running. Bootstrap creates the topics after preflight, so verify again with --overlay/rpk before promoting a number.")];
+    return [result("broker:topics", SKIPPED, "Kafka topic config", "max.message.bytes=4 MiB on event topics", "(no broker reachable)",
+      "Topic configuration is verified when a broker is running. Bootstrap creates the topics after preflight, so verify again with --overlay before promoting a number.")];
   }
   const relevant = topics.filter((t) => eventTopicPattern.test(t.name) || commandTopicPattern.test(t.name));
   if (relevant.length === 0) {
-    return [result("broker:topics", SKIPPED, "Redpanda topic config", "benchmark topics present", "(no *_COMMANDS / *_EVENTS topic yet)", "Topics are created by the run itself; nothing to inspect yet.")];
+    return [result("broker:topics", SKIPPED, "Kafka topic config", "benchmark topics present", "(no *_COMMANDS / *_EVENTS topic yet)", "Topics are created by the run itself; nothing to inspect yet.")];
   }
   const out = [];
   for (const entry of entries.filter((e) => e.family === "topic")) {
@@ -158,7 +158,7 @@ export function checkTopics(entries, topics, { eventTopicPattern = /_EVENTS$/, c
       const id = `broker:${topic.name}:${config}`;
       if (actual === undefined) out.push(result(id, SKIPPED, `${topic.name} ${config}`, entry.value, "(not reported)", entry.why));
       else out.push(String(actual) === entry.value ? result(id, PASS, `${topic.name} ${config}`, entry.value, actual, entry.why)
-        : result(id, severity(entry), `${topic.name} ${config}`, entry.value, actual, `${entry.why} Fix: rpk topic alter-config ${topic.name} --set ${config}=${entry.value}`));
+        : result(id, severity(entry), `${topic.name} ${config}`, entry.value, actual, `${entry.why} Fix: kafka-configs.sh --bootstrap-server localhost:9092 --alter --entity-type topics --entity-name ${topic.name} --add-config ${config}=${entry.value}`));
     }
   }
   return out;

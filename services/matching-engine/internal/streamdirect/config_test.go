@@ -29,10 +29,9 @@ func TestStreamLogProvider(t *testing.T) {
 		"jetstream":      "jetstream",
 		"nats":           "jetstream",
 		"nats-jetstream": "jetstream",
-		"redpanda":       "redpanda",
-		"kafka":          "redpanda",
-		"KAFKA":          "redpanda",
-		"  redpanda  ":   "redpanda",
+		"kafka":          "kafka",
+		"KAFKA":          "kafka",
+		"  kafka  ":      "kafka",
 		"something-else": "something-else",
 	}
 	for input, want := range cases {
@@ -190,7 +189,7 @@ func TestRuntimeConfigFromEnv(t *testing.T) {
 	if len(cfg.Partitions) != 4 {
 		t.Errorf("Partitions = %v", cfg.Partitions)
 	}
-	if cfg.LogProvider != "redpanda" {
+	if cfg.LogProvider != "kafka" {
 		t.Errorf("LogProvider = %q", cfg.LogProvider)
 	}
 	if cfg.ConnectTimeout != 60000*time.Millisecond {

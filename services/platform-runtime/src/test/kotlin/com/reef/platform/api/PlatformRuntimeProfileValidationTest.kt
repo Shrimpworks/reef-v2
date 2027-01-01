@@ -254,7 +254,7 @@ class PlatformRuntimeProfileValidationTest {
         PlatformRuntimeProfileValidator.requireValidProfile(config)
     }
 
-    // --- durable JetStream / Redpanda stream-ack profiles pass when properly bounded ---
+    // --- durable JetStream / Kafka stream-ack profiles pass when properly bounded ---
 
     @Test
     fun jetStreamDurablePublisherProfileWithPostgresStoreIsValid() {
@@ -275,24 +275,24 @@ class PlatformRuntimeProfileValidationTest {
     }
 
     @Test
-    fun redpandaDurablePublisherProfileWithBoundedInMemoryStoreIsValid() {
+    fun kafkaDurablePublisherProfileWithBoundedInMemoryStoreIsValid() {
         val config = PlatformRuntimeProfileConfig.fromEnv(
             envLookup(
                 "EXTERNAL_API_COMMAND_PROCESSING_MODE" to "stream-ack",
                 "STREAM_ACK_PUBLISHER" to "stream",
-                "STREAM_ACK_LOG_PROVIDER" to "redpanda",
+                "STREAM_ACK_LOG_PROVIDER" to "kafka",
                 "STREAM_ACK_INTAKE_STORE" to "inmemory",
                 "STREAM_ACK_INMEMORY_INTAKE_MAX_ENTRIES" to "250000",
                 "VENUE_EVENT_MATERIALIZER_ENABLED" to "true"
             )
         )
 
-        assertEquals(PlatformRuntimeProfilePublisherKind.Redpanda, config.resolvedPublisherKind)
+        assertEquals(PlatformRuntimeProfilePublisherKind.Kafka, config.resolvedPublisherKind)
         assertEquals(emptyList(), PlatformRuntimeProfileValidator.violations(config))
     }
 
     @Test
-    fun redpandaAliasKafkaResolvesToRedpandaProvider() {
+    fun blankPublisherFollowsTheLogProvider() {
         val config = PlatformRuntimeProfileConfig.fromEnv(
             envLookup(
                 "EXTERNAL_API_COMMAND_PROCESSING_MODE" to "stream-ack",
@@ -301,7 +301,7 @@ class PlatformRuntimeProfileValidationTest {
             )
         )
 
-        assertEquals(PlatformRuntimeProfilePublisherKind.Redpanda, config.resolvedPublisherKind)
+        assertEquals(PlatformRuntimeProfilePublisherKind.Kafka, config.resolvedPublisherKind)
     }
 
     @Test

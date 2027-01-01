@@ -467,7 +467,7 @@ object StreamCommandIntakeFactory {
         val publisher = when (val override = RuntimeEnv.string("STREAM_ACK_PUBLISHER", "").trim().lowercase()) {
             "", "log", "stream" -> when (StreamCommandLogProvider.fromEnv()) {
                 StreamCommandLogProvider.JetStream -> NatsJetStreamCommandPublisher()
-                StreamCommandLogProvider.Redpanda -> KafkaStreamCommandPublisher()
+                StreamCommandLogProvider.Kafka -> KafkaStreamCommandPublisher()
             }
             "noop" -> NoopStreamCommandPublisher()
             else -> throw IllegalArgumentException(

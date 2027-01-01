@@ -18,6 +18,11 @@ jobs:
         with:
           go-version-file: services/${{ matrix.service }}/go.mod
           cache-dependency-path: services/${{ matrix.service }}/go.sum
+      # Some of the engine's tests need a real Kafka. Without it they are skipped.
+      - if: matrix.service == 'matching-engine'
+        run: |
+          docker compose -f compose.base.yml -f compose.local.yml up -d --wait kafka
+          echo "REEF_KAFKA_INTEGRATION_BOOTSTRAP=localhost:9092" >> "$GITHUB_ENV"
       - run: go test ./...
         working-directory: services/${{ matrix.service }}
 

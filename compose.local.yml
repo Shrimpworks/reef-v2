@@ -163,42 +163,38 @@ services:
       nats:
         condition: service_healthy
 
-  redpanda:
-    image: redpandadata/redpanda:v26.2.4
-    container_name: reef-redpanda
-    profiles: ["redpanda"]
-    command:
-      - redpanda
-      - start
-      - --overprovisioned
-      - --smp
-      - "${REEF_REDPANDA_SMP:-2}"
-      - --memory
-      - "${REEF_REDPANDA_MEMORY:-2G}"
-      - --reserve-memory
-      - "0M"
-      - --node-id
-      - "0"
-      - --check=false
-      - --kafka-addr
-      - "PLAINTEXT://0.0.0.0:9092"
-      - --advertise-kafka-addr
-      - "PLAINTEXT://redpanda:9092"
-      - --pandaproxy-addr
-      - "0.0.0.0:8082"
-      - --advertise-pandaproxy-addr
-      - "redpanda:8082"
-      - --schema-registry-addr
-      - "0.0.0.0:8081"
+  kafka:
+    image: apache/kafka:4.4.0
+    container_name: reef-kafka
+    profiles: ["kafka"]
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@localhost:9093"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      # The services use kafka:9092. Programs on the host use localhost and the published port.
+      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:9092,HOST://0.0.0.0:9094,CONTROLLER://localhost:9093"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092,HOST://localhost:${REEF_KAFKA_HOST_PORT:-9092}"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "PLAINTEXT"
+      # One broker, so one copy of everything.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      # The engine rebuilds its books by reading the orders from the start, up to the position it last committed.
+      # Kafka drops both after seven days unless told not to.
+      KAFKA_LOG_RETENTION_MS: "-1"
+      KAFKA_OFFSETS_RETENTION_MINUTES: "2147483647"
+      KAFKA_LOG_DIRS: "/var/lib/kafka/data"
+      KAFKA_HEAP_OPTS: "-Xms${REEF_KAFKA_HEAP:-1G} -Xmx${REEF_KAFKA_HEAP:-1G}"
     ports:
-      - "${REEF_REDPANDA_KAFKA_HOST_PORT:-9092}:9092"
-      - "${REEF_REDPANDA_PROXY_HOST_PORT:-18082}:8082"
-      - "${REEF_REDPANDA_SCHEMA_REGISTRY_HOST_PORT:-18083}:8081"
-      - "${REEF_REDPANDA_ADMIN_HOST_PORT:-19644}:9644"
+      - "${REEF_KAFKA_HOST_PORT:-9092}:9094"
     volumes:
-      - reef-redpanda-data:/var/lib/redpanda/data
+      - reef-kafka-data:/var/lib/kafka/data
     healthcheck:
-      test: ["CMD-SHELL", "rpk cluster info --brokers=localhost:9092 >/dev/null 2>&1"]
+      # Kafka opens the port once it can serve. Its own tools would start a Java process for every check.
+      test: ["CMD-SHELL", "nc -z localhost 9092"]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -307,4 +303,4 @@ volumes:
   reef-boundary-postgres-data:
   reef-projection-postgres-data:
   reef-nats-data:
-  reef-redpanda-data:
+  reef-kafka-data:

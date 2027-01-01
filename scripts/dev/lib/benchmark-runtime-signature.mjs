@@ -12,7 +12,7 @@ const ROLES = {
   engine: /^matching-engine$/,
   projector: /^platform-projector-\d+$/,
   materializer: /^platform-materializer(?:-\d+)?$/,
-  broker: /^(nats|redpanda)$/,
+  broker: /^(nats|kafka)$/,
   ...Object.fromEntries(DATABASES.map((name) => [name, new RegExp(`^${name}$`)])),
 };
 const SQL = "SELECT json_agg(s ORDER BY name) FROM (SELECT name, setting, unit, pending_restart FROM pg_settings) s;";

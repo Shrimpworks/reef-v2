@@ -16,7 +16,7 @@ Current state:
 - `POST /orders/cancel`
 - `POST /orders/modify`
 - gRPC server scaffold behind env flag (`MATCHING_ENGINE_ENABLE_GRPC=1`)
-- opt-in engine-direct JetStream or Redpanda/Kafka-compatible command consumer behind env flag (`MATCHING_ENGINE_DIRECT_STREAM_ENABLED=1`)
+- opt-in engine-direct JetStream or Kafka command consumer behind env flag (`MATCHING_ENGINE_DIRECT_STREAM_ENABLED=1`)
 - hidden-book matching behavior with price-time ordering
 - shard-local in-memory hot book using ordered price levels, FIFO queues per price, and direct order-id unlinking
 - partial-fill and multi-match behavior
@@ -52,7 +52,7 @@ MATCHING_ENGINE_EVENT_SUBJECT_PREFIX=reef.venue.events.v1 \
 GOCACHE=/tmp/reef-go-build-cache go run ./cmd/matching-engine
 ```
 
-Use `STREAM_ACK_LOG_PROVIDER=redpanda` with `STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS=localhost:9092` to run the same direct path against Kafka-compatible command and venue-event topics.
+Use `STREAM_ACK_LOG_PROVIDER=kafka` with `STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS=localhost:9092` to run the same direct path against Kafka command and venue-event topics.
 
 Engine-direct mode is the first slice of the higher-headroom venue-core path:
 

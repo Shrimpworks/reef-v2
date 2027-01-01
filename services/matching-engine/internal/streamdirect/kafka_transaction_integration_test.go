@@ -59,7 +59,7 @@ func TestKafkaTransactionalLaneIntegration(t *testing.T) {
 		FetchTimeout:    time.Second,
 		CommandStream:   commandTopic,
 		EventStreamName: eventTopic,
-		Source:          "redpanda",
+		Source:          "kafka",
 	})
 
 	if processed, err := processor.ProcessOnce(context.Background()); err != nil || processed != 1 {
@@ -130,6 +130,63 @@ func TestKafkaTransactionalLaneIntegration(t *testing.T) {
 		t.Fatalf("recovery checksum=%s want=%s", got, wantChecksum)
 	}
 
+}
+
+// Two engines can run for the same lane while one replaces the other. Opening the second one's publisher shuts the
+// first one out, and it has to stay out: every later try must fail for good and leave nothing for readers to see,
+// even though the client library can restart its own numbering after other errors.
+func TestKafkaReplacedPublisherStaysShutOutIntegration(t *testing.T) {
+	bootstrap := strings.TrimSpace(os.Getenv("REEF_KAFKA_INTEGRATION_BOOTSTRAP"))
+	if bootstrap == "" {
+		t.Skip("set REEF_KAFKA_INTEGRATION_BOOTSTRAP to run broker-backed transaction tests")
+	}
+	token := fmt.Sprintf("%d", time.Now().UnixNano())
+	config := KafkaConfig{BootstrapServers: bootstrap, CommandTopic: "reef-test-replaced-commands-" + token, CommandSubjectPrefix: "reef.cmd.v1", EventTopic: "reef-test-replaced-events-" + token, EventSubjectPrefix: "reef.venue.events.v1", PartitionCount: 1, FetchTimeout: time.Second}
+	groupID := "reef-test-replaced-" + token + "-p00"
+	for _, topic := range []string{config.CommandTopic, config.EventTopic} {
+		if err := EnsureKafkaTopic(config, topic); err != nil {
+			t.Fatalf("ensure topic %s: %v", topic, err)
+		}
+	}
+	t.Cleanup(func() { deleteKafkaIntegrationTopics(config, config.CommandTopic, config.EventTopic) })
+	lane := func() (*Processor, *app.Service) {
+		source, err := NewKafkaCommandSource(config, 0, groupID)
+		if err != nil {
+			t.Fatalf("open command source: %v", err)
+		}
+		t.Cleanup(func() { _ = source.Close() })
+		publisher, err := NewKafkaTransactionalEventBatchPublisher(config, source)
+		if err != nil {
+			t.Fatalf("open transactional publisher: %v", err)
+		}
+		t.Cleanup(func() { _ = publisher.Close() })
+		service := app.NewService()
+		return NewProcessor(service, source, publisher, ProcessorConfig{ShardID: "engine-integration", Partition: 0, BatchSize: 1, FetchTimeout: time.Second, CommandStream: config.CommandTopic, EventStreamName: config.EventTopic, Source: "kafka"}), service
+	}
+
+	produceKafkaIntegrationCommand(t, config, "cmd-1", "ord-1", 0)
+	old, _ := lane()
+	if processed, err := old.ProcessOnce(context.Background()); err != nil || processed != 1 {
+		t.Fatalf("first engine: processed=%d err=%v", processed, err)
+	}
+	replacement, _ := lane()
+	produceKafkaIntegrationCommand(t, config, "cmd-2", "ord-2", 0)
+	for try := 1; try <= 3; try++ {
+		_, err := old.ProcessOnce(context.Background())
+		var fatal *fatalProcessorError
+		if !errors.As(err, &fatal) {
+			t.Fatalf("try %d: the replaced engine must stop for good, got %v", try, err)
+		}
+	}
+	if offset := kafkaIntegrationCommittedOffset(t, config, groupID); offset != 1 {
+		t.Fatalf("the replaced engine moved the committed position to %d", offset)
+	}
+	if processed, err := replacement.ProcessOnce(context.Background()); err != nil || processed != 1 {
+		t.Fatalf("replacement engine: processed=%d err=%v", processed, err)
+	}
+	if count := kafkaIntegrationReadCommittedCount(t, config, 3, time.Second); count != 2 {
+		t.Fatalf("readers see %d event batches, want 2", count)
+	}
 }
 
 func TestKafkaOwnershipLeaseIntegration(t *testing.T) {

@@ -6,12 +6,12 @@ import com.reef.platform.infrastructure.persistence.ProjectionStage
 /**
  * Explicit, fail-fast validation of the runtime "profile" implied by the current environment
  * configuration: the stream-ack command processing mode, the resolved stream-ack publisher
- * (no-op / JetStream / Redpanda-Kafka), the stream-ack intake store (in-memory no-DB / Postgres),
+ * (no-op / JetStream / Kafka), the stream-ack intake store (in-memory no-DB / Postgres),
  * and the venue-event-batch materializer / market-data / order-lifecycle projector chain built on
  * top of it.
  *
  * See docs/WORK_PLAN.md "Active Now" item 1: "no-op publisher, stream-direct no-DB, JetStream
- * stream-ack, Redpanda/Kafka-compatible stream-ack, and materializer profiles must reject unsafe
+ * stream-ack, Kafka stream-ack, and materializer profiles must reject unsafe
  * settings before runs. Bounded in-memory intake retention is required for no-DB ceiling
  * profiles."
  *
@@ -48,7 +48,7 @@ data class PlatformRuntimeProfileConfig(
         get() = when (streamAckPublisherRaw) {
             "", "log", "stream" -> when (streamAckLogProvider) {
                 StreamCommandLogProvider.JetStream -> PlatformRuntimeProfilePublisherKind.JetStream
-                StreamCommandLogProvider.Redpanda -> PlatformRuntimeProfilePublisherKind.Redpanda
+                StreamCommandLogProvider.Kafka -> PlatformRuntimeProfilePublisherKind.Kafka
             }
             "noop" -> PlatformRuntimeProfilePublisherKind.Noop
             else -> throw IllegalArgumentException(
@@ -109,7 +109,7 @@ data class PlatformRuntimeProfileConfig(
     }
 }
 
-enum class PlatformRuntimeProfilePublisherKind { Noop, JetStream, Redpanda }
+enum class PlatformRuntimeProfilePublisherKind { Noop, JetStream, Kafka }
 
 enum class PlatformRuntimeProfileIntakeStoreKind { InMemory, Postgres }
 

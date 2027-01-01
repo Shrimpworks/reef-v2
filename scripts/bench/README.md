@@ -1,7 +1,7 @@
 # Benchmark profiles and preflight
 
 Benchmarking with the wrong configuration produces misleading numbers (JDK front door, Postgres intake,
-JetStream instead of Redpanda, 64 partitions, a busy Docker VM...). This directory pins
+JetStream instead of Kafka, 64 partitions, a busy Docker VM...). This directory pins
 the right configuration per benchmark class and refuses to start a run on the wrong one.
 
 | Class | What | Run | Profile |
@@ -60,7 +60,7 @@ setting (usually by sourcing the profile), re-run. `WARN` never blocks (advisory
 What is checked: HTTP server, intake and idempotency stores, log provider, partition count, publish pipeline,
 bounded intake/terminal retention, the 1 MiB producer cap without the paired 4 MiB producer + topic settings,
 Docker VM size, other running Reef stacks (quiet-host rule), dirty tracked
-tree, host class, Redpanda `write.caching` / `max.message.bytes` when a broker is reachable (otherwise `SKIPPED`),
+tree, host class, Kafka `max.message.bytes` when a broker is reachable (otherwise `SKIPPED`),
 Go/JDK toolchain and unloosened CI thresholds for class A.
 
 ## Escape hatch
@@ -85,7 +85,7 @@ Written to the run's output directory: the artifact directory
   "timestamp": "...", "git": { "sha": "...", "branch": "...", "dirtyTrackedFiles": 0 },
   "host": { "platform": "darwin", "arch": "arm64", "cpus": 10, "cpuModel": "...", "memGiB": 32 },
   "docker": { "available": true, "ncpu": 10, "memGiB": 15.6, "serverVersion": "...", "operatingSystem": "..." },
-  "redpanda": { "image": "redpandadata/redpanda:v26.2.4", "command": "redpanda start ... --smp 2 --memory 2G ..." },
+  "kafka": { "image": "apache/kafka:4.4.0", "heap": "-Xms1G -Xmx1G" },
   "diagnosticOnly": true, "claimable": false,
   "factsSource": "live | injected (fixture, not a live host)", "composeSource": "...",
   "resolvedSettings": { "env:PLATFORM_HTTP_SERVER": { "expected": "netty", "actual": "netty", "source": "...", "status": "PASS" } },

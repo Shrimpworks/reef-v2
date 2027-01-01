@@ -5,7 +5,7 @@ import { env, loadDotEnv, run, setDefault, setValue } from "./lib/dev-utils.mjs"
 import { composeArgs } from "./lib/compose-utils.mjs";
 import { runStackUp } from "./lib/dev-stack-profiles.mjs";
 import { configureProjectionSourceNames, printStreamProfileSummary, validateStreamProfile } from "./lib/stream-profile-guard.mjs";
-import { benchTopicRpkCommands } from "./lib/bench-topics.mjs";
+import { benchTopicCommands } from "./lib/bench-topics.mjs";
 import { selectPartitionSpreadInstruments } from "./lib/stream-partition-spread.mjs";
 
 const MATERIALIZER_STRESS_SESSION_ID = "venue-event-materializer-mixed-lifecycle-stress";
@@ -29,7 +29,7 @@ setValue("STREAM_ACK_INTAKE_STORE", "inmemory");
 setDefault("STREAM_ACK_INMEMORY_INTAKE_MAX_ENTRIES", "100000");
 setDefault("STREAM_ACK_INMEMORY_INTAKE_SHARDS", "256");
 setValue("PLATFORM_HTTP_SERVER", "netty");
-setValue("STREAM_ACK_LOG_PROVIDER", "redpanda");
+setValue("STREAM_ACK_LOG_PROVIDER", "kafka");
 setDefault("STREAM_ACK_COMMAND_STREAM", "REEF_MATERIALIZER_STRESS_COMMANDS");
 setDefault("STREAM_ACK_SUBJECT_PREFIX", "reef.materializer.stress.cmd.v1");
 setDefault("STREAM_ACK_COMMAND_STREAM_MAX_BYTES", "34359738368");
@@ -60,7 +60,7 @@ setDefault("VENUE_EVENT_MATERIALIZER_GROUP_ID", "reef-venue-event-materializer-s
 setDefault("VENUE_EVENT_MATERIALIZER_BATCH_SIZE", "1000");
 setDefault("VENUE_EVENT_MATERIALIZER_POLL_MS", "10");
 setDefault("VENUE_EVENT_MATERIALIZER_FETCH_TIMEOUT_MS", "200");
-setDefault("DEV_COMPOSE_PROFILES", appendProfiles(env("DEV_COMPOSE_PROFILES"), ["redpanda", "venue-event-materializer", "venue-event-materializer-scaled"]));
+setDefault("DEV_COMPOSE_PROFILES", appendProfiles(env("DEV_COMPOSE_PROFILES"), ["kafka", "venue-event-materializer", "venue-event-materializer-scaled"]));
 
 setDefault("DEV_STRESS_MODE", "strict-lifecycle");
 setDefault("DEV_STRESS_RUN_PROFILE", "materializer-soak");
@@ -117,22 +117,17 @@ await runStackUp("stream-ack");
 await stopIdleBackgroundServices();
 await import("./stress.mjs");
 
-// Start the broker alone and create the command and event topics with write.caching=false and max.message.bytes=4 MiB
+// Start the broker alone and create the command and event topics with max.message.bytes=4 MiB
 // before the runtime/engine auto-create them with broker defaults (see scripts/bench/profiles class C).
 async function provisionBenchTopics() {
-  const { create, alter } = benchTopicRpkCommands(
+  const commands = benchTopicCommands(
     [env("STREAM_ACK_COMMAND_STREAM"), env("MATCHING_ENGINE_EVENT_STREAM")],
     Number(env("STREAM_ACK_PARTITION_COUNT", "16")),
   );
-  console.log("provisioning benchmark topics (write.caching=false, max.message.bytes=4194304)");
-  await run("docker", composeArgs(["up", "-d", "--no-deps", "--wait", "redpanda"]));
-  try {
-    await run("docker", composeArgs(["exec", "-T", "redpanda", ...create]));
-  } catch (_error) {
-    console.log("topics already exist; applying the benchmark topic configs with alter-config");
-  }
-  for (const command of alter) {
-    await run("docker", composeArgs(["exec", "-T", "redpanda", ...command]));
+  console.log("provisioning benchmark topics (max.message.bytes=4194304)");
+  await run("docker", composeArgs(["up", "-d", "--no-deps", "--wait", "kafka"]));
+  for (const command of commands) {
+    await run("docker", composeArgs(["exec", "-T", "kafka", ...command]));
   }
 }
 

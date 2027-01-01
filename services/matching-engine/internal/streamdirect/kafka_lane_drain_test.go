@@ -73,7 +73,7 @@ func TestKafkaLaneDrainRate(t *testing.T) {
 		t.Cleanup(func() { _ = publisher.Close() })
 		timedSrc := &drainTimedSource{inner: source}
 		timedPub := &drainTimedPublisher{inner: publisher}
-		processor := NewProcessor(app.NewService(), timedSrc, timedPub, ProcessorConfig{ShardID: "engine-drain", Partition: 0, BatchSize: size, FetchTimeout: 200 * time.Millisecond, CommandStream: commandTopic, EventStreamName: eventTopic, Source: "redpanda"})
+		processor := NewProcessor(app.NewService(), timedSrc, timedPub, ProcessorConfig{ShardID: "engine-drain", Partition: 0, BatchSize: size, FetchTimeout: 200 * time.Millisecond, CommandStream: commandTopic, EventStreamName: eventTopic, Source: "kafka"})
 		start := time.Now()
 		total, calls := 0, 0
 		for total < 2*pairs {

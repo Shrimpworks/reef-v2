@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import test from "node:test";
 
-import { benchTopicRpkCommands } from "./bench-topics.mjs";
+import { benchTopicCommands } from "./bench-topics.mjs";
 
-test("benchmark topics are created with write.caching=false and a 4 MiB message cap, and altered when they exist", () => {
-  const { create, alter } = benchTopicRpkCommands(["CMD", "EVT", ""], 16);
-  assert.deepEqual(create, ["rpk", "topic", "create", "CMD", "EVT", "-p", "16", "-r", "1", "-c", "write.caching=false", "-c", "max.message.bytes=4194304"]);
-  assert.equal(alter.length, 2);
-  assert.deepEqual(alter[1], ["rpk", "topic", "alter-config", "EVT", "--set", "write.caching=false", "--set", "max.message.bytes=4194304"]);
+test("benchmark topics are created with a 4 MiB message cap, and altered when they exist", () => {
+  const commands = benchTopicCommands(["CMD", "EVT", ""], 16);
+  assert.equal(commands.length, 4);
+  assert.deepEqual(commands[0], ["/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "localhost:9092", "--create", "--if-not-exists", "--topic", "CMD",
+    "--partitions", "16", "--replication-factor", "1", "--config", "max.message.bytes=4194304"]);
+  assert.deepEqual(commands[3], ["/opt/kafka/bin/kafka-configs.sh", "--bootstrap-server", "localhost:9092", "--alter", "--entity-type", "topics", "--entity-name", "EVT",
+    "--add-config", "max.message.bytes=4194304"]);
 });
 
-test("benchmark topics reject empty input and bad partition counts", () => {
-  assert.throws(() => benchTopicRpkCommands([], 16));
-  assert.throws(() => benchTopicRpkCommands(["T"], 0));
+test("benchmark topic provisioning refuses bad input", () => {
+  assert.throws(() => benchTopicCommands([], 16));
+  assert.throws(() => benchTopicCommands(["T"], 0));
 });

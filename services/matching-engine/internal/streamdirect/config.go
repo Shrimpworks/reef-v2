@@ -71,8 +71,8 @@ func streamLogProvider() string {
 	switch value {
 	case "", "jetstream", "nats", "nats-jetstream":
 		return "jetstream"
-	case "redpanda", "kafka":
-		return "redpanda"
+	case "kafka":
+		return "kafka"
 	default:
 		return value
 	}

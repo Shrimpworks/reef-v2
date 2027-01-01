@@ -42,7 +42,7 @@ export function validateStreamProfile(profileName, options = {}) {
   }
 
   if (profile === "materializer-soak") {
-    expect("STREAM_ACK_LOG_PROVIDER", "redpanda", issues);
+    expect("STREAM_ACK_LOG_PROVIDER", "kafka", issues);
     expect("STREAM_ACK_WORKER_ENABLED", "false", issues);
     expect("VENUE_EVENT_MATERIALIZER_ENABLED", "true", issues);
     expect("DEV_STRESS_CAPTURE_STREAM_DIRECT", "1", issues);

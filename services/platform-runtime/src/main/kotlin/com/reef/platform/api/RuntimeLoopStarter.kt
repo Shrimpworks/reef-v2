@@ -127,7 +127,7 @@ internal class RuntimeLoopStarter(
 
     fun startVenueEventMaterializer() {
         val provider = StreamCommandLogProvider.fromEnv()
-        if (provider != StreamCommandLogProvider.Redpanda) {
+        if (provider != StreamCommandLogProvider.Kafka) {
             System.err.println("venue_event_materializer_unavailable reason=unsupported_log_provider provider=${provider.configValue}")
             return
         }

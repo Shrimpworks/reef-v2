@@ -74,7 +74,7 @@ export function parseProfile(text, source = "<profile>") {
   return { header, conflicts, entries, source };
 }
 
-export const TOPIC_KEYS = { REEF_TOPIC_WRITE_CACHING: "write.caching", REEF_TOPIC_MAX_MESSAGE_BYTES: "max.message.bytes" };
+export const TOPIC_KEYS = { REEF_TOPIC_MAX_MESSAGE_BYTES: "max.message.bytes" };
 
 // env = plain environment variable; overlay = <compose service>.<VAR>; topic = broker topic config
 export function entryFamily(key) {

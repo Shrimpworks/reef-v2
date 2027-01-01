@@ -98,6 +98,12 @@ trades a second on an older Xeon and about 10,000 on a newer EPYC. Not re-run.
   confirm that either way. Code speaks only the Kafka API, so this can be reversed.
 - **What that costs:** by default Kafka confirms a record before forcing it to disk and relies on the
   copies. Losing one machine is safe. Losing power to all three at once can lose confirmed records.
+  The local setup has one broker and no copies: a Kafka crash loses nothing, a power cut can.
+- **What the swap has not bought yet:** the newer transaction protocol needs a client that speaks it, and
+  the Go library matching uses (sarama) does not. Sent the same four late writes and commits, Kafka 4.4
+  and Redpanda 26.2 gave the same answers: two refused, two let in. Closing that takes another Go library.
+- **Known gap, from v1:** when the broker dies, matching stops and stays stopped after the broker is back,
+  until someone restarts it. Orders are still accepted and wait in the log. Same on Redpanda.
 - **Do not rest on the transaction alone.** Each output carries its source position, a per-writer
   sequence number and the writer's epoch. A reader drops repeats, refuses an older epoch and stops on
   a gap. The epoch comes from whatever picks the primary, not from Kafka's producer epoch, which can
@@ -174,7 +180,7 @@ through a written contract, so any one can be replaced.
 | Intake and the log | v1's streaming intake and its Kafka-protocol log, with black-box tests any intake must pass | Done |
 | Prune | Calcify, the unused run modes and the bot code are out. v1's settlement code goes when post-trade replaces it | Done for now |
 | Checks on the fast path | Roles, and whether the participant, account and instrument exist | Done |
-| Kafka 4 | Apache Kafka in place of v1's Redpanda; same protocol | |
+| Kafka 4 | Apache Kafka in place of v1's Redpanda; same protocol | Done, one broker |
 | Post-trade | Calcify's ledger core as its own module, then netting, fails and a checker | |
 | Kill it | Three brokers, standby, takeover | |
 | Visitor | Follow a trade, watch load, kill button | |

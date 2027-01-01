@@ -78,7 +78,7 @@ export function buildStamp({ cls, profile, results, verdictResult, facts, resolv
     docker: facts.docker?.available
       ? { available: true, ncpu: facts.docker.ncpu, memGiB: Number((facts.docker.memBytes / 1024 ** 3).toFixed(1)), serverVersion: facts.docker.serverVersion, operatingSystem: facts.docker.operatingSystem }
       : { available: false, reason: facts.docker?.reason ?? null },
-    redpanda: facts.redpanda ?? null,
+    kafka: facts.kafka ?? null,
     diagnosticOnly: results.some((r) => r.diagnosticOnly) || skipped === true,
     factsSource,
     composeSource,
@@ -159,8 +159,8 @@ async function main() {
       for (const name of ["platform-api", "matching-engine"]) for (const [k, v] of Object.entries(cfg.services[name]?.environment ?? {})) if (!(k in merged)) merged[k] = v;
       composeDef = { ...composeDef, ...Object.fromEntries(Object.entries(merged).filter(([k]) => k in composeDef)) };
       composeSource = `docker compose config (${composeFiles.join(" + ")})`;
-      const rp = cfg.services.redpanda;
-      if (rp) facts.redpanda = { image: rp.image, command: (rp.command ?? []).join(" ") };
+      const kafka = cfg.services.kafka;
+      if (kafka) facts.kafka = { image: kafka.image, heap: kafka.environment?.KAFKA_HEAP_OPTS ?? null };
     } else {
       composeSource = `compose.base.yml (static parse; docker compose config unavailable: ${cfg.reason})`;
     }

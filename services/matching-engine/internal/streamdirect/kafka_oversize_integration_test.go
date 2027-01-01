@@ -58,7 +58,7 @@ func TestKafkaOversizeEventBatchHalvesTheLaneAgainstARealBroker(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = publisher.Close() })
 	service := app.NewService()
-	processor := NewProcessor(service, source, publisher, ProcessorConfig{ShardID: "engine-integration", Partition: 0, BatchSize: commands, FetchTimeout: time.Second, CommandStream: commandTopic, EventStreamName: eventTopic, Source: "redpanda"})
+	processor := NewProcessor(service, source, publisher, ProcessorConfig{ShardID: "engine-integration", Partition: 0, BatchSize: commands, FetchTimeout: time.Second, CommandStream: commandTopic, EventStreamName: eventTopic, Source: "kafka"})
 
 	tooLarge := 0
 	for call := 0; kafkaIntegrationCommittedOffset(t, config, groupID) < commands; call++ {

@@ -698,7 +698,9 @@ func kafkaBrokers(config KafkaConfig) []string {
 func newKafkaClientConfig(clientID string) *sarama.Config {
 	config := sarama.NewConfig()
 	config.ClientID = clientID
-	config.Version = sarama.V2_0_0_0
+	// The Kafka level the client may use. Below 2.5 it cannot restart its message numbering after an aborted
+	// transaction, and Kafka then refuses everything the lane sends next as out of order.
+	config.Version = sarama.V4_0_0_0
 	config.Net.MaxOpenRequests = 1
 	config.Producer.RequiredAcks = sarama.WaitForAll
 	config.Producer.Idempotent = true

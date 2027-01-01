@@ -12,7 +12,7 @@ data class StreamCommandConfig(
 
 enum class StreamCommandLogProvider(val configValue: String) {
     JetStream("jetstream"),
-    Redpanda("redpanda");
+    Kafka("kafka");
 
     companion object {
         fun fromEnv(lookup: (String) -> String? = { key -> System.getenv(key) }): StreamCommandLogProvider {
@@ -20,9 +20,9 @@ enum class StreamCommandLogProvider(val configValue: String) {
                 val raw = RuntimeEnv.string("STREAM_ACK_LOG_PROVIDER", JetStream.configValue, lookup).trim().lowercase()
             ) {
                 JetStream.configValue, "nats", "nats-jetstream" -> JetStream
-                Redpanda.configValue, "kafka" -> Redpanda
+                Kafka.configValue -> Kafka
                 else -> throw IllegalArgumentException(
-                    "Unsupported STREAM_ACK_LOG_PROVIDER '$raw'; expected jetstream or redpanda"
+                    "Unsupported STREAM_ACK_LOG_PROVIDER '$raw'; expected jetstream or kafka"
                 )
             }
         }

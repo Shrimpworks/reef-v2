@@ -65,22 +65,21 @@ export function gatherDocker(run) {
   };
 }
 
-// Returns null when no Redpanda container is running (broker not reachable), else [{ name, configs }].
+// Returns null when no Kafka container is running (broker not reachable), else [{ name, configs }].
 export function gatherTopics(run, containers) {
-  const broker = containers.find((c) => /redpanda/i.test(c.name) && !/console/i.test(c.name));
+  const broker = containers.find((c) => /kafka/i.test(c.name));
   if (!broker) return null;
-  const list = run("docker", ["exec", broker.name, "rpk", "topic", "list"], { timeout: 20000 });
-  if (list.status !== 0) return null;
-  const names = list.stdout.split("\n").slice(1).map((l) => l.trim().split(/\s+/)[0]).filter((n) => n && !n.startsWith("_"));
-  return names.map((name) => {
-    const d = run("docker", ["exec", broker.name, "rpk", "topic", "describe", name, "-c"], { timeout: 20000 });
-    const configs = {};
-    for (const line of d.stdout.split("\n").slice(1)) {
-      const [key, value] = line.trim().split(/\s+/);
-      if (key && value !== undefined) configs[key] = value;
-    }
-    return { name, configs };
-  });
+  const described = run("docker", ["exec", broker.name, "/opt/kafka/bin/kafka-configs.sh", "--bootstrap-server", "localhost:9092",
+    "--describe", "--all", "--entity-type", "topics"], { timeout: 20000 });
+  if (described.status !== 0) return null;
+  const topics = [];
+  for (const line of described.stdout.split("\n")) {
+    const topic = /^All configs for topic (\S+) are:/.exec(line);
+    if (topic) topics.push({ name: topic[1], configs: {} });
+    const config = /^ {2}([^\s=]+)=(.*?) sensitive=/.exec(line);
+    if (config && topics.length > 0) topics.at(-1).configs[config[1]] = config[2];
+  }
+  return topics.filter(({ name }) => !name.startsWith("_"));
 }
 
 // `docker compose config` works without a daemon. Returns { ok, services } or { ok:false, reason }.

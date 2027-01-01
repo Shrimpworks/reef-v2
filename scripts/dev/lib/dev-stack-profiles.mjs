@@ -80,8 +80,8 @@ function applyStreamAckProfile() {
   setDefault("STREAM_ACK_COMMAND_STREAM", "REEF_COMMANDS");
   setDefault("STREAM_ACK_SUBJECT_PREFIX", "reef.cmd.v1");
   setDefault("STREAM_ACK_PARTITION_COUNT", "64");
-  if (streamAckLogProvider() === "redpanda") {
-    setDefault("STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS", "redpanda:9092");
+  if (streamAckLogProvider() === "kafka") {
+    setDefault("STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS", "kafka:9092");
     setDefault("STREAM_ACK_KAFKA_PUBLISH_MAX_IN_FLIGHT", "16384");
     setDefault("STREAM_ACK_KAFKA_MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION", "5");
     setDefault("STREAM_ACK_KAFKA_LINGER_MS", "1");
@@ -139,8 +139,8 @@ function applyStreamAckProfile() {
   console.log("stream-ack runtime settings:");
   console.log(`  processingMode=${env("EXTERNAL_API_COMMAND_PROCESSING_MODE")}`);
   console.log(`  logProvider=${streamAckLogProvider()}`);
-  if (streamAckLogProvider() === "redpanda") {
-    console.log(`  kafkaBootstrapServers=${env("STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS", "redpanda:9092")}`);
+  if (streamAckLogProvider() === "kafka") {
+    console.log(`  kafkaBootstrapServers=${env("STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS", "kafka:9092")}`);
     console.log(`  kafkaPublishMaxInFlight=${env("STREAM_ACK_KAFKA_PUBLISH_MAX_IN_FLIGHT")}`);
     console.log(`  kafkaMaxInFlightRequestsPerConnection=${env("STREAM_ACK_KAFKA_MAX_IN_FLIGHT_REQUESTS_PER_CONNECTION")}`);
     console.log(`  kafkaLingerMs=${env("STREAM_ACK_KAFKA_LINGER_MS")}`);
@@ -188,12 +188,12 @@ function applyStreamAckProfile() {
 
 function applyStreamDirectNoDbProfile() {
   // The direct-consume path is Kafka-compatible only; the compose default (jetstream, 64 partitions) is not a
-  // valid ingestion benchmark. Force redpanda and say so when this overrides an explicit different value.
+  // valid ingestion benchmark. Force kafka and say so when this overrides an explicit different value.
   const requestedProvider = env("STREAM_ACK_LOG_PROVIDER", "").trim().toLowerCase();
-  if (requestedProvider !== "" && requestedProvider !== "redpanda" && requestedProvider !== "kafka") {
-    console.warn(`stream-direct-nodb: overriding STREAM_ACK_LOG_PROVIDER=${requestedProvider} with redpanda (direct stream is Kafka-only)`);
+  if (requestedProvider !== "" && requestedProvider !== "kafka") {
+    console.warn(`stream-direct-nodb: overriding STREAM_ACK_LOG_PROVIDER=${requestedProvider} with kafka (direct stream is Kafka-only)`);
   }
-  setValue("STREAM_ACK_LOG_PROVIDER", "redpanda");
+  setValue("STREAM_ACK_LOG_PROVIDER", "kafka");
   setValue("RUNTIME_PERSISTENCE", "noop");
   setValue("EXTERNAL_API_IDEMPOTENCY_STORE", "inmemory");
   setValue("EXTERNAL_API_COMMAND_CAPTURE_MODE", "disabled");
@@ -233,8 +233,8 @@ function applyStreamDirectNoDbProfile() {
   console.log("stream-direct no-db settings:");
   console.log(`  logProvider=${env("STREAM_ACK_LOG_PROVIDER", "jetstream")}`);
   console.log(`  publisher=${env("STREAM_ACK_PUBLISHER", "stream") || "stream"}`);
-  if (streamAckLogProvider() === "redpanda") {
-    console.log(`  kafkaBootstrapServers=${env("STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS", "redpanda:9092")}`);
+  if (streamAckLogProvider() === "kafka") {
+    console.log(`  kafkaBootstrapServers=${env("STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS", "kafka:9092")}`);
     console.log(`  kafkaLingerMs=${env("STREAM_ACK_KAFKA_LINGER_MS", "1")}`);
     console.log(`  kafkaBatchSize=${env("STREAM_ACK_KAFKA_BATCH_SIZE", "65536")}`);
     console.log(`  kafkaCompression=${env("STREAM_ACK_KAFKA_COMPRESSION_TYPE", "lz4")}`);
@@ -269,8 +269,8 @@ function applyStreamDirectNoDbProfile() {
 }
 
 async function bootstrapCommandStream() {
-  if (streamAckLogProvider() === "redpanda") {
-    console.log(`Redpanda/Kafka stream ${env("STREAM_ACK_COMMAND_STREAM", "REEF_COMMANDS")} will be created by the runtime producer if needed.`);
+  if (streamAckLogProvider() === "kafka") {
+    console.log(`Kafka stream ${env("STREAM_ACK_COMMAND_STREAM", "REEF_COMMANDS")} will be created by the runtime producer if needed.`);
     return;
   }
   const stream = env("STREAM_ACK_COMMAND_STREAM", "REEF_COMMANDS");
@@ -345,14 +345,14 @@ async function streamExists(stream) {
 
 function streamAckLogProvider() {
   const raw = env("STREAM_ACK_LOG_PROVIDER", "jetstream").trim().toLowerCase();
-  if (raw === "redpanda" || raw === "kafka") return "redpanda";
+  if (raw === "kafka") return "kafka";
   return "jetstream";
 }
 
 function streamAckComposeProfiles() {
   const profiles = ["stream-ack"];
-  if (streamAckLogProvider() === "redpanda") {
-    profiles.push("redpanda");
+  if (streamAckLogProvider() === "kafka") {
+    profiles.push("kafka");
   }
   return profiles;
 }

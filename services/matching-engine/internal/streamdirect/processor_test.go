@@ -380,7 +380,7 @@ func TestProcessorRecordsUnackedLagWhenAckFailsAfterEventPublish(t *testing.T) {
 		BatchSize:       10,
 		CommandStream:   "REEF_COMMANDS",
 		EventStreamName: "REEF_VENUE_EVENTS",
-		Source:          "redpanda",
+		Source:          "kafka",
 	})
 
 	processed, err := processor.ProcessOnce(context.Background())
@@ -397,7 +397,7 @@ func TestProcessorRecordsUnackedLagWhenAckFailsAfterEventPublish(t *testing.T) {
 	if stats.LastBatchID != "engine-test-p0-14-14" {
 		t.Fatalf("expected durable batch id after publish, got %q", stats.LastBatchID)
 	}
-	if stats.Source != "redpanda" || stats.CommandStream != "REEF_COMMANDS" || stats.EventStream != "REEF_VENUE_EVENTS" {
+	if stats.Source != "kafka" || stats.CommandStream != "REEF_COMMANDS" || stats.EventStream != "REEF_VENUE_EVENTS" {
 		t.Fatalf("unexpected source/stream diagnostics %#v", stats)
 	}
 	if stats.LastFetchedSequence != 14 || stats.LastAckedSequence != 0 || stats.AckLag != 14 {
@@ -472,7 +472,7 @@ func TestLocalAckFailureHookFailsOnceAfterEventPublish(t *testing.T) {
 }
 
 // TestProcessorBatchFirstSequenceHandlesOffsetZero covers a fresh
-// Kafka/Redpanda partition, whose first delivery legitimately carries
+// Kafka partition, whose first delivery legitimately carries
 // StreamSequence 0. buildBatch previously used 0 as an "unset" sentinel for
 // firstSeq, so a second delivery with a nonzero sequence in the same batch
 // clobbered the correct firstSeq=0 with its own (higher) sequence, corrupting
