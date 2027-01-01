@@ -3,6 +3,7 @@ package streamdirect
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,4 +163,71 @@ func TestRunnerStopWithoutCloseFunc(t *testing.T) {
 	runner := &Runner{cancel: cancel}
 	_ = ctx
 	runner.Stop() // close is nil; must not panic
+}
+
+// One lane that stops takes the whole engine with it. Its orders would otherwise wait unseen while the rest goes on.
+func TestOneStoppedLaneStopsTheEngine(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runner := newRunner(cancel)
+	healthy := NewProcessor(app.NewService(), &fakeSource{}, &fakePublisher{}, ProcessorConfig{PollInterval: time.Millisecond})
+	broken := NewProcessor(app.NewService(), &fakeSource{fetchErr: &fatalProcessorError{cause: errors.New("shut out")}}, &fakePublisher{}, ProcessorConfig{})
+	runner.startLane(ctx, 0, healthy)
+	select {
+	case err := <-runner.Failed():
+		t.Fatalf("a healthy lane stopped the engine: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	runner.startLane(ctx, 1, broken)
+	select {
+	case err := <-runner.Failed():
+		if !strings.Contains(err.Error(), "partition 1") || !strings.Contains(err.Error(), "shut out") {
+			t.Fatalf("the reason does not say what stopped: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("nobody was told that the lane stopped")
+	}
+	if ctx.Err() == nil {
+		t.Fatal("the other lanes go on")
+	}
+	runner.Stop()
+}
+
+func TestStoppingTheEngineOnPurposeIsNoFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	runner := newRunner(cancel)
+	runner.startLane(ctx, 0, NewProcessor(app.NewService(), &fakeSource{}, &fakePublisher{}, ProcessorConfig{PollInterval: time.Millisecond}))
+	runner.Stop()
+	select {
+	case err := <-runner.Failed():
+		t.Fatalf("reported as a failure: %v", err)
+	default:
+	}
+}
+
+func TestRunnerReportsALaneInTroubleUntilItRecovers(t *testing.T) {
+	now := time.Now()
+	source := &fakeSource{}
+	processor := NewProcessor(app.NewService(), source, &fakePublisher{}, ProcessorConfig{Partition: 7})
+	processor.now = func() time.Time { return now }
+	runner := &Runner{processors: []*Processor{processor}}
+	if err := runner.Trouble(); err != nil {
+		t.Fatalf("nothing went wrong yet: %v", err)
+	}
+	processor.recordFailure(&EventBatchTooLargeError{Bytes: 2, Limit: 1})
+	if err := runner.Trouble(); err != nil {
+		t.Fatalf("splitting a batch is no trouble: %v", err)
+	}
+	processor.recordFailure(errors.New("no broker"))
+	if err := runner.Trouble(); err == nil || !strings.Contains(err.Error(), "partition 7") || !strings.Contains(err.Error(), "no broker") {
+		t.Fatalf("want partition 7 and its error, got %v", err)
+	}
+	now = now.Add(troubleLasts)
+	if err := runner.Trouble(); err != nil {
+		t.Fatalf("still in trouble long after the last error: %v", err)
+	}
+	var none *Runner
+	if err := none.Trouble(); err != nil {
+		t.Fatal(err)
+	}
 }

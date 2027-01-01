@@ -681,7 +681,7 @@ class PlatformHttpServer(
                 adminSessionAuth.methodNotAllowed(exchange)
                 return@createContext
             }
-            if (!allowLegacyMutationRoute(exchange)) return@createContext
+            if (!allowDirectOrderRoute(exchange)) return@createContext
             try {
                 val body = readRequestBody(exchange) ?: return@createContext
                 adminSessionAuth.writeJson(exchange, 200, api.submitOrder(body))
@@ -768,7 +768,7 @@ class PlatformHttpServer(
                 adminSessionAuth.methodNotAllowed(exchange)
                 return@createContext
             }
-            if (!allowLegacyMutationRoute(exchange)) return@createContext
+            if (!allowDirectOrderRoute(exchange)) return@createContext
             try {
                 val body = readRequestBody(exchange) ?: return@createContext
                 adminSessionAuth.writeJson(exchange, 200, api.cancelOrder(body))
@@ -792,7 +792,7 @@ class PlatformHttpServer(
                 adminSessionAuth.methodNotAllowed(exchange)
                 return@createContext
             }
-            if (!allowLegacyMutationRoute(exchange)) return@createContext
+            if (!allowDirectOrderRoute(exchange)) return@createContext
             try {
                 val body = readRequestBody(exchange) ?: return@createContext
                 adminSessionAuth.writeJson(exchange, 200, api.modifyOrder(body))
@@ -1761,6 +1761,18 @@ class PlatformHttpServer(
             return null
         }
         return boundary.checkParticipantScope(headers, status.participantId)
+    }
+
+    /**
+     * These routes call the engine directly. When the engine gets its orders from the log, an order that came in
+     * beside the log would be gone after a restart.
+     */
+    private fun allowDirectOrderRoute(exchange: HttpExchange): Boolean {
+        if (commandProcessingMode == CommandProcessingMode.StreamAck) {
+            adminSessionAuth.writeJson(exchange, 403, simpleErrorJson("orders go through the log; use /api/v1${exchange.requestURI.path}"))
+            return false
+        }
+        return allowLegacyMutationRoute(exchange)
     }
 
     private fun allowLegacyMutationRoute(exchange: HttpExchange): Boolean {

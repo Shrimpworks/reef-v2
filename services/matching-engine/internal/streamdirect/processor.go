@@ -136,6 +136,7 @@ type Stats struct {
 	Failed              atomic.Uint64
 	Unsupported         atomic.Uint64
 	LastError           atomic.Value
+	LastTroubleAt       atomic.Int64
 	LastFetchedAt       atomic.Value
 	LastAckedAt         atomic.Value
 	LastBatchID         atomic.Value
@@ -764,6 +765,21 @@ func (p *Processor) recordFailure(err error) {
 	}
 	p.stats.Failed.Add(1)
 	p.stats.LastError.Store(err.Error())
+	if !isEventBatchTooLarge(err) { // the next try is smaller, which is how it should go
+		p.stats.LastTroubleAt.Store(p.now().UnixNano())
+	}
+}
+
+// troubleLasts is how long after its last error a lane still counts as in trouble. While Kafka is away, the client
+// reports an error every two seconds.
+const troubleLasts = 10 * time.Second
+
+func (p *Processor) trouble() error {
+	at := p.stats.LastTroubleAt.Load()
+	if at == 0 || p.now().Sub(time.Unix(0, at)) >= troubleLasts {
+		return nil
+	}
+	return fmt.Errorf("partition %d: %s", p.config.Partition, p.stats.LastError.Load())
 }
 
 func commandTypeFromSubject(subject string) string {

@@ -2,6 +2,7 @@ package http
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,6 +24,41 @@ func TestHealth(t *testing.T) {
 	}
 }
 
+// An order that came in beside the log is gone after a restart, and its shares can be sold a second time.
+func TestTakesNoOrdersBesideTheLog(t *testing.T) {
+	service := app.NewService()
+	server := NewServer(service)
+	server.ReadOrdersFromLog(func() any { return nil }, func() error { return nil })
+	for _, route := range []string{"submit", "cancel", "modify"} {
+		rec := httptest.NewRecorder()
+		server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/orders/"+route, strings.NewReader(`{"orderId":"side-door"}`)))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("/orders/%s: want 404, got %d %s", route, rec.Code, rec.Body)
+		}
+	}
+	if orders := service.Snapshot().Metadata.OrderCount; orders != 0 {
+		t.Fatalf("%d orders got in", orders)
+	}
+}
+
+func TestHealthTellsWhenMatchingIsInTrouble(t *testing.T) {
+	var trouble error
+	server := NewServer(app.NewService())
+	server.ReadOrdersFromLog(func() any { return nil }, func() error { return trouble })
+	get := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+		return rec
+	}
+	if rec := get(); rec.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d", rec.Code)
+	}
+	trouble = errors.New("partition 7: no broker")
+	if rec := get(); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "partition 7: no broker") {
+		t.Fatalf("want 503 and the reason, got %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestStreamDirectStatsDisabled(t *testing.T) {
 	server := NewServer(app.NewService())
 
@@ -41,9 +77,9 @@ func TestStreamDirectStatsDisabled(t *testing.T) {
 
 func TestStreamDirectStatsEnabled(t *testing.T) {
 	server := NewServer(app.NewService())
-	server.SetStreamDirectStatsProvider(func() any {
+	server.ReadOrdersFromLog(func() any {
 		return []map[string]any{{"partition": 0, "acked": 10}}
-	})
+	}, func() error { return nil })
 
 	req := httptest.NewRequest(http.MethodGet, "/internal/stream-direct/stats", nil)
 	rec := httptest.NewRecorder()

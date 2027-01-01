@@ -46,6 +46,30 @@ class PlatformHttpLegacyMutationGateBoundaryTest : PlatformHttpBoundaryTestSuppo
     }
 
     @Test
+    fun directOrderRoutesAreClosedWhenOrdersGoThroughTheLog() {
+        val gateway = CountingEngineGateway(EchoOrderEngineGateway())
+        val server = testServerWithGateway(
+            gateway = gateway,
+            commandProcessingMode = CommandProcessingMode.StreamAck,
+            streamCommandIntakeStore = InMemoryStreamCommandIntakeStore(),
+            streamCommandPublisher = RecordingStreamCommandPublisher()
+        )
+        try {
+            val internal = mapOf("X-Reef-Internal-Route" to "true")
+            for (route in listOf("submit", "cancel", "modify")) {
+                val response = post(server.address.port, "/orders/$route", internal, validSubmitBody("cmd-$route", "trace-$route", "ord-$route"))
+                assertEquals(403, response.status, response.body)
+                assertContains(response.body, "/api/v1/orders/$route")
+            }
+            val reference = post(server.address.port, "/reference/instruments", internal, """{"instrumentId":"AAPL","symbol":"AAPL"}""")
+            assertEquals(200, reference.status, reference.body)
+            assertEquals(0, gateway.submitCalls)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun workerRoleDoesNotExposePublicCommandIntake() {
         val server = testServerWithGateway(
             gateway = EchoOrderEngineGateway(),

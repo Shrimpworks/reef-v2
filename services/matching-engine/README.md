@@ -11,10 +11,11 @@ app/stream/transport race tests, vet, module tidy and container build pass.
 Current state:
 
 - runnable HTTP service
-- `GET /health`
+- `GET /health`: 503 and the reason while a lane meets errors
 - `POST /orders/submit`
 - `POST /orders/cancel`
 - `POST /orders/modify`
+- with the log enabled, orders come in through the log only: the three routes above and gRPC are closed
 - gRPC server scaffold behind env flag (`MATCHING_ENGINE_ENABLE_GRPC=1`)
 - opt-in engine-direct JetStream or Kafka command consumer behind env flag (`MATCHING_ENGINE_DIRECT_STREAM_ENABLED=1`)
 - hidden-book matching behavior with price-time ordering
@@ -53,6 +54,9 @@ GOCACHE=/tmp/reef-go-build-cache go run ./cmd/matching-engine
 ```
 
 Use `STREAM_ACK_LOG_PROVIDER=kafka` with `STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS=localhost:9092` to run the same direct path against Kafka command and venue-event topics.
+
+The engine ends itself when one of its lanes cannot go on, for example after Kafka was away. Whatever runs it must start
+it again (Compose does); it then takes the lanes over and rebuilds its books from the log.
 
 Engine-direct mode is the first slice of the higher-headroom venue-core path:
 

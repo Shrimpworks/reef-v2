@@ -17,6 +17,45 @@ type Runner struct {
 	processors []*Processor
 	close      func()
 	wg         sync.WaitGroup
+	failed     chan error
+}
+
+func newRunner(cancel context.CancelFunc) *Runner {
+	return &Runner{cancel: cancel, failed: make(chan error, 1)}
+}
+
+// startLane matches one partition's orders. If a lane stops by itself, it stops all of them: an engine that was shut
+// out, or that cannot tell whether its last results were published, cannot go on, and the orders of a lane that
+// stopped alone would wait without anybody noticing.
+func (r *Runner) startLane(ctx context.Context, partition int, processor *Processor) {
+	r.wg.Add(1)
+	go func() {
+		defer r.wg.Done()
+		log.Printf("matching-engine direct stream partition=%d started", partition)
+		if err := processor.Run(ctx); err != nil && ctx.Err() == nil {
+			select {
+			case r.failed <- fmt.Errorf("partition %d: %w", partition, err):
+			default: // another lane was first
+			}
+			r.cancel()
+		}
+	}()
+}
+
+// Failed gives the reason once a lane stopped by itself. The engine has to be started again then.
+func (r *Runner) Failed() <-chan error { return r.failed }
+
+// Trouble says which lane met an error just now, if any.
+func (r *Runner) Trouble() error {
+	if r == nil {
+		return nil
+	}
+	for _, processor := range r.processors {
+		if err := processor.trouble(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type fatalStartupError struct{ cause error }
@@ -95,10 +134,8 @@ func startNatsRunner(parent context.Context, service *app.Service, config Runtim
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(parent)
-	runner := &Runner{
-		cancel: cancel,
-		close:  nc.Close,
-	}
+	runner := newRunner(cancel)
+	runner.close = nc.Close
 	for _, partition := range config.Partitions {
 		source := NewNatsCommandSource(js, natsConfig, partition, config.DurablePrefix)
 		commandSource := wrapCommandSourceWithLocalFaultHooks(source, config)
@@ -119,14 +156,7 @@ func startNatsRunner(parent context.Context, service *app.Service, config Runtim
 			StopAfterPublishFail: config.TestStopAfterPublishFail,
 		})
 		runner.processors = append(runner.processors, processor)
-		runner.wg.Add(1)
-		go func(partition int, processor *Processor) {
-			defer runner.wg.Done()
-			log.Printf("matching-engine direct stream partition=%d started", partition)
-			if err := processor.Run(ctx); err != nil && ctx.Err() == nil {
-				log.Printf("matching-engine direct stream partition=%d stopped with error: %v", partition, err)
-			}
-		}(partition, processor)
+		runner.startLane(ctx, partition, processor)
 	}
 	return runner, nil
 }
@@ -154,15 +184,13 @@ func startKafkaRunner(parent context.Context, service *app.Service, config Runti
 	}
 	ctx, cancel := context.WithCancel(parent)
 	closers := []func() error{}
-	runner := &Runner{
-		cancel: cancel,
-		close: func() {
-			for _, closeFn := range closers {
-				if err := closeFn(); err != nil {
-					log.Printf("matching-engine direct stream close error: %v", err)
-				}
+	runner := newRunner(cancel)
+	runner.close = func() {
+		for _, closeFn := range closers {
+			if err := closeFn(); err != nil {
+				log.Printf("matching-engine direct stream close error: %v", err)
 			}
-		},
+		}
 	}
 	ownership, err := AcquireKafkaOwnershipLease(ctx, kafkaConfig, config.ShardID, config.Partitions)
 	if err != nil {
@@ -245,21 +273,7 @@ func startKafkaRunner(parent context.Context, service *app.Service, config Runti
 	)
 
 	for _, lane := range lanes {
-		runner.wg.Add(1)
-		go func(partition int, processor *Processor) {
-			defer runner.wg.Done()
-			log.Printf("matching-engine direct kafka partition=%d started", partition)
-			if err := processor.Run(ctx); err != nil && ctx.Err() == nil {
-				log.Printf("matching-engine direct kafka partition=%d stopped with error: %v", partition, err)
-				var fatal *fatalProcessorError
-				if errors.As(err, &fatal) {
-					// A fenced owner or indeterminate commit cannot keep serving a
-					// partial shard safely. Stop every lane so orchestration can
-					// start one fenced replacement and replay the committed truth.
-					cancel()
-				}
-			}
-		}(lane.partition, lane.processor)
+		runner.startLane(ctx, lane.partition, lane.processor)
 	}
 	return runner, nil
 }

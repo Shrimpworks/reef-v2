@@ -16,14 +16,18 @@ const maxRequestBodyBytes int64 = 1 << 20
 type Server struct {
 	service           *app.Service
 	streamDirectStats func() any
+	trouble           func() error
 }
 
 func NewServer(service *app.Service) *Server {
 	return &Server{service: service}
 }
 
-func (s *Server) SetStreamDirectStatsProvider(provider func() any) {
-	s.streamDirectStats = provider
+// ReadOrdersFromLog tells the server that the engine gets its orders from the log. The server then takes none itself:
+// the engine rebuilds its books from the log, and an order that came in beside it would be forgotten.
+func (s *Server) ReadOrdersFromLog(stats func() any, trouble func() error) {
+	s.streamDirectStats = stats
+	s.trouble = trouble
 }
 
 func (s *Server) Routes() http.Handler {
@@ -31,13 +35,25 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/health", s.handleHealth)
 	mux.HandleFunc("/internal/stream-direct/stats", s.handleStreamDirectStats)
 	mux.HandleFunc("/internal/books/", s.handleBookInternal)
-	mux.HandleFunc("/orders/submit", s.handleSubmitOrder)
-	mux.HandleFunc("/orders/cancel", s.handleCancelOrder)
-	mux.HandleFunc("/orders/modify", s.handleModifyOrder)
+	if s.streamDirectStats == nil {
+		mux.HandleFunc("/orders/submit", s.handleSubmitOrder)
+		mux.HandleFunc("/orders/cancel", s.handleCancelOrder)
+		mux.HandleFunc("/orders/modify", s.handleModifyOrder)
+	}
 	return mux
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	if s.trouble != nil {
+		if err := s.trouble(); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+				"service": "matching-engine",
+				"status":  "in trouble",
+				"error":   err.Error(),
+			})
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]string{
 		"service": "matching-engine",
 		"status":  "ok",

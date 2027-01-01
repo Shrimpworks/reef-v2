@@ -35,7 +35,8 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if enableGRPC {
+	// With the log, orders come in through the log only. See ReadOrdersFromLog.
+	if enableGRPC && !streamConfig.Enabled {
 		grpcServer, err := grpcTransport.NewServer(grpcAddr, service)
 		if err != nil {
 			log.Fatalf("failed to initialize gRPC server: %v", err)
@@ -54,9 +55,11 @@ func main() {
 			log.Fatalf("failed to start matching-engine direct stream runner: %v", err)
 		}
 		defer runner.Stop()
-		server.SetStreamDirectStatsProvider(func() any {
-			return runner.Snapshots()
-		})
+		server.ReadOrdersFromLog(func() any { return runner.Snapshots() }, runner.Trouble)
+		go func() {
+			// Nothing here can mend a lane that stopped. A fresh start can: it takes the lanes over and rebuilds the books.
+			log.Fatalf("matching stopped: %v", <-runner.Failed())
+		}()
 		log.Printf(
 			"matching-engine direct stream enabled shard=%s commandStream=%s eventStream=%s partitions=%v batchSize=%d",
 			streamConfig.ShardID,
