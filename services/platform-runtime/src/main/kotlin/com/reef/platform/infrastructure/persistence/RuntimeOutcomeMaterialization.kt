@@ -24,8 +24,8 @@ internal fun CanonicalCommandOutcome.toPersistableSubmitOutcome(includeFills: Bo
                 reason = jsonString(resultPayloadJson, "reason"),
                 occurredAt = occurredAt
             ),
-            executions = if (includeFills) executionsFromResultPayload(resultPayloadJson).map { it.copy(runId = runtimeRunId) } else emptyList(),
-            trades = if (includeFills) tradesFromResultPayload(resultPayloadJson).map { it.copy(runId = runtimeRunId) } else emptyList()
+            executions = if (includeFills) executionsFromResultPayload(resultPayloadJson).map { it.copy(runId = runtimeRunId, partition = partition) } else emptyList(),
+            trades = if (includeFills) tradesFromResultPayload(resultPayloadJson).map { it.copy(runId = runtimeRunId, partition = partition) } else emptyList()
         )
     } else {
         SubmitOrderResult(
@@ -36,8 +36,8 @@ internal fun CanonicalCommandOutcome.toPersistableSubmitOutcome(includeFills: Bo
                 engineOrderId = jsonString(resultPayloadJson, "engineOrderId"),
                 occurredAt = occurredAt
             ),
-            executions = if (includeFills) executionsFromResultPayload(resultPayloadJson).map { it.copy(runId = runtimeRunId) } else emptyList(),
-            trades = if (includeFills) tradesFromResultPayload(resultPayloadJson).map { it.copy(runId = runtimeRunId) } else emptyList()
+            executions = if (includeFills) executionsFromResultPayload(resultPayloadJson).map { it.copy(runId = runtimeRunId, partition = partition) } else emptyList(),
+            trades = if (includeFills) tradesFromResultPayload(resultPayloadJson).map { it.copy(runId = runtimeRunId, partition = partition) } else emptyList()
         )
     }
     val rejectCodeValue = rejectCode.ifBlank { jsonString(resultPayloadJson, "code") }
@@ -60,7 +60,8 @@ internal fun CanonicalCommandOutcome.toPersistableSubmitOutcome(includeFills: Bo
             acceptedAt = embeddedAcceptedOrder.string("acceptedAt").ifBlank { occurredAt },
             clientOrderId = embeddedAcceptedOrder.string("clientOrderId"),
             runId = embeddedAcceptedOrder.string("runId"),
-            venueSessionId = embeddedAcceptedOrder.string("venueSessionId")
+            venueSessionId = embeddedAcceptedOrder.string("venueSessionId"),
+            partition = partition
         ).takeIf {
             it.orderId.isNotBlank() &&
             it.instrumentId.isNotBlank() &&
@@ -87,7 +88,8 @@ internal fun CanonicalCommandOutcome.toPersistableSubmitOutcome(includeFills: Bo
                 schemaVersion = "v1",
                 occurredAt = occurredAt,
                 payloadJson = resultPayloadJson.ifBlank { "{}" },
-                runId = runtimeRunId
+                runId = runtimeRunId,
+                partition = partition
             )
         ).let { events ->
             result.cancelled?.let { events + cancellationEvent(it, events.first(), commandId) } ?: events

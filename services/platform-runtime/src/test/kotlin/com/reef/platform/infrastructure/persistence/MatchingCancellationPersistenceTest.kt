@@ -57,11 +57,11 @@ class MatchingCancellationPersistenceTest {
             assertEquals(expected.copy(executions = listOf(fill.copy(runId = run))), store.submitResult("cmd-$run"))
         }
         store.rebuildOrderLifecycleState()
-        assertEquals("CANCELLED", store.orderLifecycleState(com.reef.platform.domain.RuntimeOrderIdentity("ioc-run-a", "shared-ioc"))?.status)
-        assertEquals("PARTIALLY_FILLED", store.orderLifecycleState(com.reef.platform.domain.RuntimeOrderIdentity("ioc-run-b", "shared-ioc"))?.status)
+        assertEquals("CANCELLED", store.orderLifecycleState(com.reef.platform.domain.RuntimeOrderIdentity("ioc-run-a", "shared-ioc", 0))?.status)
+        assertEquals("PARTIALLY_FILLED", store.orderLifecycleState(com.reef.platform.domain.RuntimeOrderIdentity("ioc-run-b", "shared-ioc", 0))?.status)
         assertEquals(2, store.projectCanonicalCommandOutcomes("ioc-runs-replay", 100))
-        assertEquals(listOf("accepted-ioc-run-a", "cancelled-ioc-run-a"), store.eventsForOrder(com.reef.platform.domain.RuntimeOrderIdentity("ioc-run-a", "shared-ioc")).map { it.eventId })
-        assertEquals(listOf("accepted-ioc-run-b"), store.eventsForOrder(com.reef.platform.domain.RuntimeOrderIdentity("ioc-run-b", "shared-ioc")).map { it.eventId })
+        assertEquals(listOf("accepted-ioc-run-a", "cancelled-ioc-run-a"), store.eventsForOrder(com.reef.platform.domain.RuntimeOrderIdentity("ioc-run-a", "shared-ioc", 0)).map { it.eventId })
+        assertEquals(listOf("accepted-ioc-run-b"), store.eventsForOrder(com.reef.platform.domain.RuntimeOrderIdentity("ioc-run-b", "shared-ioc", 0)).map { it.eventId })
     }
 
     @Test

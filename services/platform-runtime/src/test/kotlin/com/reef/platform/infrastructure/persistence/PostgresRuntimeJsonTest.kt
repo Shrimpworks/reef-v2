@@ -110,7 +110,7 @@ class PostgresRuntimeJsonTest {
             "{\"eventId\":\"evt-1\",\"eventType\":\"OrderAccepted\",\"orderId\":\"ord-1\"," +
                 "\"traceId\":\"trace-1\",\"causationId\":\"cmd-1\",\"correlationId\":\"corr-1\"," +
                 "\"actorId\":\"actor-1\",\"producer\":\"platform-runtime\",\"schemaVersion\":\"v1\"," +
-                "\"occurredAt\":\"2026-07-07T00:00:00Z\",\"runId\":\"\",\"payloadJson\":{\"key\":\"value\"}}",
+                "\"occurredAt\":\"2026-07-07T00:00:00Z\",\"runId\":\"\",\"partitionId\":\"0\",\"payloadJson\":{\"key\":\"value\"}}",
             json
         )
     }

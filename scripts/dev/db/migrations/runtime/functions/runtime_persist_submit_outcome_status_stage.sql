@@ -20,11 +20,11 @@ BEGIN
   END IF;
 
   WITH outcomes AS (
-    SELECT outcome, ordinality::BIGINT AS outcome_ordinality
+    SELECT outcome, ordinality::BIGINT AS outcome_ordinality, COALESCE((outcome->>'partitionId')::INTEGER, 0) AS partition_id
     FROM jsonb_array_elements(p_outcomes) WITH ORDINALITY AS outcome_rows(outcome, ordinality)
   ),
   parsed_trades AS MATERIALIZED (
-    SELECT trade, COALESCE(outcome->>'runId', outcome#>>'{acceptedOrder,runId}', '') AS run_id
+    SELECT trade, COALESCE(outcome->>'runId', outcome#>>'{acceptedOrder,runId}', '') AS run_id, partition_id
     FROM outcomes
     CROSS JOIN LATERAL jsonb_array_elements(
       CASE
@@ -76,17 +76,17 @@ BEGIN
     RETURNING 1
   ),
   accepted_orders AS (
-    SELECT DISTINCT ON (run_id, order_id) accepted_order
+    SELECT DISTINCT ON (run_id, order_id, partition_id) accepted_order, partition_id
     FROM (
-      SELECT outcome->'acceptedOrder' AS accepted_order, outcome_ordinality,
+      SELECT outcome->'acceptedOrder' AS accepted_order, outcome_ordinality, partition_id,
         COALESCE(outcome#>>'{acceptedOrder,runId}', '') AS run_id, outcome#>>'{acceptedOrder,orderId}' AS order_id
       FROM outcomes
       WHERE jsonb_typeof(outcome->'acceptedOrder') = 'object'
     ) named
-    ORDER BY run_id, order_id, (accepted_order->>'engineOrderId' <> '') DESC, outcome_ordinality DESC
+    ORDER BY run_id, order_id, partition_id, (accepted_order->>'engineOrderId' <> '') DESC, outcome_ordinality DESC
   ),
   upsert_orders AS (
-    INSERT INTO runtime.orders(order_id, engine_order_id, instrument_id, participant_id, account_id, side, order_type, quantity_units, limit_price, currency, time_in_force, accepted_at, client_order_id, run_id, venue_session_id)
+    INSERT INTO runtime.orders(order_id, engine_order_id, instrument_id, participant_id, account_id, side, order_type, quantity_units, limit_price, currency, time_in_force, accepted_at, client_order_id, run_id, venue_session_id, partition_id)
     SELECT
       accepted_order->>'orderId',
       accepted_order->>'engineOrderId',
@@ -102,11 +102,12 @@ BEGIN
       accepted_order->>'acceptedAt',
       COALESCE(accepted_order->>'clientOrderId', ''),
       COALESCE(accepted_order->>'runId', ''),
-      COALESCE(accepted_order->>'venueSessionId', '')
+      COALESCE(accepted_order->>'venueSessionId', ''),
+      partition_id
     FROM accepted_orders
     WHERE accepted_order IS NOT NULL
       AND jsonb_typeof(accepted_order) = 'object'
-    ON CONFLICT (run_id, order_id) DO UPDATE SET
+    ON CONFLICT (run_id, order_id, partition_id) DO UPDATE SET
       engine_order_id = EXCLUDED.engine_order_id,
       instrument_id = EXCLUDED.instrument_id,
       participant_id = EXCLUDED.participant_id,
@@ -119,13 +120,12 @@ BEGIN
       time_in_force = EXCLUDED.time_in_force,
       accepted_at = EXCLUDED.accepted_at,
       client_order_id = EXCLUDED.client_order_id,
-      run_id = EXCLUDED.run_id,
       venue_session_id = EXCLUDED.venue_session_id
     WHERE EXCLUDED.engine_order_id <> '' OR runtime.orders.engine_order_id = ''
     RETURNING 1
   ),
   insert_executions AS (
-    INSERT INTO runtime.executions(event_id, execution_id, order_id, instrument_id, quantity_units, execution_price, currency, occurred_at, liquidity_role, run_id)
+    INSERT INTO runtime.executions(event_id, execution_id, order_id, instrument_id, quantity_units, execution_price, currency, occurred_at, liquidity_role, run_id, partition_id)
     SELECT
       execution->>'eventId',
       execution->>'executionId',
@@ -136,7 +136,8 @@ BEGIN
       execution->>'currency',
       execution->>'occurredAt',
       COALESCE(NULLIF(execution->>'liquidityRole', ''), 'UNSPECIFIED'),
-      COALESCE(NULLIF(execution->>'runId', ''), outcome->>'runId', outcome#>>'{acceptedOrder,runId}', '')
+      COALESCE(NULLIF(execution->>'runId', ''), outcome->>'runId', outcome#>>'{acceptedOrder,runId}', ''),
+      partition_id
     FROM outcomes
     CROSS JOIN LATERAL jsonb_array_elements(
       CASE
@@ -154,6 +155,7 @@ BEGIN
       runtime.executions.execution_price,
       runtime.executions.currency,
       runtime.executions.run_id,
+      runtime.executions.partition_id,
       runtime.executions.occurred_at,
       runtime.executions.liquidity_role
     ) IS DISTINCT FROM ROW(
@@ -164,13 +166,14 @@ BEGIN
       EXCLUDED.execution_price,
       EXCLUDED.currency,
       EXCLUDED.run_id,
+      EXCLUDED.partition_id,
       EXCLUDED.occurred_at,
       EXCLUDED.liquidity_role
     )
     RETURNING 1
   ),
   insert_trades AS (
-    INSERT INTO runtime.trades(event_id, trade_id, execution_id, buy_order_id, sell_order_id, instrument_id, quantity_units, price, currency, occurred_at, run_id)
+    INSERT INTO runtime.trades(event_id, trade_id, execution_id, buy_order_id, sell_order_id, instrument_id, quantity_units, price, currency, occurred_at, run_id, partition_id)
     SELECT
       trade->>'eventId',
       trade->>'tradeId',
@@ -182,7 +185,8 @@ BEGIN
       trade->>'price',
       trade->>'currency',
       trade->>'occurredAt',
-      COALESCE(NULLIF(trade->>'runId', ''), run_id)
+      COALESCE(NULLIF(trade->>'runId', ''), run_id),
+      partition_id
     FROM parsed_trades
     ON CONFLICT (event_id) DO UPDATE SET
       event_id = runtime.runtime_reject_trade_replay_conflict(EXCLUDED.event_id)
@@ -196,6 +200,7 @@ BEGIN
       runtime.trades.price,
       runtime.trades.currency,
       runtime.trades.run_id,
+      runtime.trades.partition_id,
       runtime.trades.occurred_at
     ) IS DISTINCT FROM ROW(
       EXCLUDED.trade_id,
@@ -207,25 +212,26 @@ BEGIN
       EXCLUDED.price,
       EXCLUDED.currency,
       EXCLUDED.run_id,
+      EXCLUDED.partition_id,
       EXCLUDED.occurred_at
     )
     RETURNING 1
   ),
   dirty_ids AS (
-    SELECT DISTINCT run_id, order_id FROM (
-      SELECT COALESCE(outcome->>'runId', outcome#>>'{acceptedOrder,runId}', '') AS run_id, outcome->>'orderId' AS order_id FROM outcomes
+    SELECT DISTINCT run_id, order_id, partition_id FROM (
+      SELECT COALESCE(outcome->>'runId', outcome#>>'{acceptedOrder,runId}', '') AS run_id, outcome->>'orderId' AS order_id, partition_id FROM outcomes
       UNION ALL
-      SELECT COALESCE(NULLIF(trade->>'runId', ''), run_id), trade_order.order_id
+      SELECT COALESCE(NULLIF(trade->>'runId', ''), run_id), trade_order.order_id, partition_id
       FROM parsed_trades
       CROSS JOIN LATERAL (VALUES (trade->>'buyOrderId'), (trade->>'sellOrderId')) AS trade_order(order_id)
     ) ids
     WHERE COALESCE(order_id, '') <> ''
   ),
   mark_dirty AS (
-    INSERT INTO runtime.order_lifecycle_dirty AS dirty(run_id, order_id)
-    SELECT run_id, order_id FROM dirty_ids
-    ORDER BY run_id, order_id
-    ON CONFLICT (run_id, order_id) DO UPDATE SET dirtied_at = dirty.dirtied_at WHERE FALSE
+    INSERT INTO runtime.order_lifecycle_dirty AS dirty(run_id, order_id, partition_id)
+    SELECT run_id, order_id, partition_id FROM dirty_ids
+    ORDER BY run_id, order_id, partition_id
+    ON CONFLICT (run_id, order_id, partition_id) DO UPDATE SET dirtied_at = dirty.dirtied_at WHERE FALSE
     RETURNING 1
   )
   SELECT COUNT(*) INTO persisted_count FROM outcomes;

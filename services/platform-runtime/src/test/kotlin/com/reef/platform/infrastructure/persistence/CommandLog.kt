@@ -13,10 +13,11 @@ internal data class Terms(val quantity: Int = 10, val price: Int = 100, val part
 /** What the order views should show for one order. */
 internal data class View(val status: String, val terms: Terms, val quantity: Int = terms.quantity, val price: Int = terms.price, val filled: Int = 0)
 
-/** One partition of the command log, its results as the engine publishes them, and the store under test. */
+/** Two partitions of the command log, their results as the engine publishes them, and the store under test. */
 internal class CommandLog(val persistence: RuntimePersistence, private val staged: Boolean) {
-    private val partition = 1
-    private var position = partition.toLong() shl 48
+    /** The partition that commands go to, and the one whose orders are looked at. */
+    var partition = 1
+    private val positions = mutableMapOf<Int, Long>()
     private val views = UUID.randomUUID().toString().take(8)
     private lateinit var tag: String
     private val time get() = "2026-10-01T00:00:0${clock()}Z"
@@ -32,6 +33,8 @@ internal class CommandLog(val persistence: RuntimePersistence, private val stage
         this.number = number
         tag = UUID.randomUUID().toString().take(8)
     }
+
+    private fun nextPosition() = ((positions[partition] ?: (partition.toLong() shl 48)) + 1).also { positions[partition] = it }
 
     fun id(name: String) = if (name.isEmpty()) "" else "$name-$tag"
 
@@ -49,7 +52,7 @@ internal class CommandLog(val persistence: RuntimePersistence, private val stage
     fun refused(command: String, order: String, code: String, type: String = "SubmitOrder", run: String = "", terms: Terms = Terms()) =
         result(command, order, type, "rejected", code, run, terms, """"rejected":{"eventId":"evt-command-outcome-${id(command)}","orderId":"${id(order)}","code":"$code","reason":"refused","occurredAt":"$time"}""")
 
-    fun unreadable() = VenueCommandOutcomeFact("", "SubmitOrder", ++position, 1, "hash", "AAPL", "", "failed", "DECODE_ERROR", """{"rejected":{"code":"DECODE_ERROR","reason":"unreadable"}}""")
+    fun unreadable() = VenueCommandOutcomeFact("", "SubmitOrder", nextPosition(), 1, "hash", "AAPL", "", "failed", "DECODE_ERROR", """{"rejected":{"code":"DECODE_ERROR","reason":"unreadable"}}""")
 
     private fun result(command: String, order: String, type: String, status: String, code: String, run: String, terms: Terms, body: String): VenueCommandOutcomeFact {
         val fact = if (type != "SubmitOrder") {
@@ -57,7 +60,7 @@ internal class CommandLog(val persistence: RuntimePersistence, private val stage
         } else {
             ""","acceptedOrder":{"orderId":"${id(order)}","engineOrderId":"${if (status == "accepted") "eng-${id(order)}" else ""}","runId":"${id(run)}","venueSessionId":"session","instrumentId":"AAPL","participantId":"${id(terms.participant)}","accountId":"account","side":"BUY","orderType":"LIMIT","quantityUnits":"${terms.quantity}","limitPrice":"${terms.price}","currency":"USD","timeInForce":"DAY","acceptedAt":"$time"}"""
         }
-        return VenueCommandOutcomeFact(id(command), type, ++position, 1, "hash", "AAPL", id(order), status, code, "{$body$fact}")
+        return VenueCommandOutcomeFact(id(command), type, nextPosition(), 1, "hash", "AAPL", id(order), status, code, "{$body$fact}")
     }
 
     fun materialize(results: List<VenueCommandOutcomeFact>): Long {
@@ -92,7 +95,7 @@ internal class CommandLog(val persistence: RuntimePersistence, private val stage
 
     fun assertStatuses(vararg expected: Pair<String, String>) {
         for ((order, status) in expected) {
-            val state = persistence.orderLifecycleState(RuntimeOrderIdentity("", id(order)))
+            val state = persistence.orderLifecycleState(RuntimeOrderIdentity("", id(order), partition))
             assertEquals(status, state?.status, "status of $order in history $number")
             assertEquals("eng-${id(order)}", state?.engineOrderId, "engine id of $order")
         }
@@ -101,7 +104,7 @@ internal class CommandLog(val persistence: RuntimePersistence, private val stage
 
     /** What the views show for [order] of [run], or null if they do not know it. */
     fun view(order: String, run: String = ""): String? =
-        persistence.orderLifecycleState(RuntimeOrderIdentity(id(run), id(order)))?.let {
+        persistence.orderLifecycleState(RuntimeOrderIdentity(id(run), id(order), partition))?.let {
             listOf(it.status, it.participantId, it.engineOrderId, it.originalQuantityUnits, it.filledQuantityUnits, it.remainingQuantityUnits, it.limitPrice).joinToString(" ")
         }
 

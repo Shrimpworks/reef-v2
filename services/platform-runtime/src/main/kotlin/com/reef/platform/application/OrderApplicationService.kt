@@ -751,7 +751,7 @@ class OrderApplicationService(
 
     fun persistedOrder(orderId: String, runId: String? = null) =
         if (runId == null) runtimePersistence.acceptedOrder(orderId)
-        else runtimePersistence.acceptedOrder(RuntimeOrderIdentity(runId, orderId))
+        else runtimePersistence.acceptedOrder(orderId, runId)
 
     fun persistedOrders() = runtimePersistence.acceptedOrders()
 

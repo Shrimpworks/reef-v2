@@ -12,12 +12,15 @@ import com.reef.platform.domain.RuntimeEvent
 import com.reef.platform.domain.RuntimeOrderIdentity
 import com.reef.platform.domain.SubmitOrderResult
 import com.reef.platform.domain.TradeCreated
+import com.reef.platform.domain.identity
+import com.reef.platform.domain.orderIdentity
+import com.reef.platform.domain.orderIdentities
 import java.sql.Connection
 import javax.sql.DataSource
 
 private const val OrderSelectColumns =
     "order_id, engine_order_id, instrument_id, participant_id, account_id, side, order_type, " +
-        "quantity_units, limit_price, currency, time_in_force, accepted_at, client_order_id, run_id, venue_session_id"
+        "quantity_units, limit_price, currency, time_in_force, accepted_at, client_order_id, run_id, venue_session_id, partition_id"
 
 /** Orders, fills, trades and events, and the results they came from. */
 internal class PostgresOrderRecords(
@@ -32,6 +35,7 @@ internal class PostgresOrderRecords(
               events.event_type,
               events.run_id,
               events.order_id,
+              events.partition_id,
               events.trace_id,
               events.causation_id,
               events.correlation_id,
@@ -109,8 +113,8 @@ internal class PostgresOrderRecords(
                                 engineOrderId = rs.getString("engine_order_id"),
                                 occurredAt = rs.getString("occurred_at")
                             ),
-                            executions = rs.getString("matching_facts_json")?.let { executionsFromResultPayload(it).map { fact -> fact.copy(runId = rs.getString("run_id")) } } ?: executionsForOrder(RuntimeOrderIdentity(rs.getString("run_id"), orderId)),
-                            trades = rs.getString("matching_facts_json")?.let { tradesFromResultPayload(it).map { fact -> fact.copy(runId = rs.getString("run_id")) } } ?: tradesForOrder(RuntimeOrderIdentity(rs.getString("run_id"), orderId))
+                            executions = rs.getString("matching_facts_json")?.let { executionsFromResultPayload(it).map { fact -> fact.copy(runId = rs.getString("run_id")) } } ?: executionsForOrder(orderId).filter { it.runId == rs.getString("run_id") },
+                            trades = rs.getString("matching_facts_json")?.let { tradesFromResultPayload(it).map { fact -> fact.copy(runId = rs.getString("run_id")) } } ?: tradesForOrder(orderId).filter { it.runId == rs.getString("run_id") }
                         )
                     } else {
                         SubmitOrderResult(
@@ -189,9 +193,9 @@ internal class PostgresOrderRecords(
         projectionTransaction { conn ->
             conn.prepareStatement(
                 """
-                INSERT INTO ${names.orders}(order_id, engine_order_id, instrument_id, participant_id, account_id, side, order_type, quantity_units, limit_price, currency, time_in_force, accepted_at, client_order_id, run_id, venue_session_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (run_id, order_id) DO UPDATE SET
+                INSERT INTO ${names.orders}(order_id, engine_order_id, instrument_id, participant_id, account_id, side, order_type, quantity_units, limit_price, currency, time_in_force, accepted_at, client_order_id, run_id, venue_session_id, partition_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (run_id, order_id, partition_id) DO UPDATE SET
                   engine_order_id = EXCLUDED.engine_order_id,
                   instrument_id = EXCLUDED.instrument_id,
                   participant_id = EXCLUDED.participant_id,
@@ -204,7 +208,6 @@ internal class PostgresOrderRecords(
                   time_in_force = EXCLUDED.time_in_force,
                   accepted_at = EXCLUDED.accepted_at,
                   client_order_id = EXCLUDED.client_order_id,
-                  run_id = EXCLUDED.run_id,
                   venue_session_id = EXCLUDED.venue_session_id
                 WHERE EXCLUDED.engine_order_id <> '' OR ${names.orders}.engine_order_id = ''
                 """.trimIndent()
@@ -224,9 +227,10 @@ internal class PostgresOrderRecords(
                 ps.setString(13, order.clientOrderId)
                 ps.setString(14, order.runId)
                 ps.setString(15, order.venueSessionId)
+                ps.setInt(16, order.partition)
                 ps.executeUpdate()
             }
-            markOrderLifecycleDirty(conn, listOf(RuntimeOrderIdentity(order.runId, order.orderId)))
+            markOrderLifecycleDirty(conn, listOf(order.identity))
         }
     }
 
@@ -235,8 +239,8 @@ internal class PostgresOrderRecords(
         projectionTransaction { conn ->
             conn.prepareStatement(
                 """
-                INSERT INTO ${names.executions}(event_id, execution_id, order_id, instrument_id, quantity_units, execution_price, currency, occurred_at, liquidity_role, run_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO ${names.executions}(event_id, execution_id, order_id, instrument_id, quantity_units, execution_price, currency, occurred_at, liquidity_role, run_id, partition_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (event_id) DO UPDATE SET
                   event_id = ${names.rejectExecutionReplayConflictFunction}(EXCLUDED.event_id)
                 WHERE ROW(
@@ -247,6 +251,7 @@ internal class PostgresOrderRecords(
                   ${names.executions}.execution_price,
                   ${names.executions}.currency,
                   ${names.executions}.run_id,
+                  ${names.executions}.partition_id,
                   ${names.executions}.occurred_at,
                   ${names.executions}.liquidity_role
                 ) IS DISTINCT FROM ROW(
@@ -257,6 +262,7 @@ internal class PostgresOrderRecords(
                   EXCLUDED.execution_price,
                   EXCLUDED.currency,
                   EXCLUDED.run_id,
+                  EXCLUDED.partition_id,
                   EXCLUDED.occurred_at,
                   EXCLUDED.liquidity_role
                 )
@@ -273,11 +279,12 @@ internal class PostgresOrderRecords(
                     ps.setString(8, execution.occurredAt)
                     ps.setString(9, execution.liquidityRole)
                     ps.setString(10, execution.runId)
+                    ps.setInt(11, execution.partition)
                     ps.addBatch()
                 }
                 ps.executeBatch()
             }
-            markOrderLifecycleDirty(conn, executions.map { RuntimeOrderIdentity(it.runId, it.orderId) })
+            markOrderLifecycleDirty(conn, executions.map { it.orderIdentity })
         }
     }
 
@@ -286,8 +293,8 @@ internal class PostgresOrderRecords(
         projectionTransaction { conn ->
             conn.prepareStatement(
                 """
-                INSERT INTO ${names.trades}(event_id, trade_id, execution_id, buy_order_id, sell_order_id, instrument_id, quantity_units, price, currency, occurred_at, run_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO ${names.trades}(event_id, trade_id, execution_id, buy_order_id, sell_order_id, instrument_id, quantity_units, price, currency, occurred_at, run_id, partition_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (event_id) DO UPDATE SET
                   event_id = ${names.rejectTradeReplayConflictFunction}(EXCLUDED.event_id)
                 WHERE ROW(
@@ -300,6 +307,7 @@ internal class PostgresOrderRecords(
                   ${names.trades}.price,
                   ${names.trades}.currency,
                   ${names.trades}.run_id,
+                  ${names.trades}.partition_id,
                   ${names.trades}.occurred_at
                 ) IS DISTINCT FROM ROW(
                   EXCLUDED.trade_id,
@@ -311,6 +319,7 @@ internal class PostgresOrderRecords(
                   EXCLUDED.price,
                   EXCLUDED.currency,
                   EXCLUDED.run_id,
+                  EXCLUDED.partition_id,
                   EXCLUDED.occurred_at
                 )
                 """.trimIndent()
@@ -327,11 +336,12 @@ internal class PostgresOrderRecords(
                     ps.setString(9, trade.currency)
                     ps.setString(10, trade.occurredAt)
                     ps.setString(11, trade.runId)
+                    ps.setInt(12, trade.partition)
                     ps.addBatch()
                 }
                 ps.executeBatch()
             }
-            markOrderLifecycleDirty(conn, trades.flatMap { listOf(RuntimeOrderIdentity(it.runId, it.buyOrderId), RuntimeOrderIdentity(it.runId, it.sellOrderId)) })
+            markOrderLifecycleDirty(conn, trades.flatMap { it.orderIdentities })
         }
     }
 
@@ -368,31 +378,22 @@ internal class PostgresOrderRecords(
 
     private fun markOrderLifecycleDirty(conn: Connection, identities: List<RuntimeOrderIdentity>) {
         conn.prepareStatement(
-            "INSERT INTO ${names.orderLifecycleDirty} AS dirty(run_id, order_id) VALUES (?, ?) " +
-                "ON CONFLICT (run_id, order_id) DO UPDATE SET dirtied_at = dirty.dirtied_at WHERE FALSE"
+            "INSERT INTO ${names.orderLifecycleDirty} AS dirty(run_id, order_id, partition_id) VALUES (?, ?, ?) " +
+                "ON CONFLICT (run_id, order_id, partition_id) DO UPDATE SET dirtied_at = dirty.dirtied_at WHERE FALSE"
         ).use { ps ->
-            identities.distinct().sortedWith(compareBy<RuntimeOrderIdentity> { it.runId }.thenBy { it.orderId }).forEach {
+            identities.distinct().sortedWith(compareBy<RuntimeOrderIdentity> { it.runId }.thenBy { it.orderId }.thenBy { it.partition }).forEach {
                 ps.setString(1, it.runId)
                 ps.setString(2, it.orderId)
+                ps.setInt(3, it.partition)
                 ps.addBatch()
             }
             ps.executeBatch()
         }
     }
 
-    override fun acceptedOrder(identity: RuntimeOrderIdentity): PersistedOrder? = projectionQueryList(
-        "SELECT $OrderSelectColumns FROM ${names.orders} WHERE run_id = ? AND order_id = ?",
-        identity.runId, identity.orderId
+    override fun acceptedOrder(orderId: String, runId: String): PersistedOrder? = projectionQueryList(
+        "SELECT $OrderSelectColumns FROM ${names.orders} WHERE run_id = ? AND order_id = ?", runId, orderId
     ) { toPersistedOrder() }.singleOrNull()
-
-    override fun acceptedOrdersByIdentity(identities: Set<RuntimeOrderIdentity>): Map<RuntimeOrderIdentity, PersistedOrder> {
-        if (identities.isEmpty()) return emptyMap()
-        val predicates = identities.joinToString(" OR ") { "(run_id = ? AND order_id = ?)" }
-        val params = identities.flatMap { listOf(it.runId, it.orderId) }.toTypedArray()
-        return projectionQueryList("SELECT $OrderSelectColumns FROM ${names.orders} WHERE $predicates", *params) {
-            toPersistedOrder()
-        }.associateBy { RuntimeOrderIdentity(it.runId, it.orderId) }
-    }
 
     override fun acceptedOrder(orderId: String): PersistedOrder? = projectionQueryList(
         "SELECT $OrderSelectColumns FROM ${names.orders} WHERE order_id = ? LIMIT 2", orderId
@@ -442,7 +443,8 @@ internal class PostgresOrderRecords(
             acceptedAt = getString("accepted_at"),
             clientOrderId = getString("client_order_id"),
             runId = getString("run_id"),
-            venueSessionId = getString("venue_session_id")
+            venueSessionId = getString("venue_session_id"),
+            partition = getInt("partition_id")
         )
     }
 
@@ -543,7 +545,7 @@ internal class PostgresOrderRecords(
             """
             SELECT e.execution_id, e.order_id, e.instrument_id, o.side, e.quantity_units, e.execution_price, e.currency, e.occurred_at, e.liquidity_role
             FROM ${names.executions} e
-            JOIN ${names.orders} o ON o.run_id = e.run_id AND o.order_id = e.order_id
+            JOIN ${names.orders} o ON o.run_id = e.run_id AND o.order_id = e.order_id AND o.partition_id = e.partition_id
             WHERE o.participant_id = ?
             $instrumentFilter
             $runFilter
@@ -567,7 +569,7 @@ internal class PostgresOrderRecords(
     }
 
     override fun executionsForOrder(orderId: String): List<ExecutionCreated> = projectionQueryList(
-        "SELECT run_id, event_id, execution_id, order_id, instrument_id, quantity_units, execution_price, currency, occurred_at, liquidity_role FROM ${names.executions} WHERE order_id = ? ORDER BY occurred_at_ts NULLS LAST, occurred_at, event_id",
+        "SELECT run_id, partition_id, event_id, execution_id, order_id, instrument_id, quantity_units, execution_price, currency, occurred_at, liquidity_role FROM ${names.executions} WHERE order_id = ? ORDER BY occurred_at_ts NULLS LAST, occurred_at, event_id",
         orderId
     ) {
         ExecutionCreated(
@@ -580,18 +582,19 @@ internal class PostgresOrderRecords(
             currency = getString("currency"),
             occurredAt = getString("occurred_at"),
             liquidityRole = getString("liquidity_role"),
-            runId = getString("run_id")
+            runId = getString("run_id"),
+            partition = getInt("partition_id")
         )
     }
 
     override fun trades(): List<TradeCreated> = projectionQueryList(
-        "SELECT run_id, event_id, trade_id, execution_id, buy_order_id, sell_order_id, instrument_id, quantity_units, price, currency, occurred_at FROM ${names.trades} ORDER BY occurred_at_ts NULLS LAST, occurred_at, event_id"
+        "SELECT run_id, partition_id, event_id, trade_id, execution_id, buy_order_id, sell_order_id, instrument_id, quantity_units, price, currency, occurred_at FROM ${names.trades} ORDER BY occurred_at_ts NULLS LAST, occurred_at, event_id"
     ) {
         toTradeCreated()
     }
 
     override fun recentTrades(limit: Int): List<TradeCreated> = projectionQueryList(
-        "SELECT run_id, event_id, trade_id, execution_id, buy_order_id, sell_order_id, instrument_id, quantity_units, price, currency, occurred_at FROM ${names.trades} ORDER BY occurred_at_ts DESC NULLS LAST, occurred_at DESC, event_id DESC LIMIT ?::integer",
+        "SELECT run_id, partition_id, event_id, trade_id, execution_id, buy_order_id, sell_order_id, instrument_id, quantity_units, price, currency, occurred_at FROM ${names.trades} ORDER BY occurred_at_ts DESC NULLS LAST, occurred_at DESC, event_id DESC LIMIT ?::integer",
         limit.coerceIn(0, 500).toString()
     ) {
         toTradeCreated()
@@ -599,7 +602,7 @@ internal class PostgresOrderRecords(
 
     override fun tradesForOrder(orderId: String): List<TradeCreated> = projectionQueryList(
         """
-        SELECT run_id, event_id, trade_id, execution_id, buy_order_id, sell_order_id, instrument_id, quantity_units, price, currency, occurred_at
+        SELECT run_id, partition_id, event_id, trade_id, execution_id, buy_order_id, sell_order_id, instrument_id, quantity_units, price, currency, occurred_at
         FROM ${names.trades} WHERE buy_order_id = ? OR sell_order_id = ? ORDER BY occurred_at_ts NULLS LAST, occurred_at, event_id
         """.trimIndent(),
         orderId,
@@ -620,7 +623,8 @@ internal class PostgresOrderRecords(
             price = getString("price"),
             currency = getString("currency"),
             occurredAt = getString("occurred_at"),
-            runId = getString("run_id")
+            runId = getString("run_id"),
+            partition = getInt("partition_id")
         )
     }
 
@@ -762,7 +766,8 @@ internal class PostgresOrderRecords(
             occurredAt = getString("occurred_at"),
             actorId = getString("actor_id"),
             payloadJson = getString("payload_json"),
-            runId = getString("run_id")
+            runId = getString("run_id"),
+            partition = getInt("partition_id")
         )
     }
 }

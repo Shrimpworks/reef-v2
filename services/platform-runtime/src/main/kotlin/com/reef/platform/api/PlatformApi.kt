@@ -1,6 +1,5 @@
 package com.reef.platform.api
 
-import com.reef.platform.domain.RuntimeOrderIdentity
 import com.reef.platform.application.OrderApplicationService
 import com.reef.platform.domain.CancelOrderCommand
 import com.reef.platform.domain.EngineOrderRejected
@@ -15,6 +14,7 @@ import com.reef.platform.domain.RuntimeEvent
 import com.reef.platform.domain.SubmitOrderResult
 import com.reef.platform.domain.SupportedIntradayBarIntervals
 import com.reef.platform.domain.TradeCreated
+import com.reef.platform.domain.identity
 import com.reef.platform.infrastructure.diagnostics.HotPathMetrics
 import com.reef.platform.infrastructure.json.JsonCodec
 import com.reef.platform.infrastructure.json.JsonDocument
@@ -349,9 +349,9 @@ class PlatformApi(
             found = true,
             body = JsonCodec.writeObject(
                 "order" to toOrderMap(order),
-                "lifecycleState" to orderService.orderLifecycleState(RuntimeOrderIdentity(order.runId, order.orderId))?.toMap(),
-                "executions" to orderService.persistedExecutions(RuntimeOrderIdentity(order.runId, order.orderId)).map { it.toMap() },
-                "trades" to orderService.persistedTrades(RuntimeOrderIdentity(order.runId, order.orderId)).map { it.toMap() }
+                "lifecycleState" to orderService.orderLifecycleState(order.identity)?.toMap(),
+                "executions" to orderService.persistedExecutions(order.identity).map { it.toMap() },
+                "trades" to orderService.persistedTrades(order.identity).map { it.toMap() }
             )
         )
     }
@@ -359,7 +359,7 @@ class PlatformApi(
     fun orderEvents(orderId: String, runId: String? = null): String {
         val order = orderService.persistedOrder(orderId, runId)
         val events = if (order == null) emptyList() else orderService.persistedEvents(
-            RuntimeOrderIdentity(order.runId, order.orderId)
+            order.identity
         )
         return JsonCodec.writeObject(
             "orderId" to orderId,

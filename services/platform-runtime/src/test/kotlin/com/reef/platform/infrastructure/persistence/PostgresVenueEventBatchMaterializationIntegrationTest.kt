@@ -492,9 +492,10 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         assertEquals(1, persistence.materializeVenueEventBatch(batch))
         dataSource.connection.use { conn ->
             conn.prepareStatement(
-                "INSERT INTO runtime.order_lifecycle_dirty(order_id) VALUES (?) ON CONFLICT DO NOTHING"
+                "INSERT INTO runtime.order_lifecycle_dirty(order_id, partition_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
             ).use { ps ->
                 ps.setString(1, orderId)
+                ps.setInt(2, batch.partition)
                 assertEquals(1, ps.executeUpdate())
             }
         }

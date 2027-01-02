@@ -24,11 +24,11 @@ BEGIN
   -- Claim locks first. The next SQL statement receives a fresh READ COMMITTED
   -- snapshot in this VOLATILE function, including source facts committed before
   -- these locks were acquired.
-  SELECT jsonb_agg(jsonb_build_object('run_id', claimed.run_id, 'order_id', claimed.order_id)) INTO claimed_ids
+  SELECT jsonb_agg(jsonb_build_object('run_id', claimed.run_id, 'order_id', claimed.order_id, 'partition_id', claimed.partition_id)) INTO claimed_ids
   FROM (
-    SELECT run_id, order_id
+    SELECT run_id, order_id, partition_id
     FROM runtime.order_lifecycle_dirty
-    ORDER BY dirtied_at, run_id, order_id
+    ORDER BY dirtied_at, run_id, order_id, partition_id
     LIMIT effective_batch_size
     FOR UPDATE SKIP LOCKED
   ) claimed;
@@ -38,11 +38,12 @@ BEGIN
   END IF;
 
   WITH selected_dirty AS (
-    SELECT run_id, order_id FROM jsonb_to_recordset(claimed_ids) AS identity(run_id TEXT, order_id TEXT)
+    SELECT run_id, order_id, partition_id
+    FROM jsonb_to_recordset(claimed_ids) AS identity(run_id TEXT, order_id TEXT, partition_id INTEGER)
   ),
   shaped AS (
     SELECT
-      orders.run_id, orders.order_id,
+      orders.run_id, orders.order_id, orders.partition_id,
       orders.engine_order_id,
       orders.instrument_id,
       orders.participant_id,
@@ -61,10 +62,11 @@ BEGIN
       COALESCE(NULLIF(order_event_state.last_event_at, ''), orders.accepted_at) AS last_event_at
     FROM runtime.orders orders
     JOIN selected_dirty ON selected_dirty.run_id = orders.run_id AND selected_dirty.order_id = orders.order_id
+      AND selected_dirty.partition_id = orders.partition_id
     LEFT JOIN LATERAL (
       SELECT SUM(quantity_units::NUMERIC) AS filled_quantity_units
       FROM runtime.executions fill
-      WHERE fill.run_id = orders.run_id AND fill.order_id = orders.order_id
+      WHERE fill.run_id = orders.run_id AND fill.order_id = orders.order_id AND fill.partition_id = orders.partition_id
         AND quantity_units ~ '^[0-9]+(\.[0-9]+)?$'
     ) execution_totals ON TRUE
     LEFT JOIN LATERAL (
@@ -73,6 +75,7 @@ BEGIN
         COALESCE(NULLIF(modify_limit_price, ''), '') AS modified_limit_price
       FROM runtime.runtime_events event
       WHERE event_type = 'OrderModified' AND event.run_id = orders.run_id AND event.order_id = orders.order_id
+        AND event.partition_id = orders.partition_id
       ORDER BY
         CASE WHEN producer = 'venue-event-batch-projector' THEN sequence_number END DESC NULLS LAST,
         occurred_at_ts DESC NULLS LAST,
@@ -89,6 +92,7 @@ BEGIN
         COALESCE(MAX(NULLIF(occurred_at, '')), '') AS last_event_at
       FROM runtime.runtime_events event
       WHERE event.run_id = orders.run_id AND event.order_id = orders.order_id
+        AND event.partition_id = orders.partition_id
     ) order_event_state ON TRUE
     WHERE COALESCE(NULLIF(latest_modify.modified_quantity_units, ''), orders.quantity_units) ~ '^[0-9]+(\.[0-9]+)?$'
   ),
@@ -104,7 +108,7 @@ BEGIN
   ),
   upserted AS (
     INSERT INTO runtime.order_lifecycle_state AS lifecycle(
-      run_id, order_id,
+      run_id, order_id, partition_id,
       engine_order_id,
       instrument_id,
       participant_id,
@@ -127,7 +131,7 @@ BEGIN
       limit_price_num
     )
     SELECT
-      run_id, order_id,
+      run_id, order_id, partition_id,
       engine_order_id,
       instrument_id,
       participant_id,
@@ -155,7 +159,7 @@ BEGIN
       filled_quantity_units,
       current_limit_price_num
     FROM calculated
-    ON CONFLICT (run_id, order_id) DO UPDATE SET
+    ON CONFLICT (run_id, order_id, partition_id) DO UPDATE SET
       engine_order_id = EXCLUDED.engine_order_id,
       instrument_id = EXCLUDED.instrument_id,
       participant_id = EXCLUDED.participant_id,
@@ -213,6 +217,7 @@ BEGIN
     DELETE FROM runtime.order_lifecycle_dirty dirty
     USING selected_dirty
     WHERE dirty.run_id = selected_dirty.run_id AND dirty.order_id = selected_dirty.order_id
+      AND dirty.partition_id = selected_dirty.partition_id
     RETURNING dirty.order_id
   )
   SELECT COUNT(*) INTO projected_count FROM cleared;

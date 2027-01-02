@@ -15,6 +15,8 @@ import com.reef.platform.domain.ActorRoleBinding
 import com.reef.platform.domain.RuntimeEvent
 import com.reef.platform.domain.SubmitOrderResult
 import com.reef.platform.domain.TradeCreated
+import com.reef.platform.domain.orderIdentity
+import com.reef.platform.domain.orderIdentities
 
 data class ReferenceDataValidation(
     val instrumentExists: Boolean,
@@ -255,16 +257,15 @@ interface ReferenceDataStore {
 }
 
 interface OrderRecordStore {
-    fun acceptedOrder(identity: RuntimeOrderIdentity): PersistedOrder? =
-        acceptedOrders().singleOrNull { it.runId == identity.runId && it.orderId == identity.orderId }
-    fun acceptedOrdersByIdentity(identities: Set<RuntimeOrderIdentity>): Map<RuntimeOrderIdentity, PersistedOrder> =
-        identities.mapNotNull { identity -> acceptedOrder(identity)?.let { identity to it } }.toMap()
+    /** The order with this id in this run. None, if several have it. */
+    fun acceptedOrder(orderId: String, runId: String): PersistedOrder? =
+        acceptedOrders().singleOrNull { it.runId == runId && it.orderId == orderId }
     fun executionsForOrder(identity: RuntimeOrderIdentity): List<ExecutionCreated> =
-        executionsForOrder(identity.orderId).filter { it.runId == identity.runId }
+        executionsForOrder(identity.orderId).filter { it.orderIdentity == identity }
     fun tradesForOrder(identity: RuntimeOrderIdentity): List<TradeCreated> =
-        tradesForOrder(identity.orderId).filter { it.runId == identity.runId }
+        tradesForOrder(identity.orderId).filter { identity in it.orderIdentities }
     fun eventsForOrder(identity: RuntimeOrderIdentity): List<RuntimeEvent> =
-        eventsForOrder(identity.orderId).filter { it.runId == identity.runId }
+        eventsForOrder(identity.orderId).filter { it.orderIdentity == identity }
     fun saveSubmitResult(commandId: String, result: SubmitOrderResult)
     fun submitResult(commandId: String): SubmitOrderResult?
     fun saveAcceptedOrder(order: PersistedOrder)

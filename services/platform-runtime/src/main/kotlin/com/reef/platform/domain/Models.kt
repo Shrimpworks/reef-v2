@@ -80,7 +80,8 @@ data class ExecutionCreated(
     val currency: String,
     val occurredAt: String,
     val liquidityRole: String = "UNSPECIFIED",
-    val runId: String = ""
+    val runId: String = "",
+    val partition: Int = 0
 )
 
 data class TradeCreated(
@@ -94,7 +95,8 @@ data class TradeCreated(
     val price: String,
     val currency: String,
     val occurredAt: String,
-    val runId: String = ""
+    val runId: String = "",
+    val partition: Int = 0
 )
 
 data class PublicTradeTapeEntry(
@@ -161,12 +163,18 @@ data class SubmitOrderResult(
     val cancelled: EngineOrderCancelled? = null
 )
 
-/** Runtime identity: order IDs may repeat across simulation runs. Blank run is the legacy namespace. */
-data class RuntimeOrderIdentity(val runId: String, val orderId: String)
+/**
+ * Tells one order from another. The engine accepts an order id once for each run in each partition of the command log, so
+ * an id may be used again in another run or partition. Orders without a run share the empty one; orders that did not come
+ * through the log have partition 0.
+ */
+data class RuntimeOrderIdentity(val runId: String, val orderId: String, val partition: Int)
 
-val PersistedOrder.identity: RuntimeOrderIdentity get() = RuntimeOrderIdentity(runId, orderId)
-val ExecutionCreated.orderIdentity: RuntimeOrderIdentity get() = RuntimeOrderIdentity(runId, orderId)
-val RuntimeEvent.orderIdentity: RuntimeOrderIdentity get() = RuntimeOrderIdentity(runId, orderId)
+val PersistedOrder.identity: RuntimeOrderIdentity get() = RuntimeOrderIdentity(runId, orderId, partition)
+val ExecutionCreated.orderIdentity: RuntimeOrderIdentity get() = RuntimeOrderIdentity(runId, orderId, partition)
+val TradeCreated.orderIdentities: List<RuntimeOrderIdentity>
+    get() = listOf(buyOrderId, sellOrderId).map { RuntimeOrderIdentity(runId, it, partition) }
+val RuntimeEvent.orderIdentity: RuntimeOrderIdentity get() = RuntimeOrderIdentity(runId, orderId, partition)
 
 data class PersistedOrder(
     val orderId: String,
@@ -183,7 +191,8 @@ data class PersistedOrder(
     val acceptedAt: String,
     val clientOrderId: String = "",
     val runId: String = "",
-    val venueSessionId: String = ""
+    val venueSessionId: String = "",
+    val partition: Int = 0
 )
 
 data class Instrument(
@@ -215,7 +224,8 @@ data class RuntimeEvent(
     val occurredAt: String,
     val actorId: String = "",
     val payloadJson: String = "{}",
-    val runId: String = ""
+    val runId: String = "",
+    val partition: Int = 0
 )
 
 data class RoleDefinition(

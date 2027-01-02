@@ -21,21 +21,21 @@ internal class PostgresOrderLifecycle(
                     """
                     WITH execution_totals AS (
                       SELECT
-                        run_id, order_id,
+                        run_id, order_id, partition_id,
                         SUM(quantity_units::NUMERIC) AS filled_quantity_units
                       FROM ${names.executions}
                       WHERE quantity_units ~ '^[0-9]+(\.[0-9]+)?$'
-                      GROUP BY run_id, order_id
+                      GROUP BY run_id, order_id, partition_id
                     ),
                     latest_modify AS (
-                      SELECT DISTINCT ON (run_id, order_id)
-                        run_id, order_id,
+                      SELECT DISTINCT ON (run_id, order_id, partition_id)
+                        run_id, order_id, partition_id,
                         COALESCE(NULLIF(modify_quantity_units, ''), '') AS modified_quantity_units,
                         COALESCE(NULLIF(modify_limit_price, ''), '') AS modified_limit_price,
                         occurred_at
                       FROM ${names.runtimeEvents}
                       WHERE event_type = 'OrderModified'
-                      ORDER BY run_id, order_id,
+                      ORDER BY run_id, order_id, partition_id,
                         CASE WHEN producer = 'venue-event-batch-projector' THEN sequence_number END DESC NULLS LAST,
                         occurred_at_ts DESC NULLS LAST,
                         occurred_at DESC,
@@ -45,16 +45,16 @@ internal class PostgresOrderLifecycle(
                     ),
                     order_event_state AS (
                       SELECT
-                        run_id, order_id,
+                        run_id, order_id, partition_id,
                         BOOL_OR(event_type = 'OrderCancelled') AS cancelled,
                         BOOL_OR(event_type = 'OrderRejected') AND NOT BOOL_OR(event_type = 'OrderAccepted') AS rejected,
                         COALESCE(MAX(NULLIF(occurred_at, '')), '') AS last_event_at
                       FROM ${names.runtimeEvents}
-                      GROUP BY run_id, order_id
+                      GROUP BY run_id, order_id, partition_id
                     ),
                     shaped AS (
                       SELECT
-                        orders.run_id, orders.order_id,
+                        orders.run_id, orders.order_id, orders.partition_id,
                         orders.engine_order_id,
                         orders.instrument_id,
                         orders.participant_id,
@@ -72,9 +72,9 @@ internal class PostgresOrderLifecycle(
                         COALESCE(order_event_state.rejected, FALSE) AS rejected,
                         COALESCE(NULLIF(order_event_state.last_event_at, ''), orders.accepted_at) AS last_event_at
                       FROM ${names.orders} orders
-                      LEFT JOIN execution_totals ON execution_totals.run_id = orders.run_id AND execution_totals.order_id = orders.order_id
-                      LEFT JOIN latest_modify ON latest_modify.run_id = orders.run_id AND latest_modify.order_id = orders.order_id
-                      LEFT JOIN order_event_state ON order_event_state.run_id = orders.run_id AND order_event_state.order_id = orders.order_id
+                      LEFT JOIN execution_totals ON execution_totals.run_id = orders.run_id AND execution_totals.order_id = orders.order_id AND execution_totals.partition_id = orders.partition_id
+                      LEFT JOIN latest_modify ON latest_modify.run_id = orders.run_id AND latest_modify.order_id = orders.order_id AND latest_modify.partition_id = orders.partition_id
+                      LEFT JOIN order_event_state ON order_event_state.run_id = orders.run_id AND order_event_state.order_id = orders.order_id AND order_event_state.partition_id = orders.partition_id
                       WHERE COALESCE(NULLIF(latest_modify.modified_quantity_units, ''), orders.quantity_units) ~ '^[0-9]+(\.[0-9]+)?$'
                     ),
                     calculated AS (
@@ -88,7 +88,7 @@ internal class PostgresOrderLifecycle(
                       FROM shaped
                     )
                     INSERT INTO ${names.orderLifecycleState}(
-                      run_id, order_id,
+                      run_id, order_id, partition_id,
                       engine_order_id,
                       instrument_id,
                       participant_id,
@@ -111,7 +111,7 @@ internal class PostgresOrderLifecycle(
                       limit_price_num
                     )
                     SELECT
-                      run_id, order_id,
+                      run_id, order_id, partition_id,
                       engine_order_id,
                       instrument_id,
                       participant_id,
@@ -194,9 +194,9 @@ internal class PostgresOrderLifecycle(
               last_event_at,
               updated_at::TEXT AS updated_at
             FROM ${names.orderLifecycleState}
-            WHERE run_id = ? AND order_id = ?
+            WHERE run_id = ? AND order_id = ? AND partition_id = ?::integer
             """.trimIndent(),
-            identity.runId, identity.orderId
+            identity.runId, identity.orderId, identity.partition.toString()
         ) {
             OrderLifecycleState(
                 orderId = getString("order_id"),

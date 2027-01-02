@@ -60,6 +60,7 @@ class PostgresSchemaRequirementsTest {
             setOf(
                 "runtime.orders.client_order_id:text",
                 "runtime.orders.run_id:text",
+                "runtime.orders.partition_id:integer",
                 "runtime.orders.venue_session_id:text",
                 "runtime.orders.quantity_units_num:numeric",
                 "runtime.orders.limit_price_num:numeric",
@@ -74,6 +75,7 @@ class PostgresSchemaRequirementsTest {
         assertEquals(
             setOf(
                 "runtime.executions.run_id:text",
+                "runtime.executions.partition_id:integer",
                 "runtime.executions.event_id:text",
                 "runtime.executions.event_id_uuid:uuid",
                 "runtime.executions.quantity_units_num:numeric",
@@ -90,6 +92,7 @@ class PostgresSchemaRequirementsTest {
         assertEquals(
             setOf(
                 "runtime.trades.run_id:text",
+                "runtime.trades.partition_id:integer",
                 "runtime.trades.event_id:text",
                 "runtime.trades.event_id_uuid:uuid",
                 "runtime.trades.quantity_units_num:numeric",
@@ -105,6 +108,7 @@ class PostgresSchemaRequirementsTest {
         assertEquals(
             setOf(
                 "runtime.runtime_events.run_id:text",
+                "runtime.runtime_events.partition_id:integer",
                 "runtime.runtime_events.event_id:text",
                 "runtime.runtime_events.event_id_uuid:uuid",
                 "runtime.runtime_events.occurred_at:text",
@@ -205,6 +209,7 @@ class PostgresSchemaRequirementsTest {
             setOf(
                 "runtime.order_lifecycle_state.run_id:text",
                 "runtime.order_lifecycle_state.order_id:text",
+                "runtime.order_lifecycle_state.partition_id:integer",
                 "runtime.order_lifecycle_state.original_quantity_units_num:numeric",
                 "runtime.order_lifecycle_state.remaining_quantity_units:text",
                 "runtime.order_lifecycle_state.remaining_quantity_units_num:numeric",

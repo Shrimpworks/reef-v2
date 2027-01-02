@@ -61,7 +61,7 @@ BEGIN
       jsonb_build_object(
         'commandId', command_id,
         'runId', COALESCE(NULLIF(order_payload->>'runId', ''), result_payload->>'runId', ''),
-        'streamSequence', stream_sequence, 'resultType', result_status,
+        'streamSequence', stream_sequence, 'partitionId', partition_id, 'resultType', result_status,
         'eventId', COALESCE(NULLIF(result_payload #>> '{accepted,eventId}', ''), NULLIF(result_payload #>> '{rejected,eventId}', ''), 'evt-' || command_id),
         'orderId', order_id,
         'engineOrderId', COALESCE(result_payload #>> '{accepted,engineOrderId}', ''),

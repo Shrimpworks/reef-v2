@@ -20,6 +20,7 @@ import com.reef.platform.domain.ActorRoleBinding
 import com.reef.platform.domain.RuntimeEvent
 import com.reef.platform.domain.SubmitOrderResult
 import com.reef.platform.domain.TradeCreated
+import com.reef.platform.domain.orderIdentities
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
@@ -187,10 +188,7 @@ class InMemoryRuntimePersistence : RuntimePersistence {
         }
         val newTrades = trades.filterNot { trade -> this.trades.any { it.eventId == trade.eventId } }
         this.trades.addAll(newTrades)
-        newTrades.forEach {
-            orderLifecycleDirty.add(RuntimeOrderIdentity(it.runId, it.buyOrderId))
-            orderLifecycleDirty.add(RuntimeOrderIdentity(it.runId, it.sellOrderId))
-        }
+        newTrades.forEach { orderLifecycleDirty.addAll(it.orderIdentities) }
         }
     }
 
@@ -217,8 +215,6 @@ class InMemoryRuntimePersistence : RuntimePersistence {
             }
         }
     }
-
-    override fun acceptedOrder(identity: RuntimeOrderIdentity): PersistedOrder? = synchronized(lock) { orders[identity] }
 
     override fun orderLifecycleState(identity: RuntimeOrderIdentity): OrderLifecycleState? =
         synchronized(lock) { orderLifecycleStates[identity] }

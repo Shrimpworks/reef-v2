@@ -69,16 +69,45 @@ class OrderViewsTest {
         for (order in listOf("o1", "o2")) log.expect(order, View("OPEN", first), run = "blue")
     }
 
+    /**
+     * The engine decides in each partition on its own whether an order id is taken, as a partition is all it has to go by
+     * when it starts again. So two partitions may each have an order with the same id.
+     */
+    @Test
+    fun ordersOfTwoPartitionsWithOneIdAreTwoOrders() = onEveryStore { log ->
+        log.store(log.accepted("c1", "o1", terms = first), log.accepted("c2", "o2", filled = 4, terms = first, against = "o1"))
+        log.partition = 2
+        log.store(log.accepted("c3", "o1", terms = other))
+        log.store(log.accepted("c4", "o1", "ModifyOrder", terms = Terms(9, 95)), log.refused("c5", "o2", "NOT_FOUND", "CancelOrder"))
+        log.expect("o1", View("OPEN", other, quantity = 9, price = 95))
+        assertEquals(null, log.view("o2"))
+        log.store(log.accepted("c6", "o1", "CancelOrder"))
+        log.expect("o1", View("CANCELLED", other, quantity = 9, price = 95))
+
+        log.partition = 1
+        for (order in listOf("o1", "o2")) log.expect(order, View("PARTIALLY_FILLED", first, filled = 4))
+        log.persistence.rebuildOrderLifecycleState()
+        for (order in listOf("o1", "o2")) log.expect(order, View("PARTIALLY_FILLED", first, filled = 4))
+
+        val fills = listOf(1, 2).map { log.persistence.executionsForOrder(RuntimeOrderIdentity("", log.id("o1"), it)).size }
+        val trades = listOf(1, 2).map { log.persistence.tradesForOrder(RuntimeOrderIdentity("", log.id("o1"), it)).size }
+        val events = listOf(1, 2).map { log.persistence.eventsForOrder(RuntimeOrderIdentity("", log.id("o1"), it)).size }
+        assertEquals(listOf(listOf(1, 0), listOf(1, 0), listOf(1, 3)), listOf(fills, trades, events))
+        assertEquals(1, log.persistence.executionsForParticipant(log.id("ann")).count { it.orderId == log.id("o1") })
+        assertEquals(0, log.persistence.executionsForParticipant(log.id("bob")).size)
+        assertEquals(null, log.persistence.acceptedOrder(log.id("o1"), ""), "the id alone does not say which of the two")
+    }
+
     @Test
     fun aRefusedOrderSavedOnItsOwnDoesNotReplaceTheRealOne() = onEveryStore { log ->
         log.store(log.accepted("c1", "o1", terms = first))
-        val real = log.persistence.acceptedOrder(RuntimeOrderIdentity("", log.id("o1")))!!
+        val real = log.persistence.acceptedOrder(log.id("o1"), "")!!
         log.persistence.saveAcceptedOrder(real.copy(engineOrderId = "", participantId = "bob", quantityUnits = "7"))
-        assertEquals(real, log.persistence.acceptedOrder(RuntimeOrderIdentity("", log.id("o1"))))
+        assertEquals(real, log.persistence.acceptedOrder(log.id("o1"), ""))
 
         val changed = real.copy(quantityUnits = "8")
         log.persistence.saveAcceptedOrder(changed)
-        assertEquals(changed, log.persistence.acceptedOrder(RuntimeOrderIdentity("", log.id("o1"))))
+        assertEquals(changed, log.persistence.acceptedOrder(log.id("o1"), ""))
     }
 
     @Test
@@ -97,17 +126,19 @@ class OrderViewsTest {
     fun randomHistoriesShowEveryOrderAsTheModelHasIt() = onEveryStore(histories = 40) { log ->
         val random = Random(FirstSeed + log.number)
         log.clock = { random.nextInt(3) }
-        val views = mutableMapOf<Pair<String, String>, View>()
+        val views = Partitions.associateWith { mutableMapOf<Pair<String, String>, View>() }
         val story = mutableListOf<String>()
         var commands = 0
         repeat(random.nextInt(1, 8)) {
-            val batch = List(random.nextInt(1, 10)) { step(log, random, views, "c${commands++}", story) }
+            log.partition = Partitions.random(random)
+            val batch = List(random.nextInt(1, 10)) { step(log, random, views.getValue(log.partition), "c${commands++}", story) }
             log.store(*batch.toTypedArray())
             fun check(source: String) {
-                for (run in Runs) for (order in Orders) {
-                    val expected = views[run to order]?.let { log.shown(order, it) }
+                for (partition in Partitions) for (run in Runs) for (order in Orders) {
+                    log.partition = partition
+                    val expected = views.getValue(partition)[run to order]?.let { log.shown(order, it) }
                     val shown = log.view(order, run)
-                    assertTrue(shown == expected, "$order of run '$run' ($source) shows <$shown>, not <$expected>, with seed ${FirstSeed + log.number}:\n${story.joinToString("\n")}")
+                    assertTrue(shown == expected, "$order of run '$run' in partition $partition ($source) shows <$shown>, not <$expected>, with seed ${FirstSeed + log.number}:\n${story.joinToString("\n")}")
                 }
             }
             check("kept up to date")
@@ -130,7 +161,7 @@ class OrderViewsTest {
         log.project(listOf(0))
 
         for (order in sample.objectDocuments("orders")) {
-            val shown = log.persistence.orderLifecycleState(RuntimeOrderIdentity(order.string("runId"), order.string("orderId")))
+            val shown = log.persistence.orderLifecycleState(RuntimeOrderIdentity(order.string("runId"), order.string("orderId"), 0))
             assertEquals(
                 listOf(order.string("status"), order.string("remaining"), order.string("limitPrice")),
                 listOf(shown?.status, shown?.remainingQuantityUnits, shown?.limitPrice),
@@ -164,13 +195,13 @@ class OrderViewsTest {
         val possible = if (type == "SubmitOrder") view == null || view.status == "REJECTED" else live
         if (!possible || random.nextInt(4) == 0) {
             val code = if (type == "SubmitOrder") listOf("PRICE_COLLAR", "AUTHORIZATION_ERROR").random(random) else "INVALID_STATE"
-            story += "$command $type $order of run '$run' $terms: refused $code"
+            story += "${log.partition}: $command $type $order of run '$run' $terms: refused $code"
             // A refused order is shown, as refused, unless the id belongs to a real one. Failed authorization never was an order.
             if (type == "SubmitOrder" && possible && code == "PRICE_COLLAR") views[key] = View("REJECTED", terms)
             return log.refused(command, order, code, type, run, terms)
         }
         if (type == "CancelOrder") {
-            story += "$command $type $order of run '$run': accepted"
+            story += "${log.partition}: $command $type $order of run '$run': accepted"
             views[key] = view!!.copy(status = "CANCELLED")
             return log.accepted(command, order, type, run = run)
         }
@@ -181,7 +212,7 @@ class OrderViewsTest {
         val restCancelled = type == "SubmitOrder" && after.left() > 0 && random.nextInt(5) == 0
         views[key] = if (restCancelled) after.copy(status = "CANCELLED") else after
         if (partner != null) views[run to partner] = views.getValue(run to partner).fill(filled)
-        story += "$command $type $order of run '$run' $terms: accepted, $filled traded with $partner${if (restCancelled) ", rest cancelled" else ""}"
+        story += "${log.partition}: $command $type $order of run '$run' $terms: accepted, $filled traded with $partner${if (restCancelled) ", rest cancelled" else ""}"
         return log.accepted(command, order, type, filled, run, terms, partner.orEmpty(), restCancelled)
     }
 
@@ -195,6 +226,7 @@ class OrderViewsTest {
         assertEquals(shown(order, view), view(order, run), "$order of run '$run'")
 
     private companion object {
+        val Partitions = listOf(1, 2)
         val Runs = listOf("", "red", "blue")
         val Orders = listOf("o1", "o2", "o3")
         val Live = setOf("OPEN", "PARTIALLY_FILLED")

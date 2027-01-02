@@ -52,10 +52,10 @@ internal fun assertRunOrderHistoryIsolation(persistence: RuntimePersistence, bul
         assertEquals(listOf("execution-run-a"), persistence.submitResult("submit-run-a-shared")?.executions?.map { it.executionId })
         assertEquals(listOf("execution-run-b"), persistence.submitResult("submit-run-b-shared")?.executions?.map { it.executionId })
     }
-    val first = RuntimeOrderIdentity("run-a", "shared")
-    val second = RuntimeOrderIdentity("run-b", "shared")
-    assertEquals("buyer-run-a", persistence.acceptedOrder(first)?.participantId)
-    assertEquals("buyer-run-b", persistence.acceptedOrder(second)?.participantId)
+    val first = RuntimeOrderIdentity("run-a", "shared", 0)
+    val second = RuntimeOrderIdentity("run-b", "shared", 0)
+    assertEquals("buyer-run-a", persistence.acceptedOrder("shared", "run-a")?.participantId)
+    assertEquals("buyer-run-b", persistence.acceptedOrder("shared", "run-b")?.participantId)
     assertNull(persistence.acceptedOrder("shared"), "unscoped lookup must not pick another run")
     assertEquals("PARTIALLY_FILLED", persistence.orderLifecycleState(first)?.status)
     assertEquals("10", persistence.orderLifecycleState(first)?.remainingQuantityUnits)
@@ -91,15 +91,15 @@ internal fun assertCanonicalRunOrderProjectionIsolation(persistence: RuntimePers
     assertEquals(0, persistence.materializeVenueEventBatch(batch))
     assertEquals(2, persistence.projectCanonicalCommandOutcomes("initial", 500))
     for (run in listOf("run-a", "run-b")) {
-        val identity = RuntimeOrderIdentity(run, "shared")
-        assertEquals("buyer-$run", persistence.acceptedOrder(identity)?.participantId)
+        val identity = RuntimeOrderIdentity(run, "shared", 0)
+        assertEquals("buyer-$run", persistence.acceptedOrder("shared", run)?.participantId)
         assertEquals(listOf("fill-$run"), persistence.executionsForOrder(identity).map { it.executionId })
         assertEquals(listOf("accepted-$run"), persistence.eventsForOrder(identity).map { it.eventId })
     }
     assertEquals(2, persistence.projectCanonicalCommandOutcomes("replay", 500))
     persistence.rebuildOrderLifecycleState()
     for (run in listOf("run-a", "run-b")) {
-        assertEquals("8", persistence.orderLifecycleState(RuntimeOrderIdentity(run, "shared"))?.remainingQuantityUnits)
+        assertEquals("8", persistence.orderLifecycleState(RuntimeOrderIdentity(run, "shared", 0))?.remainingQuantityUnits)
     }
 }
 
@@ -119,8 +119,8 @@ internal fun assertCanonicalRunOrderLifecycleIsolation(
     assertEquals(2, persistence.materializeVenueEventBatch(batch))
     assertEquals(2, persistence.projectCanonicalCommandOutcomes("initial", 500))
     persistence.projectOrderLifecycleState(500)
-    val modified = RuntimeOrderIdentity("run-a", "shared")
-    val cancelled = RuntimeOrderIdentity("run-b", "shared")
+    val modified = RuntimeOrderIdentity("run-a", "shared", 0)
+    val cancelled = RuntimeOrderIdentity("run-b", "shared", 0)
     assertEquals(listOf("accepted-run-a", "lifecycle-event-run-a"), persistence.eventsForOrder(modified).map { it.eventId })
     assertEquals(listOf("accepted-run-b", "lifecycle-event-run-b"), persistence.eventsForOrder(cancelled).map { it.eventId })
     assertEquals("PARTIALLY_FILLED", persistence.orderLifecycleState(modified)?.status)

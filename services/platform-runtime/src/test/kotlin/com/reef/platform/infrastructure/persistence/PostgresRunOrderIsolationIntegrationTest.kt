@@ -28,8 +28,8 @@ class PostgresRunOrderIsolationIntegrationTest {
         assertEquals(setOf("participant-a", "participant-b"), persistence.acceptedOrders().map { it.participantId }.toSet())
         assertRunOrderHistoryIsolation(persistence)
         val reopened = PostgresRuntimePersistence(source)
-        assertEquals("buyer-run-a", reopened.acceptedOrder(com.reef.platform.domain.RuntimeOrderIdentity("run-a", "shared"))?.participantId)
-        assertEquals("buyer-run-b", reopened.acceptedOrder(com.reef.platform.domain.RuntimeOrderIdentity("run-b", "shared"))?.participantId)
+        assertEquals("buyer-run-a", reopened.acceptedOrder("shared", "run-a")?.participantId)
+        assertEquals("buyer-run-b", reopened.acceptedOrder("shared", "run-b")?.participantId)
         } finally {
             (source as? AutoCloseable)?.close()
         }
@@ -57,8 +57,8 @@ class PostgresRunOrderIsolationIntegrationTest {
         assertEquals(setOf("participant-a", "participant-b"), persistence.acceptedOrders().map { it.participantId }.toSet())
         assertRunOrderHistoryIsolation(persistence, bulk = true)
         val reopened = PostgresRuntimePersistence(source)
-        assertEquals("buyer-run-a", reopened.acceptedOrder(com.reef.platform.domain.RuntimeOrderIdentity("run-a", "shared"))?.participantId)
-        assertEquals("buyer-run-b", reopened.acceptedOrder(com.reef.platform.domain.RuntimeOrderIdentity("run-b", "shared"))?.participantId)
+        assertEquals("buyer-run-a", reopened.acceptedOrder("shared", "run-a")?.participantId)
+        assertEquals("buyer-run-b", reopened.acceptedOrder("shared", "run-b")?.participantId)
         } finally {
             (source as? AutoCloseable)?.close()
         }

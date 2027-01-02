@@ -62,7 +62,8 @@ internal fun RuntimeEvent.toJsonObject(): String {
         "producer" to producer,
         "schemaVersion" to schemaVersion,
         "occurredAt" to occurredAt,
-        "runId" to runId
+        "runId" to runId,
+        "partitionId" to partition.toString()
     ).joinToString(",") { (key, value) ->
         "\"${escapeJson(key)}\":\"${escapeJson(value)}\""
     }
@@ -76,6 +77,7 @@ internal fun PersistableSubmitOutcome.toJsonObject(): String {
     val fields = listOf(
         "commandId" to commandId,
         "runId" to (acceptedOrder?.runId ?: lifecycleEvents.firstOrNull()?.runId ?: runId),
+        "partitionId" to (acceptedOrder?.partition ?: lifecycleEvents.firstOrNull()?.partition ?: 0).toString(),
         "resultType" to resultType,
         "eventId" to (accepted?.eventId ?: rejected?.eventId.orEmpty()),
         "orderId" to (accepted?.orderId ?: rejected?.orderId.orEmpty()),

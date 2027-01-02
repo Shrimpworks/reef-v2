@@ -341,7 +341,7 @@ class OrderApplicationServiceTest {
         service.modifyOrder(ModifyOrderCommand("cmd-modify", "trace", "", "", "trader-1", "2026-03-14T18:00:01Z", "ord-1", "12", "105", runId = "run-1"))
 
         while (persistence.projectOrderLifecycleState(10) > 0) Unit
-        val shown = persistence.orderLifecycleState(RuntimeOrderIdentity("run-1", "ord-1"))
+        val shown = persistence.orderLifecycleState(RuntimeOrderIdentity("run-1", "ord-1", 0))
         assertEquals(listOf("PARTIALLY_FILLED", "9", "3", "105"), shown?.let { listOf(it.status, it.remainingQuantityUnits, it.filledQuantityUnits, it.limitPrice) })
     }
 

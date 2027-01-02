@@ -41,6 +41,7 @@ BEGIN
   parsed_events AS (
     SELECT
       event || jsonb_build_object('runId', COALESCE(NULLIF(event->>'runId', ''), outcome->>'runId', outcome#>>'{acceptedOrder,runId}', '')) AS event,
+      COALESCE((COALESCE(event->>'partitionId', outcome->>'partitionId'))::INTEGER, 0) AS partition_id,
       outcomes.outcome_ordinality,
       event_ordinality::BIGINT AS event_ordinality,
       CASE
@@ -68,7 +69,7 @@ BEGIN
     WHERE stream_sequence IS NULL
   ),
   existing_legacy_events AS (
-    SELECT legacy.event, legacy.outcome_ordinality, legacy.event_ordinality, stored.sequence_number
+    SELECT legacy.event, legacy.partition_id, legacy.outcome_ordinality, legacy.event_ordinality, stored.sequence_number
     FROM legacy_events legacy
     JOIN runtime.runtime_events stored ON stored.event_id = legacy.event->>'eventId'
   ),
@@ -100,6 +101,7 @@ BEGIN
   ordered_legacy_events AS (
     SELECT
       legacy.event,
+      legacy.partition_id,
       legacy.outcome_ordinality,
       legacy.event_ordinality,
       trace_starts.start_sequence + row_number() OVER (
@@ -112,6 +114,7 @@ BEGIN
   all_events AS (
     SELECT
       event,
+      partition_id,
       outcome_ordinality,
       event_ordinality,
       stream_sequence * 100 + event_ordinality AS sequence_number
@@ -119,12 +122,13 @@ BEGIN
     UNION ALL
     SELECT
       event,
+      partition_id,
       outcome_ordinality,
       event_ordinality,
       sequence_number
     FROM ordered_legacy_events
     UNION ALL
-    SELECT event, outcome_ordinality, event_ordinality, sequence_number
+    SELECT event, partition_id, outcome_ordinality, event_ordinality, sequence_number
     FROM existing_legacy_events
   ),
   insert_events AS (
@@ -133,6 +137,7 @@ BEGIN
       run_id,
       event_type,
       order_id,
+      partition_id,
       trace_id,
       causation_id,
       correlation_id,
@@ -151,6 +156,7 @@ BEGIN
       COALESCE(NULLIF(event->>'runId', ''), ''),
       event->>'eventType',
       event->>'orderId',
+      partition_id,
       event->>'traceId',
       event->>'causationId',
       event->>'correlationId',
@@ -174,7 +180,7 @@ BEGIN
     ON CONFLICT (event_id) DO UPDATE
       SET event_id = runtime.runtime_reject_event_replay_conflict(EXCLUDED.event_id)
       WHERE ROW(
-        stored.run_id, stored.event_type, stored.order_id, stored.trace_id, stored.causation_id,
+        stored.run_id, stored.event_type, stored.order_id, stored.partition_id, stored.trace_id, stored.causation_id,
         stored.correlation_id, stored.actor_id, stored.producer, stored.schema_version,
         stored.sequence_number, stored.occurred_at, stored.modify_quantity_units,
         stored.modify_limit_price,
@@ -183,7 +189,7 @@ BEGIN
           stored.payload_json
         )::text::bytea))
       ) IS DISTINCT FROM ROW(
-        EXCLUDED.run_id, EXCLUDED.event_type, EXCLUDED.order_id, EXCLUDED.trace_id, EXCLUDED.causation_id,
+        EXCLUDED.run_id, EXCLUDED.event_type, EXCLUDED.order_id, EXCLUDED.partition_id, EXCLUDED.trace_id, EXCLUDED.causation_id,
         EXCLUDED.correlation_id, EXCLUDED.actor_id, EXCLUDED.producer, EXCLUDED.schema_version,
         EXCLUDED.sequence_number, EXCLUDED.occurred_at, EXCLUDED.modify_quantity_units,
         EXCLUDED.modify_limit_price, EXCLUDED.payload_sha256
@@ -204,11 +210,11 @@ BEGIN
     RETURNING 1
   ),
   mark_dirty AS (
-    INSERT INTO runtime.order_lifecycle_dirty AS dirty(run_id, order_id)
-    SELECT DISTINCT COALESCE(NULLIF(event->>'runId', ''), ''), event->>'orderId' FROM all_events
+    INSERT INTO runtime.order_lifecycle_dirty AS dirty(run_id, order_id, partition_id)
+    SELECT DISTINCT COALESCE(NULLIF(event->>'runId', ''), ''), event->>'orderId', partition_id FROM all_events
     WHERE COALESCE(event->>'orderId', '') <> ''
-    ORDER BY 1, 2
-    ON CONFLICT (run_id, order_id) DO UPDATE SET dirtied_at = dirty.dirtied_at WHERE FALSE
+    ORDER BY 1, 2, 3
+    ON CONFLICT (run_id, order_id, partition_id) DO UPDATE SET dirtied_at = dirty.dirtied_at WHERE FALSE
   )
   SELECT COUNT(*) INTO persisted_count FROM outcomes;
 
