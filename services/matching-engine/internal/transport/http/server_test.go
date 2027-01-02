@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/dills122/reef/services/matching-engine/internal/app"
+	"github.com/dills122/reef/services/matching-engine/internal/domain"
 )
 
 func TestHealth(t *testing.T) {
@@ -24,10 +25,51 @@ func TestHealth(t *testing.T) {
 }
 
 // An order that came in beside the log is gone after a restart, and its shares can be sold a second time.
+func noBooks() map[int]*app.Service { return nil }
+
+// Partitions hold books of one instrument for different runs. Showing one of them as if it were all would mislead.
+func TestShowsTheBooksOfThePartitionThatHasThem(t *testing.T) {
+	partitions := map[int]*app.Service{}
+	for partition, book := range []struct{ run, instrument, price string }{{"red", "AAPL", "100"}, {"blue", "AAPL", "200"}, {"red", "MSFT", "300"}, {}} {
+		partitions[partition] = app.NewService()
+		if book.run != "" {
+			if result := partitions[partition].SubmitOrder(domain.SubmitOrder{CommandID: "c", OrderID: "o", RunID: book.run, VenueSessionID: "s", InstrumentID: book.instrument,
+				ParticipantID: "ann", AccountID: "acct-ann", Side: domain.SideBuy, OrderType: "LIMIT", QuantityUnits: "1", LimitPrice: book.price,
+				Currency: "USD", TimeInForce: "DAY"}); result.Accepted == nil {
+				t.Fatalf("order not accepted: %+v", result.Rejected)
+			}
+		}
+	}
+	server := NewServer(app.NewService())
+	server.ReadOrdersFromLog(func() any { return nil }, func() map[int]*app.Service { return partitions }, func() (string, string) { return "ok", "" })
+	for _, want := range []struct {
+		path   string
+		status int
+		body   string
+	}{
+		{"MSFT/stats", http.StatusOK, `"buyOrders":1`},
+		{"MSFT/snapshot", http.StatusOK, `"limitPrice":300`},
+		{"AAPL/stats", http.StatusConflict, `"partitions":[0,1]`},
+		{"AAPL/snapshot", http.StatusConflict, `"partitions":[0,1]`},
+		{"AAPL/snapshot?partition=0", http.StatusOK, `"limitPrice":100`},
+		{"AAPL/snapshot?partition=1", http.StatusOK, `"limitPrice":200`},
+		{"AAPL/stats?partition=3", http.StatusOK, `"buyOrders":0`},
+		{"AAPL/snapshot?partition=3", http.StatusNotFound, "book not found"},
+		{"NVDA/stats", http.StatusOK, `"buyOrders":0`},
+		{"NVDA/snapshot", http.StatusNotFound, "book not found"},
+	} {
+		rec := httptest.NewRecorder()
+		server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/internal/books/"+want.path, nil))
+		if rec.Code != want.status || !strings.Contains(rec.Body.String(), want.body) {
+			t.Errorf("%s: want %d with %s, got %d %s", want.path, want.status, want.body, rec.Code, rec.Body)
+		}
+	}
+}
+
 func TestTakesNoOrdersBesideTheLog(t *testing.T) {
 	service := app.NewService()
 	server := NewServer(service)
-	server.ReadOrdersFromLog(func() any { return nil }, func() (string, string) { return "ok", "" })
+	server.ReadOrdersFromLog(func() any { return nil }, noBooks, func() (string, string) { return "ok", "" })
 	for _, route := range []string{"submit", "cancel", "modify"} {
 		rec := httptest.NewRecorder()
 		server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/orders/"+route, strings.NewReader(`{"orderId":"side-door"}`)))
@@ -43,7 +85,7 @@ func TestTakesNoOrdersBesideTheLog(t *testing.T) {
 func TestHealthTellsWhenMatchingIsInTrouble(t *testing.T) {
 	status, reason := "ok", ""
 	server := NewServer(app.NewService())
-	server.ReadOrdersFromLog(func() any { return nil }, func() (string, string) { return status, reason })
+	server.ReadOrdersFromLog(func() any { return nil }, noBooks, func() (string, string) { return status, reason })
 	get := func() *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
@@ -62,7 +104,7 @@ func TestHealthTellsWhenMatchingIsInTrouble(t *testing.T) {
 func TestShowsNoBooksUntilTheyAreRebuilt(t *testing.T) {
 	status := Recovering
 	server := NewServer(app.NewService())
-	server.ReadOrdersFromLog(func() any { return nil }, func() (string, string) { return status, "3 of 9 commands read back" })
+	server.ReadOrdersFromLog(func() any { return nil }, noBooks, func() (string, string) { return status, "3 of 9 commands read back" })
 	get := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
@@ -99,7 +141,7 @@ func TestStreamDirectStatsEnabled(t *testing.T) {
 	server := NewServer(app.NewService())
 	server.ReadOrdersFromLog(func() any {
 		return []map[string]any{{"partition": 0, "acked": 10}}
-	}, func() (string, string) { return "ok", "" })
+	}, noBooks, func() (string, string) { return "ok", "" })
 
 	req := httptest.NewRequest(http.MethodGet, "/internal/stream-direct/stats", nil)
 	rec := httptest.NewRecorder()

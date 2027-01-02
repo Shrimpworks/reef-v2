@@ -82,16 +82,19 @@ func (r *Recovery) String() string {
 }
 
 // StartRunner comes back once the books are rebuilt and the lanes run. Until then, recovery tells how far it is.
-func StartRunner(parent context.Context, service *app.Service, config RuntimeConfig, recovery *Recovery) (*Runner, error) {
+//
+// newService makes the matching state, one for each partition. They share nothing: a partition's own log is all there
+// is to rebuild it from, in any order with the others, and every order has to be decided again as it was.
+func StartRunner(parent context.Context, newService func() *app.Service, config RuntimeConfig, recovery *Recovery) (*Runner, error) {
 	if len(config.Partitions) == 0 {
 		return nil, fmt.Errorf("matching-engine direct stream requires at least one partition")
 	}
-	return startRunnerWithRetry(parent, service, config, func(parent context.Context, service *app.Service, config RuntimeConfig) (*Runner, error) {
-		return startKafkaRunner(parent, service, config, recovery)
+	return startRunnerWithRetry(parent, config, func() (*Runner, error) {
+		return startKafkaRunner(parent, newService, config, recovery)
 	})
 }
 
-func startRunnerWithRetry(parent context.Context, service *app.Service, config RuntimeConfig, start func(context.Context, *app.Service, RuntimeConfig) (*Runner, error)) (*Runner, error) {
+func startRunnerWithRetry(parent context.Context, config RuntimeConfig, start func() (*Runner, error)) (*Runner, error) {
 	timeout := config.ConnectTimeout
 	if timeout <= 0 {
 		timeout = 60 * time.Second
@@ -99,7 +102,7 @@ func startRunnerWithRetry(parent context.Context, service *app.Service, config R
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	for {
-		runner, err := start(parent, service, config)
+		runner, err := start()
 		if err == nil {
 			return runner, nil
 		}
@@ -122,7 +125,7 @@ func startRunnerWithRetry(parent context.Context, service *app.Service, config R
 	}
 }
 
-func startKafkaRunner(parent context.Context, service *app.Service, config RuntimeConfig, recovery *Recovery) (*Runner, error) {
+func startKafkaRunner(parent context.Context, newService func() *app.Service, config RuntimeConfig, recovery *Recovery) (*Runner, error) {
 	kafkaConfig := KafkaConfig{
 		BootstrapServers:     config.KafkaBootstrap,
 		CommandTopic:         config.CommandStream,
@@ -188,7 +191,7 @@ func startKafkaRunner(parent context.Context, service *app.Service, config Runti
 		closers = append(closers, publisher.Close, source.Close)
 		commandSource := CommandSource(source)
 		eventPublisher := wrapEventBatchPublisherWithLocalFaultHooks(publisher, config)
-		processor := NewProcessor(service, commandSource, eventPublisher, ProcessorConfig{
+		processor := NewProcessor(newService(), commandSource, eventPublisher, ProcessorConfig{
 			ShardID:              config.ShardID,
 			Partition:            partition,
 			BatchSize:            config.BatchSize,
@@ -214,7 +217,11 @@ func startKafkaRunner(parent context.Context, service *app.Service, config Runti
 		runner.close()
 		return nil, &fatalStartupError{cause: fmt.Errorf("matching-engine recovery failed: %w", err)}
 	}
-	books, orders := service.Size()
+	books, orders := 0, 0
+	for _, processor := range runner.processors {
+		b, o := processor.service.Size()
+		books, orders = books+b, orders+o
+	}
 	log.Printf("matching-engine direct kafka recovery complete partitions=%v books=%d orders=%d seconds=%.1f; %s",
 		config.Partitions, books, orders, time.Since(started).Seconds(), recovery)
 
@@ -303,6 +310,17 @@ func (r *Runner) Stop() {
 	if r.close != nil {
 		r.close()
 	}
+}
+
+// Services gives each partition's matching state.
+func (r *Runner) Services() map[int]*app.Service {
+	out := map[int]*app.Service{}
+	if r != nil {
+		for _, processor := range r.processors {
+			out[processor.config.Partition] = processor.service
+		}
+	}
+	return out
 }
 
 func (r *Runner) Snapshots() []Snapshot {

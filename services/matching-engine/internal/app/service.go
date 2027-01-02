@@ -205,6 +205,18 @@ func (s *Service) Size() (books, orders int) {
 	return len(s.books), s.orderIndex.len()
 }
 
+// HasBook says whether any run or session has a book of this instrument.
+func (s *Service) HasBook(instrumentID string) bool {
+	s.booksMu.RLock()
+	defer s.booksMu.RUnlock()
+	for key := range s.books {
+		if bookKeyMatchesInstrument(key, instrumentID) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) SubmitOrder(cmd domain.SubmitOrder) domain.SubmitOrderResult {
 	key := retryKey{cmd.RunID, cmd.ParticipantID, cmd.CommandID}
 	return s.answerOnce(key, submitContent(cmd), cmd.OrderID, cmd.OccurredAt, func() domain.SubmitOrderResult {

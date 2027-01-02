@@ -11,8 +11,10 @@ import (
 	"github.com/dills122/reef/services/matching-engine/internal/app"
 )
 
+func newTestService() *app.Service { return app.NewService() }
+
 func TestStartRunnerRequiresPartitions(t *testing.T) {
-	_, err := StartRunner(context.Background(), app.NewService(), RuntimeConfig{}, &Recovery{})
+	_, err := StartRunner(context.Background(), newTestService, RuntimeConfig{}, &Recovery{})
 	if err == nil {
 		t.Fatal("expected error when no partitions are configured")
 	}
@@ -20,11 +22,11 @@ func TestStartRunnerRequiresPartitions(t *testing.T) {
 
 func TestStartRunnerWithRetrySucceedsImmediately(t *testing.T) {
 	calls := 0
-	start := func(context.Context, *app.Service, RuntimeConfig) (*Runner, error) {
+	start := func() (*Runner, error) {
 		calls++
 		return &Runner{}, nil
 	}
-	runner, err := startRunnerWithRetry(context.Background(), app.NewService(), RuntimeConfig{}, start)
+	runner, err := startRunnerWithRetry(context.Background(), RuntimeConfig{}, start)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -38,7 +40,7 @@ func TestStartRunnerWithRetrySucceedsImmediately(t *testing.T) {
 
 func TestStartRunnerWithRetryRetriesThenSucceeds(t *testing.T) {
 	calls := 0
-	start := func(context.Context, *app.Service, RuntimeConfig) (*Runner, error) {
+	start := func() (*Runner, error) {
 		calls++
 		if calls < 3 {
 			return nil, errors.New("not ready yet")
@@ -46,7 +48,7 @@ func TestStartRunnerWithRetryRetriesThenSucceeds(t *testing.T) {
 		return &Runner{}, nil
 	}
 	config := RuntimeConfig{ConnectTimeout: 5 * time.Second}
-	runner, err := startRunnerWithRetry(context.Background(), app.NewService(), config, start)
+	runner, err := startRunnerWithRetry(context.Background(), config, start)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -60,11 +62,11 @@ func TestStartRunnerWithRetryRetriesThenSucceeds(t *testing.T) {
 
 func TestStartRunnerWithRetryDoesNotRetryFatalRecoveryFailure(t *testing.T) {
 	calls := 0
-	start := func(context.Context, *app.Service, RuntimeConfig) (*Runner, error) {
+	start := func() (*Runner, error) {
 		calls++
 		return nil, &fatalStartupError{cause: errors.New("command history truncated")}
 	}
-	_, err := startRunnerWithRetry(context.Background(), app.NewService(), RuntimeConfig{ConnectTimeout: time.Minute}, start)
+	_, err := startRunnerWithRetry(context.Background(), RuntimeConfig{ConnectTimeout: time.Minute}, start)
 	if err == nil {
 		t.Fatal("expected fatal recovery error")
 	}
@@ -74,11 +76,11 @@ func TestStartRunnerWithRetryDoesNotRetryFatalRecoveryFailure(t *testing.T) {
 }
 
 func TestStartRunnerWithRetryTimesOut(t *testing.T) {
-	start := func(context.Context, *app.Service, RuntimeConfig) (*Runner, error) {
+	start := func() (*Runner, error) {
 		return nil, errors.New("always fails")
 	}
 	config := RuntimeConfig{ConnectTimeout: 10 * time.Millisecond}
-	_, err := startRunnerWithRetry(context.Background(), app.NewService(), config, start)
+	_, err := startRunnerWithRetry(context.Background(), config, start)
 	if err == nil {
 		t.Fatal("expected timeout error")
 	}
@@ -86,12 +88,12 @@ func TestStartRunnerWithRetryTimesOut(t *testing.T) {
 
 func TestStartRunnerWithRetryHonorsContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	start := func(context.Context, *app.Service, RuntimeConfig) (*Runner, error) {
+	start := func() (*Runner, error) {
 		cancel()
 		return nil, errors.New("still failing")
 	}
 	config := RuntimeConfig{ConnectTimeout: time.Minute}
-	_, err := startRunnerWithRetry(ctx, app.NewService(), config, start)
+	_, err := startRunnerWithRetry(ctx, config, start)
 	if err == nil {
 		t.Fatal("expected error when context is cancelled while waiting to retry")
 	}

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dills122/reef/services/matching-engine/internal/app"
@@ -16,6 +18,7 @@ const maxRequestBodyBytes int64 = 1 << 20
 type Server struct {
 	service           *app.Service
 	streamDirectStats func() any
+	partitions        func() map[int]*app.Service // with the log, each partition has its own books
 	health            func() (status, detail string)
 }
 
@@ -28,9 +31,10 @@ const Recovering = "recovering"
 
 // ReadOrdersFromLog tells the server that the engine gets its orders from the log. The server then takes none itself:
 // the engine rebuilds its books from the log, and an order that came in beside it would be forgotten.
-// health gives "ok", or any other status and the details.
-func (s *Server) ReadOrdersFromLog(stats func() any, health func() (status, detail string)) {
+// partitions gives each partition's books, and health "ok", or any other status and the details.
+func (s *Server) ReadOrdersFromLog(stats func() any, partitions func() map[int]*app.Service, health func() (status, detail string)) {
 	s.streamDirectStats = stats
+	s.partitions = partitions
 	s.health = health
 }
 
@@ -110,7 +114,9 @@ func (s *Server) handleBookInternal(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		writeJSON(w, http.StatusOK, s.service.BookStats(instrumentID))
+		if holder := s.holder(w, r, instrumentID); holder != nil {
+			writeJSON(w, http.StatusOK, holder.BookStats(instrumentID))
+		}
 	case strings.HasSuffix(relativePath, "/snapshot"):
 		instrumentID := strings.TrimSuffix(relativePath, "/snapshot")
 		if instrumentID == "" || strings.Contains(instrumentID, "/") {
@@ -119,7 +125,11 @@ func (s *Server) handleBookInternal(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		snapshot, ok := s.service.SnapshotForInstrument(instrumentID)
+		holder := s.holder(w, r, instrumentID)
+		if holder == nil {
+			return
+		}
+		snapshot, ok := holder.SnapshotForInstrument(instrumentID)
 		if !ok {
 			writeJSON(w, http.StatusNotFound, map[string]string{
 				"error": "book not found",
@@ -132,6 +142,29 @@ func (s *Server) handleBookInternal(w http.ResponseWriter, r *http.Request) {
 			"error": "book path must be /internal/books/{instrumentId}/stats or /internal/books/{instrumentId}/snapshot",
 		})
 	}
+}
+
+// holder gives the service with the instrument's books. With the log, several partitions can have one, each for other
+// runs or sessions. Then the request has to name the partition; if it does not, this answers it and gives nil.
+func (s *Server) holder(w http.ResponseWriter, r *http.Request, instrumentID string) *app.Service {
+	if s.partitions == nil {
+		return s.service
+	}
+	named, found, holder := r.URL.Query().Get("partition"), []int{}, s.service
+	for partition, service := range s.partitions() {
+		if (named == "" || named == strconv.Itoa(partition)) && service.HasBook(instrumentID) {
+			found, holder = append(found, partition), service
+		}
+	}
+	if len(found) > 1 {
+		slices.Sort(found)
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":      "several partitions have books of this instrument; name one with ?partition=",
+			"partitions": found,
+		})
+		return nil
+	}
+	return holder
 }
 
 func (s *Server) handleSubmitOrder(w http.ResponseWriter, r *http.Request) {

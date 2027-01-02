@@ -66,6 +66,11 @@ of command ids, the last million per partition, is rebuilt by replay. A retry ch
 reported as an outcome of its own (`DUPLICATE_COMMAND`); the first outcome stays the command's. Intake
 catches most retries before that, and there an id reused for something else is refused on the spot.
 
+Each partition decides alone, from its own part of the log, because that part is all there is to rebuild
+it from. So an order id counts once for each run **in each partition**: a second order with the id of an
+earlier one is refused there, and in another partition it is another order. The partition is therefore part
+of what tells orders apart in the views. Clients should use an id once per run.
+
 Instruments and markets are mapped to partitions by an **explicit table**, not a hash, so a busy one
 can be moved to its own.
 

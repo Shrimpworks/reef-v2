@@ -263,6 +263,21 @@ test('orders are matched once, stored and shown, though Kafka and every part wer
   }
 })
 
+test('one order id in two partitions is two orders, and stays two when the engine starts again', async () => {
+  const partitionOf = new Map(sql('SELECT DISTINCT instrument_id, partition_id FROM runtime.canonical_command_outcomes'))
+  const one = markets[0], other = markets.find((m) => partitionOf.get(m.instrumentId) !== partitionOf.get(one.instrumentId))
+  // Too dear to trade with anybody.
+  const order = { ...submit('SELL', 3, 500), id: 'o-shared' }
+  for (const [i, m] of [one, other, one, other].entries()) await m.send({ ...order, quantity: 3 + i }) // each refuses its second
+  await resultsAreRight()
+  kill('engine')
+  await one.send({ ...order, route: 'modify', quantity: 9, price: 490 })
+  await other.send({ ...order, route: 'cancel' })
+  await other.send({ ...order, route: 'modify', quantity: 9 })
+  await resultsAreRight()
+  for (const m of [one, other]) await viewsAreRight(m)
+})
+
 test('one order can trade with two thousand others', async () => {
   const sells = Array.from({ length: 2000 }, () => submit('SELL', 1, 100))
   const senders = Array.from({ length: 40 }, async () => { while (sells.length) await sweep.send(sells.pop()) })

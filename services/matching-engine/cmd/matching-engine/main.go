@@ -31,7 +31,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("invalid matching instrument quotes: %v", err)
 	}
-	service := app.NewService(quotes)
+	newService := func() *app.Service { return app.NewService(quotes) }
+	service := newService() // for orders that do not come from the log
 	server := transport.NewServer(service)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -53,7 +54,7 @@ func main() {
 	recovery := &streamdirect.Recovery{}
 	var running atomic.Pointer[streamdirect.Runner]
 	if streamConfig.Enabled {
-		server.ReadOrdersFromLog(func() any { return running.Load().Snapshots() }, func() (string, string) {
+		server.ReadOrdersFromLog(func() any { return running.Load().Snapshots() }, func() map[int]*app.Service { return running.Load().Services() }, func() (string, string) {
 			runner := running.Load()
 			if runner == nil {
 				return transport.Recovering, recovery.String()
@@ -75,7 +76,7 @@ func main() {
 	go func() { served <- httpServer.ListenAndServe() }()
 
 	if streamConfig.Enabled {
-		runner, err := streamdirect.StartRunner(ctx, service, streamConfig, recovery)
+		runner, err := streamdirect.StartRunner(ctx, newService, streamConfig, recovery)
 		if ctx.Err() != nil {
 			runner.Stop()
 			return

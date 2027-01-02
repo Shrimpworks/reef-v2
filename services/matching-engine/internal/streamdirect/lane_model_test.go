@@ -244,7 +244,7 @@ func engineState(s *app.Service) app.Snapshot {
 	return snapshot
 }
 
-func asJSON(t *rapid.T, v any) string {
+func asJSON(t rapid.TB, v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
