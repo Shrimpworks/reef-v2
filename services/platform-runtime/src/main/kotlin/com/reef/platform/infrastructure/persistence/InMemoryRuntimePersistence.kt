@@ -458,7 +458,6 @@ class InMemoryRuntimePersistence : RuntimePersistence {
         val scopedEventStream = eventStream.trim()
         val watermarks = projectionWatermarks.computeIfAbsent(projectionName) { mutableMapOf() }
         val outcomes = commandOutcomes.values
-            .filter { outcome -> outcome.commandType in ProjectableCommandTypes }
             .filter { outcome -> scopedEventStream.isBlank() || outcome.eventStream == scopedEventStream }
             .filter { outcome -> partitionSet.isEmpty() || outcome.partition in partitionSet }
             .filter { outcome -> outcome.streamSequence > (watermarks[outcome.partition] ?: 0L) }
@@ -498,7 +497,6 @@ class InMemoryRuntimePersistence : RuntimePersistence {
         val partitionSet = partitions.toSet()
         val watermarks = projectionWatermarks[projectionName].orEmpty()
         val sourceRows = commandOutcomes.values
-            .filter { outcome -> outcome.commandType in ProjectableCommandTypes }
             .filter { outcome -> partitionSet.isEmpty() || outcome.partition in partitionSet }
             .map { outcome -> outcome.partition to outcome.streamSequence }
         val watermarkRows = sourceRows
@@ -936,7 +934,6 @@ class InMemoryRuntimePersistence : RuntimePersistence {
     }
 
     private companion object {
-        val ProjectableCommandTypes = setOf("SubmitOrder", "ModifyOrder", "CancelOrder")
         val OpenLifecycleStatuses = setOf("OPEN", "PARTIALLY_FILLED")
     }
 }

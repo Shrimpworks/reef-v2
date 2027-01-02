@@ -84,7 +84,6 @@ BEGIN
       SELECT *
       FROM runtime.canonical_command_outcomes waiting
       WHERE waiting.partition_id = selected.partition_id
-        AND waiting.command_type IN ('SubmitOrder', 'ModifyOrder', 'CancelOrder')
         AND waiting.stream_sequence > COALESCE(watermark.last_partition_seq, 0)
         AND (p_event_stream IS NULL OR waiting.event_stream = p_event_stream)
       ORDER BY waiting.stream_sequence

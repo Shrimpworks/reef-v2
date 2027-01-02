@@ -54,6 +54,9 @@ internal class CommandLog(val persistence: RuntimePersistence, private val stage
 
     fun unreadable() = VenueCommandOutcomeFact("", "SubmitOrder", nextPosition(), 1, "hash", "AAPL", "", "failed", "DECODE_ERROR", """{"rejected":{"code":"DECODE_ERROR","reason":"unreadable"}}""")
 
+    /** A command of a type the engine does not know. Intake sends none; somebody wrote it to the log by hand. */
+    fun unknown(command: String) = VenueCommandOutcomeFact(id(command), "Dance", nextPosition(), 1, "hash", "AAPL", "", "failed", "UNSUPPORTED_COMMAND_TYPE", """{"rejected":{"code":"UNSUPPORTED_COMMAND_TYPE","reason":"unsupported command type: Dance"}}""")
+
     private fun result(command: String, order: String, type: String, status: String, code: String, run: String, terms: Terms, body: String): VenueCommandOutcomeFact {
         val fact = if (type != "SubmitOrder") {
             if (run.isEmpty()) "" else ""","runId":"${id(run)}""""

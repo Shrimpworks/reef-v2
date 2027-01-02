@@ -462,8 +462,7 @@ internal class PostgresCommandProjection(
                 """
                 SELECT DISTINCT partition_id
                 FROM ${names.canonicalCommandOutcomes}
-                WHERE command_type IN ('SubmitOrder', 'ModifyOrder', 'CancelOrder')
-                  AND (? = '' OR event_stream = ?)
+                WHERE ? = '' OR event_stream = ?
                 ORDER BY partition_id
                 """.trimIndent()
             ).use { ps ->
@@ -528,7 +527,6 @@ internal class PostgresCommandProjection(
                 FROM ${names.canonicalCommandOutcomes} canonical
                 WHERE canonical.partition_id = ?
                   AND canonical.stream_sequence > ?
-                  AND canonical.command_type IN ('SubmitOrder', 'ModifyOrder', 'CancelOrder')
                   AND (? = '' OR canonical.event_stream = ?)
                 ORDER BY stream_sequence
                 LIMIT ?

@@ -411,7 +411,6 @@ internal class PostgresProjectionStatus(
         """
         SELECT partition_id, stream_sequence AS partition_seq
         FROM ${names.canonicalCommandOutcomes}
-        WHERE command_type IN ('SubmitOrder', 'ModifyOrder', 'CancelOrder')
         """.trimIndent()
 
     private fun projectionWatermarkRows(

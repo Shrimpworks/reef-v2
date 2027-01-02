@@ -110,7 +110,7 @@ BEGIN
           jsonb_build_object(
             'eventId', COALESCE(NULLIF(result_payload #>> '{accepted,eventId}', ''), NULLIF(result_payload #>> '{rejected,eventId}', ''), 'evt-' || command_id),
             'eventType', CASE
-              WHEN result_status = 'rejected' THEN 'OrderRejected'
+              WHEN result_status IN ('rejected', 'failed') THEN 'OrderRejected'
               WHEN command_type = 'CancelOrder' THEN 'OrderCancelled'
               WHEN command_type = 'ModifyOrder' THEN 'OrderModified'
               ELSE 'OrderAccepted'

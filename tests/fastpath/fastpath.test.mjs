@@ -309,7 +309,7 @@ test('a broken record in the log holds up nothing', async () => {
   const broken = [
     ['SubmitOrder', { ...good, orderId: 'bad\0' }], ['SubmitOrder', { ...good, commandId: '\0' }], ['SubmitOrder', { ...good, orderId: 'x'.repeat(6000) }],
     ['SubmitOrder', { ...good, commandId: 'y'.repeat(6000) }], ['SubmitOrder', { ...good, quantityUnits: 7 }], ['SubmitOrder', 'not json'],
-    ['SubmitOrder', { ...good, commandId: undefined }], ['CancelOrder', { ...good, reason: '\0' }], ['ModifyOrder', {}],
+    ['SubmitOrder', { ...good, commandId: undefined }], ['CancelOrder', { ...good, reason: '\0' }], ['ModifyOrder', {}], ['Dance', good],
   ]
   // Intake lets none of the readable ones in.
   for (const [type, body] of broken.slice(0, 5)) {
@@ -329,6 +329,7 @@ test('a broken record in the log holds up nothing', async () => {
     assert.equal(Number(stored), wanted.size)
   })
   for (const m of markets) await viewsAreRight(m)
+  assert.deepEqual(sql("SELECT DISTINCT event_type FROM runtime.runtime_events WHERE order_id = ''"), [['OrderRejected']])
 })
 
 test('orders reach the engine through Kafka only', async () => {

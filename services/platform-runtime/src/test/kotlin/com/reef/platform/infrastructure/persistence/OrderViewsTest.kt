@@ -99,6 +99,17 @@ class OrderViewsTest {
     }
 
     @Test
+    fun aCommandOfAnUnknownTypeHoldsUpNothing() = onEveryStore { log ->
+        log.store(log.unknown("c1"))
+        log.store(log.accepted("c2", "o1"), log.unknown("c3"), log.accepted("c4", "o2"))
+
+        log.assertStatuses("o1" to "OPEN", "o2" to "OPEN")
+        for (command in listOf("c1", "c3")) {
+            assertEquals(listOf("OrderRejected"), log.persistence.eventsForTrace(log.id(command)).map { it.eventType })
+        }
+    }
+
+    @Test
     fun aRefusedOrderSavedOnItsOwnDoesNotReplaceTheRealOne() = onEveryStore { log ->
         log.store(log.accepted("c1", "o1", terms = first))
         val real = log.persistence.acceptedOrder(log.id("o1"), "")!!
