@@ -1,7 +1,7 @@
 package com.reef.platform.application
 
 import com.reef.platform.domain.RuntimeOrderIdentity
-import com.reef.platform.api.JsonCodec
+import com.reef.platform.infrastructure.json.JsonCodec
 import com.reef.platform.domain.validQuoteCurrency
 import com.reef.platform.domain.Account
 import com.reef.platform.domain.ActorRoleBinding

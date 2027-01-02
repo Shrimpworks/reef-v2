@@ -1,4 +1,4 @@
-package com.reef.platform.api
+package com.reef.platform.infrastructure.json
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.JsonNodeType

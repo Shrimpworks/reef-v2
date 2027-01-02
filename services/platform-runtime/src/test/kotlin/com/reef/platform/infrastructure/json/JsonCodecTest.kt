@@ -1,4 +1,4 @@
-package com.reef.platform.api
+package com.reef.platform.infrastructure.json
 
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -66,12 +66,6 @@ class JsonCodecTest {
         assertEquals("", JsonCodec.parseLegacyObjectOrEmpty("""{"orderId":""").string("orderId"))
     }
 
-    @Test
-    fun commandParsersRejectMalformedJsonPayloads() {
-        assertFailsWith<IllegalArgumentException> {
-            PlatformCommandParsers.submitOrder("""{"commandId":""")
-        }
-    }
     @Test
     fun canonicalChecksumPreservesByteLengthsAtCacheBoundary() {
         for (value in listOf("", "x", "x".repeat(255), "x".repeat(256), "é".repeat(128), "x".repeat(1024))) {

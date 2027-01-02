@@ -1,5 +1,6 @@
 package com.reef.platform.api
 
+import com.reef.platform.infrastructure.json.JsonCodec
 import com.reef.platform.infrastructure.persistence.ProjectionPersistenceRetryMetrics
 import com.reef.platform.infrastructure.persistence.ProjectionStage
 import com.reef.platform.infrastructure.persistence.RuntimeDataSources

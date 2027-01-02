@@ -10,6 +10,8 @@ import com.reef.platform.domain.Participant
 import com.reef.platform.domain.RoleDefinition
 import com.reef.platform.domain.SubmitOrderCommand
 import com.reef.platform.domain.ActorRoleBinding
+import com.reef.platform.infrastructure.json.JsonCodec
+import com.reef.platform.infrastructure.json.JsonDocument
 import java.time.Instant
 import java.time.format.DateTimeParseException
 

@@ -2,7 +2,7 @@ package com.reef.platform.infrastructure.persistence
 
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.reef.platform.domain.validQuoteCurrency
-import com.reef.platform.api.JsonCodec
+import com.reef.platform.infrastructure.json.JsonCodec
 import com.reef.platform.domain.RuntimeOrderIdentity
 import com.reef.platform.domain.identity
 import com.reef.platform.domain.orderIdentity

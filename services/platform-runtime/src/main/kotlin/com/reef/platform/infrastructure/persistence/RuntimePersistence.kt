@@ -217,21 +217,17 @@ enum class ProjectionStage(val configValue: String) {
     }
 }
 
-interface RuntimePersistence {
-    fun acceptedOrder(identity: RuntimeOrderIdentity): PersistedOrder? =
-        acceptedOrders().singleOrNull { it.runId == identity.runId && it.orderId == identity.orderId }
-    fun acceptedOrdersByIdentity(identities: Set<RuntimeOrderIdentity>): Map<RuntimeOrderIdentity, PersistedOrder> =
-        identities.mapNotNull { identity -> acceptedOrder(identity)?.let { identity to it } }.toMap()
-    fun executionsForOrder(identity: RuntimeOrderIdentity): List<ExecutionCreated> =
-        executionsForOrder(identity.orderId).filter { it.runId == identity.runId }
-    fun tradesForOrder(identity: RuntimeOrderIdentity): List<TradeCreated> =
-        tradesForOrder(identity.orderId).filter { it.runId == identity.runId }
-    fun eventsForOrder(identity: RuntimeOrderIdentity): List<RuntimeEvent> =
-        eventsForOrder(identity.orderId).filter { it.runId == identity.runId }
-    fun orderLifecycleState(identity: RuntimeOrderIdentity): OrderLifecycleState? = null
+/** Everything the runtime stores. */
+interface RuntimePersistence :
+    ReferenceDataStore,
+    OrderRecordStore,
+    CommandProjectionStore,
+    ProjectionStatusStore,
+    VenueEventBatchStore,
+    OrderLifecycleStore,
+    MarketDataStore
 
-    fun saveSubmitResult(commandId: String, result: SubmitOrderResult)
-    fun submitResult(commandId: String): SubmitOrderResult?
+interface ReferenceDataStore {
     fun saveInstrument(instrument: Instrument)
     fun saveParticipant(participant: Participant)
     fun saveAccount(account: Account)
@@ -256,6 +252,21 @@ interface RuntimePersistence {
             }
         )
     }
+}
+
+interface OrderRecordStore {
+    fun acceptedOrder(identity: RuntimeOrderIdentity): PersistedOrder? =
+        acceptedOrders().singleOrNull { it.runId == identity.runId && it.orderId == identity.orderId }
+    fun acceptedOrdersByIdentity(identities: Set<RuntimeOrderIdentity>): Map<RuntimeOrderIdentity, PersistedOrder> =
+        identities.mapNotNull { identity -> acceptedOrder(identity)?.let { identity to it } }.toMap()
+    fun executionsForOrder(identity: RuntimeOrderIdentity): List<ExecutionCreated> =
+        executionsForOrder(identity.orderId).filter { it.runId == identity.runId }
+    fun tradesForOrder(identity: RuntimeOrderIdentity): List<TradeCreated> =
+        tradesForOrder(identity.orderId).filter { it.runId == identity.runId }
+    fun eventsForOrder(identity: RuntimeOrderIdentity): List<RuntimeEvent> =
+        eventsForOrder(identity.orderId).filter { it.runId == identity.runId }
+    fun saveSubmitResult(commandId: String, result: SubmitOrderResult)
+    fun submitResult(commandId: String): SubmitOrderResult?
     fun saveAcceptedOrder(order: PersistedOrder)
     fun saveExecutions(executions: List<ExecutionCreated>)
     fun saveTrades(trades: List<TradeCreated>)
@@ -285,98 +296,6 @@ interface RuntimePersistence {
     }
     fun persistSubmitOutcomes(outcomes: List<PersistableSubmitOutcome>) {
         outcomes.forEach { persistSubmitOutcome(it) }
-    }
-    fun projectCanonicalCommandOutcomes(
-        projectionName: String,
-        batchSize: Int,
-        partitions: List<Int> = emptyList(),
-        includeFills: Boolean = true,
-        eventStream: String = "",
-        projectionStage: ProjectionStage = ProjectionStage.Full
-    ): Long {
-        return 0
-    }
-    fun projectionStatus(
-        projectionName: String,
-        partitions: List<Int> = emptyList()
-    ): ProjectionStatus {
-        return ProjectionStatus(projectionName, projectedCount = 0, lag = 0, watermarks = emptyList())
-    }
-    /** Status for frequent polling; projectedCount is not populated. */
-    fun projectionStatusWithoutCount(
-        projectionName: String,
-        partitions: List<Int> = emptyList()
-    ): ProjectionStatus = projectionStatus(projectionName, partitions).copy(projectedCount = 0L)
-    fun projectionLag(
-        projectionName: String,
-        partitions: List<Int> = emptyList()
-    ): ProjectionLag {
-        val status = projectionStatus(projectionName, partitions)
-        return ProjectionLag(status.projectionName, status.lag)
-    }
-    fun committedProjectionFrontier(projectionName: String, partitions: List<Int>): CommittedProjectionFrontier {
-        return CommittedProjectionFrontier(projectionName, partitions.toList(), emptyList())
-    }
-    fun projectionDirtyQueueStats(): ProjectionDirtyQueueStats {
-        return ProjectionDirtyQueueStats(
-            orderLifecyclePending = 0,
-            orderLifecycleOldestDirtiedAt = "",
-            marketDataPending = 0,
-            marketDataOldestDirtiedAt = "",
-            databaseSnapshotAt = ""
-        )
-    }
-    fun projectionDirtyQueueMarkerStats(): ProjectionDirtyQueueStats = projectionDirtyQueueStats()
-    fun projectionLagUpTo(projectionName: String, partitions: List<Int>, threshold: Long): ProjectionLag =
-        projectionLag(projectionName, partitions)
-    fun materializeVenueEventBatch(batch: VenueEventBatchFact): Long {
-        return 0
-    }
-    fun materializeVenueEventBatches(batches: List<VenueEventBatchFact>): Long {
-        return batches.sumOf { materializeVenueEventBatch(it) }
-    }
-    fun canonicalCommandOutcome(commandId: String): CanonicalCommandOutcome? {
-        return null
-    }
-    fun venueEventBatchCommandReference(commandId: String): VenueEventBatchCommandReference? {
-        return null
-    }
-    fun rebuildOrderLifecycleState(): Long {
-        return 0
-    }
-    fun projectOrderLifecycleState(batchSize: Int): Long {
-        return rebuildOrderLifecycleState()
-    }
-    fun orderLifecycleState(orderId: String): OrderLifecycleState? {
-        return null
-    }
-    fun refreshMarketDataSnapshots(
-        projectionName: String = "market-data-top-of-book",
-        sourceProjectionName: String = "runtime-normalized-venue-outcomes"
-    ): Long {
-        return 0
-    }
-    fun projectMarketDataSnapshots(
-        projectionName: String = "market-data-top-of-book",
-        sourceProjectionName: String = "runtime-normalized-venue-outcomes",
-        batchSize: Int = 500,
-        projectLifecycleFirst: Boolean = true
-    ): Long {
-        return refreshMarketDataSnapshots(projectionName, sourceProjectionName)
-    }
-    fun marketDataSnapshot(
-        instrumentId: String,
-        projectionName: String = "market-data-top-of-book"
-    ): MarketDataSnapshot? {
-        return null
-    }
-    fun marketDataDepthSnapshot(
-        instrumentId: String,
-        levels: Int = 5,
-        projectionName: String = "market-data-depth",
-        sourceProjectionName: String = "runtime-normalized-venue-outcomes"
-    ): MarketDataDepthSnapshot? {
-        return null
     }
     fun acceptedOrder(orderId: String): PersistedOrder?
     fun acceptedOrders(orderIds: Set<String>): Map<String, PersistedOrder> {
@@ -416,4 +335,112 @@ interface RuntimePersistence {
     fun eventsForTrace(traceId: String): List<RuntimeEvent>
     fun events(): List<RuntimeEvent>
     fun recentEvents(limit: Int): List<RuntimeEvent>
+}
+
+interface CommandProjectionStore {
+    fun projectCanonicalCommandOutcomes(
+        projectionName: String,
+        batchSize: Int,
+        partitions: List<Int> = emptyList(),
+        includeFills: Boolean = true,
+        eventStream: String = "",
+        projectionStage: ProjectionStage = ProjectionStage.Full
+    ): Long {
+        return 0
+    }
+}
+
+interface ProjectionStatusStore {
+    fun projectionStatus(
+        projectionName: String,
+        partitions: List<Int> = emptyList()
+    ): ProjectionStatus {
+        return ProjectionStatus(projectionName, projectedCount = 0, lag = 0, watermarks = emptyList())
+    }
+    /** Status for frequent polling; projectedCount is not populated. */
+    fun projectionStatusWithoutCount(
+        projectionName: String,
+        partitions: List<Int> = emptyList()
+    ): ProjectionStatus = projectionStatus(projectionName, partitions).copy(projectedCount = 0L)
+    fun projectionLag(
+        projectionName: String,
+        partitions: List<Int> = emptyList()
+    ): ProjectionLag {
+        val status = projectionStatus(projectionName, partitions)
+        return ProjectionLag(status.projectionName, status.lag)
+    }
+    fun committedProjectionFrontier(projectionName: String, partitions: List<Int>): CommittedProjectionFrontier {
+        return CommittedProjectionFrontier(projectionName, partitions.toList(), emptyList())
+    }
+    fun projectionDirtyQueueStats(): ProjectionDirtyQueueStats {
+        return ProjectionDirtyQueueStats(
+            orderLifecyclePending = 0,
+            orderLifecycleOldestDirtiedAt = "",
+            marketDataPending = 0,
+            marketDataOldestDirtiedAt = "",
+            databaseSnapshotAt = ""
+        )
+    }
+    fun projectionDirtyQueueMarkerStats(): ProjectionDirtyQueueStats = projectionDirtyQueueStats()
+    fun projectionLagUpTo(projectionName: String, partitions: List<Int>, threshold: Long): ProjectionLag =
+        projectionLag(projectionName, partitions)
+}
+
+interface VenueEventBatchStore {
+    fun materializeVenueEventBatch(batch: VenueEventBatchFact): Long {
+        return 0
+    }
+    fun materializeVenueEventBatches(batches: List<VenueEventBatchFact>): Long {
+        return batches.sumOf { materializeVenueEventBatch(it) }
+    }
+    fun canonicalCommandOutcome(commandId: String): CanonicalCommandOutcome? {
+        return null
+    }
+    fun venueEventBatchCommandReference(commandId: String): VenueEventBatchCommandReference? {
+        return null
+    }
+}
+
+interface OrderLifecycleStore {
+    fun orderLifecycleState(identity: RuntimeOrderIdentity): OrderLifecycleState? = null
+    fun rebuildOrderLifecycleState(): Long {
+        return 0
+    }
+    fun projectOrderLifecycleState(batchSize: Int): Long {
+        return rebuildOrderLifecycleState()
+    }
+    fun orderLifecycleState(orderId: String): OrderLifecycleState? {
+        return null
+    }
+}
+
+interface MarketDataStore {
+    fun refreshMarketDataSnapshots(
+        projectionName: String = "market-data-top-of-book",
+        sourceProjectionName: String = "runtime-normalized-venue-outcomes"
+    ): Long {
+        return 0
+    }
+    fun projectMarketDataSnapshots(
+        projectionName: String = "market-data-top-of-book",
+        sourceProjectionName: String = "runtime-normalized-venue-outcomes",
+        batchSize: Int = 500,
+        projectLifecycleFirst: Boolean = true
+    ): Long {
+        return refreshMarketDataSnapshots(projectionName, sourceProjectionName)
+    }
+    fun marketDataSnapshot(
+        instrumentId: String,
+        projectionName: String = "market-data-top-of-book"
+    ): MarketDataSnapshot? {
+        return null
+    }
+    fun marketDataDepthSnapshot(
+        instrumentId: String,
+        levels: Int = 5,
+        projectionName: String = "market-data-depth",
+        sourceProjectionName: String = "runtime-normalized-venue-outcomes"
+    ): MarketDataDepthSnapshot? {
+        return null
+    }
 }

@@ -1,5 +1,7 @@
 package com.reef.platform.api
 
+import com.reef.platform.infrastructure.json.JsonCodec
+
 /**
  * Owns account-risk/circuit-breaker/price-collar admin read+write routes and
  * protective-control audit logging. Does NOT own the inline guardrail checks run

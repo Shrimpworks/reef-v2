@@ -16,6 +16,8 @@ import com.reef.platform.domain.SubmitOrderResult
 import com.reef.platform.domain.SupportedIntradayBarIntervals
 import com.reef.platform.domain.TradeCreated
 import com.reef.platform.infrastructure.diagnostics.HotPathMetrics
+import com.reef.platform.infrastructure.json.JsonCodec
+import com.reef.platform.infrastructure.json.JsonDocument
 import com.reef.platform.infrastructure.persistence.CanonicalCommandOutcome
 import com.reef.platform.infrastructure.persistence.MarketDataDepthLevel
 import com.reef.platform.infrastructure.persistence.MarketDataDepthSnapshot

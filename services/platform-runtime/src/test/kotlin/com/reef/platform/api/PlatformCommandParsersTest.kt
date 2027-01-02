@@ -1,8 +1,10 @@
 package com.reef.platform.api
 
+import com.reef.platform.infrastructure.json.JsonCodec
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class PlatformCommandParsersTest {
     @Test
@@ -132,5 +134,12 @@ class PlatformCommandParsersTest {
     fun apiV1RefusesACommandPaddedToAGreatSize() {
         val body = """{"commandId":"c-1"${" ".repeat(20_000)}}"""
         assertEquals("command is longer than 16384 characters", PlatformCommandParsers.validateApiV1Command("/api/v1/orders/cancel", body))
+    }
+
+    @Test
+    fun commandParsersRejectMalformedJsonPayloads() {
+        assertFailsWith<IllegalArgumentException> {
+            PlatformCommandParsers.submitOrder("""{"commandId":""")
+        }
     }
 }

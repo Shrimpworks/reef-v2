@@ -687,7 +687,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
     }
 
     private fun projectionCandidatesJson(candidates: List<ProjectionBatchIdentityCandidate>): String {
-        return com.reef.platform.api.JsonCodec.writeArray(
+        return com.reef.platform.infrastructure.json.JsonCodec.writeArray(
             candidates.map { candidate ->
                 mapOf(
                     "partitionId" to candidate.partitionId,

@@ -2,6 +2,7 @@ package com.reef.platform.api
 
 import com.reef.platform.application.OrderApplicationService
 import com.reef.platform.domain.RoleDefinition
+import com.reef.platform.infrastructure.json.JsonCodec
 import com.reef.platform.infrastructure.persistence.InMemoryRuntimePersistence
 import com.sun.net.httpserver.Headers
 import java.util.concurrent.CompletableFuture

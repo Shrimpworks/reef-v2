@@ -7,6 +7,7 @@ import com.reef.platform.domain.Instrument
 import com.reef.platform.domain.Participant
 import com.reef.platform.domain.Permission
 import com.reef.platform.domain.RoleDefinition
+import com.reef.platform.infrastructure.json.JsonCodec
 import com.reef.platform.infrastructure.persistence.InMemoryRuntimePersistence
 import com.reef.platform.infrastructure.persistence.RuntimePersistence
 import com.sun.net.httpserver.Headers

@@ -1,5 +1,6 @@
 package com.reef.platform.api
 
+import com.reef.platform.infrastructure.json.JsonCodec
 import java.util.concurrent.CompletionException
 import java.util.concurrent.ExecutionException
 import kotlin.test.Test

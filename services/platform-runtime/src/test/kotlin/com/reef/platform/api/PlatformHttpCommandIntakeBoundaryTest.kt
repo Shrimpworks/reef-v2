@@ -1,6 +1,7 @@
 package com.reef.platform.api
 
 import com.reef.platform.domain.PersistedOrder
+import com.reef.platform.infrastructure.json.JsonCodec
 import com.reef.platform.infrastructure.persistence.InMemoryRuntimePersistence
 import kotlin.test.Test
 import kotlin.test.assertContains

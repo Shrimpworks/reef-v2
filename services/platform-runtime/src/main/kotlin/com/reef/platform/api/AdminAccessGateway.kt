@@ -6,6 +6,7 @@ import com.reef.platform.application.admin.AdminRole
 import com.reef.platform.application.admin.AdminTrustState
 import com.reef.platform.application.admin.AdminUser
 import com.reef.platform.application.admin.AdminUserRole
+import com.reef.platform.infrastructure.json.JsonCodec
 
 /**
  * Admin DB access-management endpoints. The public gateway still performs

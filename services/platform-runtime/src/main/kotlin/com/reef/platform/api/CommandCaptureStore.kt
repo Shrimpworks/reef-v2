@@ -1,5 +1,7 @@
 package com.reef.platform.api
 
+import com.reef.platform.infrastructure.json.JsonCodec
+import com.reef.platform.infrastructure.json.JsonDocument
 import com.reef.platform.infrastructure.persistence.PostgresSchemaRequirements
 import com.reef.platform.infrastructure.persistence.PostgresSchemaValidator
 import java.nio.charset.StandardCharsets

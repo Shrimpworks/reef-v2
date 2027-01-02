@@ -1,5 +1,6 @@
 package com.reef.platform.api
 
+import com.reef.platform.infrastructure.json.JsonCodec
 import com.sun.net.httpserver.Headers
 
 internal const val LEGACY_INTERNAL_ROUTE_HEADER = "X-Reef-Internal-Route"

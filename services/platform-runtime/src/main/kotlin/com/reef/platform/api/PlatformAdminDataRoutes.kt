@@ -1,5 +1,6 @@
 package com.reef.platform.api
 
+import com.reef.platform.infrastructure.json.JsonCodec
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 

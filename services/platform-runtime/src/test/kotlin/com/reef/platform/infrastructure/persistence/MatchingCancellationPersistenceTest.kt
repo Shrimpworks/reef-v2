@@ -1,7 +1,7 @@
 package com.reef.platform.infrastructure.persistence
 
 import com.reef.platform.TestDatabase
-import com.reef.platform.api.JsonCodec
+import com.reef.platform.infrastructure.json.JsonCodec
 import com.reef.platform.domain.EngineOrderAccepted
 import com.reef.platform.domain.EngineOrderCancelled
 import com.reef.platform.domain.PersistedOrder

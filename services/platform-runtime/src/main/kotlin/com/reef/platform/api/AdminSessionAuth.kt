@@ -6,6 +6,7 @@ import com.reef.platform.application.admin.AdminIdentityService
 import com.reef.platform.application.admin.AdminTrustState
 import com.reef.platform.application.admin.AuthorizationException
 import com.reef.platform.infrastructure.config.RuntimeEnv
+import com.reef.platform.infrastructure.json.JsonCodec
 import com.sun.net.httpserver.Headers
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer

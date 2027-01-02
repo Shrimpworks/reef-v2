@@ -1,6 +1,7 @@
 package com.reef.platform.api
 
 import com.reef.platform.infrastructure.config.RuntimeEnv
+import com.reef.platform.infrastructure.json.JsonCodec
 import java.security.MessageDigest
 import kotlin.math.max
 

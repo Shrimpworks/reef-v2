@@ -1,6 +1,7 @@
 package com.reef.platform.api
 
 import com.reef.platform.infrastructure.config.RuntimeEnv
+import com.reef.platform.infrastructure.json.JsonCodec
 import com.sun.net.httpserver.Headers
 import io.grpc.netty.shaded.io.netty.bootstrap.ServerBootstrap
 import io.grpc.netty.shaded.io.netty.buffer.Unpooled

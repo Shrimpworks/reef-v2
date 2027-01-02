@@ -5,6 +5,7 @@ import com.reef.platform.application.admin.AdminServiceTokenFamily
 import com.reef.platform.application.admin.AdminTrustState
 import com.reef.platform.application.admin.GitHubUserIdentity
 import com.reef.platform.domain.Participant
+import com.reef.platform.infrastructure.json.JsonCodec
 import com.sun.net.httpserver.Headers
 import kotlin.test.Test
 import kotlin.test.assertContains

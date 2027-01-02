@@ -1,7 +1,7 @@
 package com.reef.platform.infrastructure.persistence
 
 import com.reef.platform.TestDatabase
-import com.reef.platform.api.JsonCodec
+import com.reef.platform.infrastructure.json.JsonCodec
 import java.sql.Connection
 import java.sql.SQLException
 import java.sql.Timestamp

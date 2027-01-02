@@ -1,6 +1,6 @@
 package com.reef.platform.application
 
-import com.reef.platform.api.JsonCodec
+import com.reef.platform.infrastructure.json.JsonCodec
 import com.reef.platform.domain.EngineOrderCancelled
 import com.reef.platform.domain.EngineOrderAccepted
 import com.reef.platform.domain.EngineOrderRejected
