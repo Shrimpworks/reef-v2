@@ -7,7 +7,6 @@ import io.grpc.ServerBuilder
 import io.grpc.ServerServiceDefinition
 import io.grpc.protobuf.ProtoUtils
 import io.grpc.stub.ServerCalls
-import io.grpc.stub.StreamObserver
 import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,9 +20,9 @@ import reef.contracts.orderexecution.v1.SubmitOrder
 import reef.contracts.orderexecution.v1.SubmitOrderResult
 import reef.contracts.orderexecution.v1.TimeInForce
 
-class EngineTransportTest {
+class GrpcEngineClientTest {
     @Test
-    fun grpcTransportCallsSubmitOrderOverGrpc() {
+    fun grpcEngineClientCallsSubmitOrderOverGrpc() {
         val capture = Capture()
         val server = buildSubmitServer(capture)
         server.start()
@@ -68,7 +67,7 @@ class EngineTransportTest {
     }
 
     @Test
-    fun grpcTransportUsesConfiguredDeadline() {
+    fun grpcEngineClientUsesConfiguredDeadline() {
         val server = buildHangingSubmitServer()
         server.start()
 
@@ -88,7 +87,7 @@ class EngineTransportTest {
     }
 
     @Test
-    fun grpcTransportRejectsInvalidEnumValuesBeforeCallingEngine() {
+    fun grpcEngineClientRejectsInvalidEnumValuesBeforeCallingEngine() {
         val capture = Capture()
         val server = buildSubmitServer(capture)
         server.start()
@@ -106,7 +105,7 @@ class EngineTransportTest {
     }
 
     @Test
-    fun grpcTransportMapsHiddenLimitOrdersToLimitProtoType() {
+    fun grpcEngineClientMapsHiddenLimitOrdersToLimitProtoType() {
         val capture = Capture()
         val server = buildSubmitServer(capture)
         server.start()
@@ -124,44 +123,17 @@ class EngineTransportTest {
     }
 
     @Test
-    fun grpcTransportClosesManagedChannel() {
+    fun grpcEngineClientClosesManagedChannel() {
         val gateway = GrpcEngineClient("localhost:1")
 
         gateway.close()
 
         assertTrue(gateway.isShutdown())
     }
-
-    @Test
-    fun grpcStreamTransportCallsSubmitOrderOverPersistentStream() {
-        val capture = Capture()
-        val server = buildSubmitStreamServer(capture)
-        server.start()
-
-        try {
-            val gateway = GrpcStreamEngineClient(
-                grpcTarget = "localhost:${server.port}",
-                laneCount = 1
-            )
-
-            val first = gateway.submitOrder(validSubmitCommand(commandId = "cmd-stream-1", orderId = "ord-stream-1"))
-            val second = gateway.submitOrder(validSubmitCommand(commandId = "cmd-stream-2", orderId = "ord-stream-2"))
-
-            assertEquals("localhost:${server.port}", gateway.target())
-            assertEquals(listOf("cmd-stream-1", "cmd-stream-2"), capture.requests.map { it.metadata.commandId })
-            assertEquals("eng-ord-stream-1", first.accepted!!.engineOrderId)
-            assertEquals("eng-ord-stream-2", second.accepted!!.engineOrderId)
-            gateway.close()
-            assertTrue(gateway.isShutdown())
-        } finally {
-            server.shutdownNow()
-        }
-    }
 }
 
 private class Capture {
     var request: SubmitOrder? = null
-    val requests = mutableListOf<SubmitOrder>()
 }
 
 private fun buildSubmitServer(capture: Capture): Server {
@@ -189,46 +161,6 @@ private fun buildSubmitServer(capture: Capture): Server {
 
             observer.onNext(response)
             observer.onCompleted()
-        })
-        .build()
-
-    return ServerBuilder.forPort(0).directExecutor().addService(service).build()
-}
-
-private fun buildSubmitStreamServer(capture: Capture): Server {
-    val method = MethodDescriptor.newBuilder<SubmitOrder, SubmitOrderResult>()
-        .setType(MethodDescriptor.MethodType.BIDI_STREAMING)
-        .setFullMethodName(MethodDescriptor.generateFullMethodName(SERVICE_NAME, "SubmitOrders"))
-        .setRequestMarshaller(ProtoUtils.marshaller(SubmitOrder.getDefaultInstance()))
-        .setResponseMarshaller(ProtoUtils.marshaller(SubmitOrderResult.getDefaultInstance()))
-        .build()
-
-    val service = ServerServiceDefinition.builder(SERVICE_NAME)
-        .addMethod(method, ServerCalls.asyncBidiStreamingCall { observer ->
-            object : StreamObserver<SubmitOrder> {
-                override fun onNext(request: SubmitOrder) {
-                    capture.requests.add(request)
-                    observer.onNext(
-                        SubmitOrderResult.newBuilder()
-                            .setAccepted(
-                                OrderAccepted.newBuilder()
-                                    .setEventId("evt-${request.orderId}")
-                                    .setOrderId(request.orderId)
-                                    .setEngineOrderId("eng-${request.orderId}")
-                                    .setOccurredAt("2026-03-14T18:00:01Z")
-                                    .build()
-                            )
-                            .build()
-                    )
-                }
-
-                override fun onError(t: Throwable) {
-                }
-
-                override fun onCompleted() {
-                    observer.onCompleted()
-                }
-            }
         })
         .build()
 

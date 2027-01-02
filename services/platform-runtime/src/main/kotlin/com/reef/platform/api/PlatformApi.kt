@@ -12,7 +12,6 @@ import com.reef.platform.domain.OwnOrderView
 import com.reef.platform.domain.PersistedOrder
 import com.reef.platform.domain.PublicTradeTapeEntry
 import com.reef.platform.domain.RuntimeEvent
-import com.reef.platform.domain.SubmitOrderCommand
 import com.reef.platform.domain.SubmitOrderResult
 import com.reef.platform.domain.SupportedIntradayBarIntervals
 import com.reef.platform.domain.TradeCreated
@@ -34,7 +33,6 @@ import java.time.Duration
 import java.time.Instant
 import java.time.format.DateTimeParseException
 import java.util.UUID
-import java.util.concurrent.CompletableFuture
 
 private const val MaxIntradayBarBuckets = 1_500L
 
@@ -80,19 +78,6 @@ class PlatformApi(
         }
         return HotPathMetrics.time("api.orderService.prepareSubmitOrder") {
             orderService.prepareSubmitOrder(command)
-        }
-    }
-
-    fun prepareSubmitOrderAsync(body: String): CompletableFuture<PersistableSubmitOutcome> {
-        val command = HotPathMetrics.time("api.parse.submitOrder") {
-            PlatformCommandParsers.submitOrder(body)
-        }
-        return prepareSubmitOrderAsync(command)
-    }
-
-    fun prepareSubmitOrderAsync(command: SubmitOrderCommand): CompletableFuture<PersistableSubmitOutcome> {
-        return HotPathMetrics.time("api.orderService.prepareSubmitOrderAsync") {
-            orderService.prepareSubmitOrderAsync(command)
         }
     }
 

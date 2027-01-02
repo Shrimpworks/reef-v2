@@ -17,7 +17,6 @@ import com.reef.platform.domain.RoleDefinition
 import com.reef.platform.domain.RuntimeEvent
 import com.reef.platform.domain.SubmitOrderCommand
 import com.reef.platform.domain.SubmitOrderResult
-import com.reef.platform.infrastructure.engine.AsyncSubmitEngineGateway
 import com.reef.platform.infrastructure.engine.EngineGateway
 import com.reef.platform.infrastructure.engine.defaultEngineGateway
 import com.reef.platform.infrastructure.config.RuntimeEnv
@@ -104,27 +103,6 @@ class OrderApplicationService(
             engineGateway.submitOrder(command)
         }
         return submitOutcomeFromResult(command, context.traceId, result)
-    }
-
-    fun prepareSubmitOrderAsync(command: SubmitOrderCommand): CompletableFuture<PersistableSubmitOutcome> {
-        val context = validatedSubmitContext(command)
-        if (context.outcome != null) {
-            return CompletableFuture.completedFuture(context.outcome)
-        }
-
-        val asyncGateway = engineGateway as? AsyncSubmitEngineGateway
-        if (asyncGateway == null) {
-            val result = HotPathMetrics.time("runtime.engine.submit") {
-                engineGateway.submitOrder(command)
-            }
-            return CompletableFuture.completedFuture(submitOutcomeFromResult(command, context.traceId, result))
-        }
-
-        val started = System.nanoTime()
-        return asyncGateway.submitOrderAsync(command).thenApply { result ->
-            HotPathMetrics.record("runtime.engine.submit", System.nanoTime() - started)
-            submitOutcomeFromResult(command, context.traceId, result)
-        }
     }
 
     private fun validatedSubmitContext(command: SubmitOrderCommand): ValidatedSubmitContext {

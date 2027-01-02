@@ -31,9 +31,8 @@ Current state includes:
 - scenario-scoped settlement facts, obligation, exception, ledger, proof, and score reads
 - reference data endpoints for instruments, participants, and accounts
 - query endpoints for orders, trades, events, and trace timelines
-- transport path to the Go matching engine over HTTP or gRPC
+- transport path to the Go matching engine over gRPC
 - unit-testable API and application layers
-- runtime-to-engine transport selection (`ENGINE_TRANSPORT=http|grpc|grpc-stream`)
 
 What an answer to an order, a cancel or a change means when commands go through the log (`stream-ack`):
 
@@ -81,12 +80,7 @@ Transport config:
 
 - `PLATFORM_HTTP_SERVER=jdk|netty` selects the runtime HTTP adapter (default `jdk`). The `netty` adapter is currently a measured hot-path adapter for submit/status/internal stats during no-DB ceiling tests.
 - `PLATFORM_NETTY_BOSS_THREADS=1`, `PLATFORM_NETTY_WORKER_THREADS=0`, `PLATFORM_NETTY_APPLICATION_THREADS`, and `PLATFORM_NETTY_APPLICATION_MAX_PENDING_TASKS=2048` tune the Netty adapter. `0` worker threads uses Netty's default event-loop sizing; blank application threads use a CPU-aware runtime default.
-- `ENGINE_TRANSPORT=grpc` (Docker dev default; real gRPC client path to matching-engine)
-- `ENGINE_TRANSPORT=grpc-stream` (experimental submit-order lane transport using persistent bidirectional gRPC streams; cancel/modify fall back to unary gRPC)
-- `ENGINE_TRANSPORT=http` (legacy HTTP client path, useful for A/B comparisons)
-- `ENGINE_GRPC_STREAM_LANES=16` and `ENGINE_GRPC_STREAM_QUEUE_CAPACITY=100000` tune the experimental stream transport lanes and per-lane in-flight capacity.
-- `MATCHING_ENGINE_BASE_URL` for HTTP transport (default `http://localhost:8081`)
-- `MATCHING_ENGINE_GRPC_TARGET` for gRPC transport target (default `localhost:9081`)
+- `MATCHING_ENGINE_GRPC_TARGET`: where matching is, for orders sent to it directly over gRPC (default `localhost:9081`)
 - `ENGINE_GRPC_DEADLINE_MS` for runtime-to-engine gRPC command deadlines (default `2000`)
 
 External boundary config:

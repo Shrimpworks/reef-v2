@@ -6,7 +6,7 @@ import com.reef.platform.application.settlement.PostgresSettlementFactStore
 import com.reef.platform.application.settlement.PostgresSettlementSqlNames
 import com.reef.platform.application.settlement.TradeSettlementObligationMaterializer
 import com.reef.platform.domain.*
-import com.reef.platform.infrastructure.engine.EngineClient
+import com.reef.platform.infrastructure.engine.GrpcEngineClient
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,14 +16,14 @@ class MatchingFactsReconciliationIntegrationTest {
     @Test
     fun realMatchingFactsSurviveDurableRetryAndSettlementReplay() {
         val url = TestDatabase.url
-        val engineUrl = TestDatabase.setting("MATCHING_ENGINE_URL_TEST")
+        val engine = GrpcEngineClient(TestDatabase.setting("MATCHING_ENGINE_GRPC_TARGET_TEST"))
         val key = UUID.randomUUID().toString().replace("-", "")
         val source = RuntimeDataSources.dataSource(url, TestDatabase.user,
             TestDatabase.password, "matching-reconcile-$key") as com.zaxxer.hikari.HikariDataSource
         source.use {
             val names = PostgresRuntimeSqlNames("matching_$key", "matching_auth_$key", "matching_admin_$key")
             val store = PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat)
-            val service = OrderApplicationService(EngineClient(engineUrl), store)
+            val service = OrderApplicationService(engine, store)
             service.createInstrument(Instrument("AAPL", "AAPL", "USD"))
             service.createRole(RoleDefinition("trader", listOf(Permission.ORDER_SUBMIT)))
             service.assignRole(ActorRoleBinding("actor", "trader"))
@@ -43,7 +43,7 @@ class MatchingFactsReconciliationIntegrationTest {
             assertEquals(2, result.executions.size)
             assertEquals(1, result.trades.size)
             assertEquals(result, service.submitOrder(ioc), "durable retry must preserve both maker and taker facts")
-            val restarted = OrderApplicationService(EngineClient(engineUrl), PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat))
+            val restarted = OrderApplicationService(engine, PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat))
             assertEquals(result, restarted.submitOrder(ioc), "restart must preserve exact matching result")
             assertEquals(result.trades, store.trades())
             assertEquals(result.executions.sortedBy { it.executionId }, (store.executionsForOrder("maker-$key") + store.executionsForOrder("ioc-$key")).sortedBy { it.executionId })

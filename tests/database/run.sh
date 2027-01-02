@@ -26,12 +26,12 @@ start_database "$database" "$port"
 
 (cd services/matching-engine && go build -o "$work/engine" ./cmd/matching-engine)
 engine_port="$(free_port)"
-MATCHING_ENGINE_ADDR="127.0.0.1:$engine_port" "$work/engine" >"$work/engine.log" 2>&1 &
+MATCHING_ENGINE_ENABLE_GRPC=1 MATCHING_ENGINE_GRPC_ADDR="127.0.0.1:$engine_port" MATCHING_ENGINE_ADDR="127.0.0.1:$(free_port)" "$work/engine" >"$work/engine.log" 2>&1 &
 engine=$!
 
 export RUNTIME_POSTGRES_JDBC_URL_TEST="jdbc:postgresql://127.0.0.1:$port/reef"
 export RUNTIME_POSTGRES_USER_TEST=reef RUNTIME_POSTGRES_PASSWORD_TEST=reef
-export MATCHING_ENGINE_URL_TEST="http://127.0.0.1:$engine_port"
+export MATCHING_ENGINE_GRPC_TARGET_TEST="127.0.0.1:$engine_port"
 export REEF_F02_CRASH_TEST_CONTAINER="$database" REEF_F02_CRASH_TEST_PORT="$port"
 
 echo "running the tests"
