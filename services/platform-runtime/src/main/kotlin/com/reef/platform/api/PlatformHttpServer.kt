@@ -2813,20 +2813,8 @@ fun boundedQueryLimit(raw: String, defaultValue: Int, max: Int = 500): Int {
 // defaultBoundary/defaultAdminHttpAuth (composition-root
 // wiring) live in PlatformHttpServerBootstrap.kt.
 
-fun JsonDocument.requiredLong(key: String): Long {
-    return string(key).toLongOrNull() ?: throw IllegalArgumentException("$key must be an integer")
-}
-
-fun JsonDocument.requiredInt(key: String): Int {
-    return string(key).toIntOrNull() ?: throw IllegalArgumentException("$key must be an integer")
-}
-
 fun JsonDocument.boolean(key: String): Boolean {
     return string(key).equals("true", ignoreCase = true)
-}
-
-fun JsonDocument.booleanOrDefault(key: String, fallback: Boolean): Boolean {
-    return if (has(key)) boolean(key) else fallback
 }
 
 data class ServerBoundaryDeps(

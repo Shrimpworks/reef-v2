@@ -263,10 +263,6 @@ class PlatformApi(
         return orderService.venueEventBatchCommandReference(commandId)
     }
 
-    fun submitOrderResponse(outcome: PersistableSubmitOutcome): String {
-        return toJson(outcome.result)
-    }
-
     fun cancelOrder(body: String): String {
         return toJson(orderService.cancelOrder(PlatformCommandParsers.cancelOrder(body)))
     }

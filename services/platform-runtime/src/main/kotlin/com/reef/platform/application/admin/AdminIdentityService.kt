@@ -149,10 +149,6 @@ class AdminIdentityService(
 
     fun user(reefUserId: String): AdminUser? = store.userByReefUserId(reefUserId)
 
-    fun recordControlPlaneAudit(actorId: String, eventType: String, targetType: String, targetId: String, detail: String) {
-        audit(actorId, eventType, targetType, targetId, detail)
-    }
-
     private fun seedBaselineRoles() {
         val createdAt = now()
         BaselineRoles.forEach { (roleId, description) ->

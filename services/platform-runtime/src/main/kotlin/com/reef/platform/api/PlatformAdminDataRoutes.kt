@@ -113,18 +113,6 @@ internal class PlatformAdminDataRoutes(
             methodNotAllowedResponse()
         }
     }
-
-    private fun getOrPost(
-        method: String,
-        getResponse: () -> PlatformHotPathResponse,
-        postResponse: () -> PlatformHotPathResponse
-    ): PlatformHotPathResponse {
-        return when (method) {
-            "GET" -> getResponse()
-            "POST" -> postResponse()
-            else -> methodNotAllowedResponse()
-        }
-    }
 }
 
 fun methodNotAllowedResponse(): PlatformHotPathResponse {

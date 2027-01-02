@@ -4,7 +4,6 @@ import java.util.concurrent.CompletionException
 import java.util.concurrent.ExecutionException
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -39,32 +38,6 @@ class PlatformHttpServerHelpersTest {
     fun rootMessageFallsBackToUnknownWhenMessageIsNull() {
         val wrapped = CompletionException(ExecutionException(IllegalStateException()))
         assertEquals("unknown", rootMessage(wrapped))
-    }
-
-    @Test
-    fun requiredLongParsesValidInteger() {
-        val doc = JsonCodec.parseObject("""{"quantity":"42"}""")
-        assertEquals(42L, doc.requiredLong("quantity"))
-    }
-
-    @Test
-    fun requiredLongThrowsOnMissingOrInvalidValue() {
-        val doc = JsonCodec.parseObject("""{"quantity":"not-a-number"}""")
-        assertFailsWith<IllegalArgumentException> { doc.requiredLong("quantity") }
-        assertFailsWith<IllegalArgumentException> { doc.requiredLong("missing") }
-    }
-
-    @Test
-    fun requiredIntParsesValidInteger() {
-        val doc = JsonCodec.parseObject("""{"count":"7"}""")
-        assertEquals(7, doc.requiredInt("count"))
-    }
-
-    @Test
-    fun requiredIntThrowsOnMissingOrInvalidValue() {
-        val doc = JsonCodec.parseObject("""{"count":"nope"}""")
-        assertFailsWith<IllegalArgumentException> { doc.requiredInt("count") }
-        assertFailsWith<IllegalArgumentException> { doc.requiredInt("missing") }
     }
 
     @Test

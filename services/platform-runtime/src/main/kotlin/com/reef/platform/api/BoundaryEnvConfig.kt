@@ -204,27 +204,6 @@ fun defaultBoundaryHooks(
     )
 }
 
-fun defaultAccountRiskControlStore(): AccountRiskControlStore {
-    return PostgresAccountRiskCheck(
-        dataSource = runtimeDbDataSourceFromEnv("account-risk-admin"),
-        cacheTtlMillis = 0L
-    )
-}
-
-fun defaultCommandCircuitBreakerStore(): CommandCircuitBreakerStore {
-    return PostgresCommandCircuitBreakerStore(
-        dataSource = runtimeDbDataSourceFromEnv("command-circuit-breaker-admin"),
-        cacheTtlMillis = 0L
-    )
-}
-
-fun defaultInstrumentPriceCollarStore(): InstrumentPriceCollarStore {
-    return PostgresInstrumentPriceCollarStore(
-        dataSource = runtimeDbDataSourceFromEnv("instrument-price-collar-admin"),
-        cacheTtlMillis = 0L
-    )
-}
-
 internal fun parseStaticTokens(raw: String?): Map<String, String> {
     return parseStaticTokenClientConfigs(raw).mapValues { (_, config) -> config.token }
 }
