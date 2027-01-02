@@ -191,12 +191,9 @@ CREATE TABLE runtime.canonical_venue_event_batches (
   payload_json     JSONB NOT NULL,
   created_at       TEXT NOT NULL,
   materialized_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-  created_at_ts    TIMESTAMPTZ,
   CONSTRAINT canonical_venue_event_batches_event_stream_batch_id_key UNIQUE (event_stream, batch_id),
   CONSTRAINT canonical_venue_event_batches_event_stream_partition_id_fir_key UNIQUE (event_stream, partition_id, first_sequence, last_sequence)
 );
-CREATE INDEX idx_canonical_venue_event_batches_created_typed
-  ON runtime.canonical_venue_event_batches (created_at_ts, event_stream, batch_id) WHERE created_at_ts IS NOT NULL;
 CREATE INDEX idx_canonical_venue_event_batches_partition_seq
   ON runtime.canonical_venue_event_batches (partition_id, first_sequence, last_sequence);
 
@@ -219,13 +216,9 @@ CREATE TABLE runtime.canonical_command_outcomes (
   reject_code     TEXT NOT NULL,
   result_payload  JSONB NOT NULL DEFAULT '{}'::jsonb,
   materialized_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  occurred_at_ts  TIMESTAMPTZ,
   PRIMARY KEY (command_id),
   CONSTRAINT canonical_command_outcomes_event_stream_batch_id_stream_sequenc UNIQUE (event_stream, batch_id, stream_sequence)
 );
-CREATE INDEX idx_canonical_command_outcomes_occurred_typed
-  ON runtime.canonical_command_outcomes (occurred_at_ts, partition_id, stream_sequence)
-  WHERE occurred_at_ts IS NOT NULL;
 CREATE UNIQUE INDEX idx_canonical_command_outcomes_partition_seq
   ON runtime.canonical_command_outcomes (partition_id, stream_sequence) INCLUDE (command_type);
 

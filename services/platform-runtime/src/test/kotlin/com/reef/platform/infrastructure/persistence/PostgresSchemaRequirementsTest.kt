@@ -152,7 +152,6 @@ class PostgresSchemaRequirementsTest {
                 "runtime.canonical_venue_event_batches.batch_id:text",
                 "runtime.canonical_venue_event_batches.payload_checksum:text",
                 "runtime.canonical_venue_event_batches.payload_json:jsonb",
-                "runtime.canonical_venue_event_batches.created_at_ts:timestamp with time zone"
             ),
             requirements.columns
                 .filter { it.table.qualifiedName == "runtime.canonical_venue_event_batches" }
@@ -164,7 +163,6 @@ class PostgresSchemaRequirementsTest {
                 "runtime.canonical_command_outcomes.command_id:text",
                 "runtime.canonical_command_outcomes.stream_sequence:bigint",
                 "runtime.canonical_command_outcomes.result_payload:jsonb",
-                "runtime.canonical_command_outcomes.occurred_at_ts:timestamp with time zone"
             ),
             requirements.columns
                 .filter { it.table.qualifiedName == "runtime.canonical_command_outcomes" }

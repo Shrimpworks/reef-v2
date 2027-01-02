@@ -48,7 +48,6 @@ CREATE TABLE boundary.stream_command_intake (
   PRIMARY KEY (scope, idempotency_key),
   CONSTRAINT stream_command_intake_command_id_key UNIQUE (command_id)
 );
-CREATE INDEX idx_stream_command_intake_command_id ON boundary.stream_command_intake (command_id);
 
 CREATE TABLE boundary.account_risk_controls (
   scope_type         TEXT NOT NULL,
