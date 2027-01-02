@@ -18,27 +18,20 @@ class PostgresDirtyProjectionConcurrencyIntegrationTest {
         val user = TestDatabase.user
         val password = TestDatabase.password
         val source = RuntimeDataSources.dataSource(url, user, password, "dirty-tuple-${UUID.randomUUID()}")
-        val schema = "dirty_tuple_${UUID.randomUUID().toString().replace("-", "")}"
-        val names = PostgresRuntimeSqlNames(runtimeSchema = schema)
+        val names = PostgresRuntimeSqlNames()
         try {
-            PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat)
             source.connection.use { connection ->
-                connection.exec("CREATE TABLE IF NOT EXISTS ${names.orderLifecycleDirty}(order_id TEXT PRIMARY KEY, dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
-                connection.exec("CREATE TABLE IF NOT EXISTS ${names.marketDataSnapshotDirty}(instrument_id TEXT PRIMARY KEY, dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
-                listOf("runtime_reject_execution_replay_conflict", "runtime_reject_submit_result_replay_conflict", "runtime_reject_trade_replay_conflict", "runtime_persist_submit_outcome_status_stage", "runtime_project_order_lifecycle_state")
-                    .forEach { name -> connection.exec(connection.installedFunction(name).replace("runtime.", "$schema.")) }
                 connection.exec("INSERT INTO ${names.orders}(order_id,engine_order_id,instrument_id,participant_id,account_id,side,order_type,quantity_units,limit_price,currency,time_in_force,accepted_at) VALUES ('order','engine','instrument','participant','account','BUY','LIMIT','10','12','USD','GTC','2026-09-24T00:00:00Z')")
                 connection.exec("INSERT INTO ${names.orderLifecycleDirty}(order_id, dirtied_at) VALUES ('order', '2026-09-23T00:00:00Z')")
                 connection.exec("INSERT INTO ${names.marketDataSnapshotDirty}(instrument_id, dirtied_at) VALUES ('instrument', '2026-09-23T00:00:00Z')")
                 val lifecycleBefore = connection.markerTuple(names.orderLifecycleDirty)
                 val marketBefore = connection.markerTuple(names.marketDataSnapshotDirty)
-                assertEquals(1L, connection.scalar("SELECT $schema.runtime_persist_submit_outcome_status_stage(${payload()}::jsonb)"))
+                assertEquals(1L, connection.scalar("SELECT runtime.runtime_persist_submit_outcome_status_stage(${payload()}::jsonb)"))
                 assertEquals(lifecycleBefore, connection.markerTuple(names.orderLifecycleDirty), "conflicting lifecycle dirt must lock without rewriting tuple")
-                assertEquals(1L, connection.scalar("SELECT $schema.runtime_project_order_lifecycle_state(500)"))
+                assertEquals(1L, connection.scalar("SELECT runtime.runtime_project_order_lifecycle_state(500)"))
                 assertEquals(marketBefore, connection.markerTuple(names.marketDataSnapshotDirty), "conflicting market dirt must lock without rewriting tuple")
             }
         } finally {
-            source.connection.use { it.exec("DROP SCHEMA IF EXISTS $schema CASCADE") }
             (source as? AutoCloseable)?.close()
         }
     }
@@ -60,30 +53,25 @@ class PostgresDirtyProjectionConcurrencyIntegrationTest {
         val user = TestDatabase.user
         val password = TestDatabase.password
         val source = RuntimeDataSources.dataSource(url, user, password, "dirty-race-${UUID.randomUUID()}")
-        val schema = "dirty_race_${UUID.randomUUID().toString().replace("-", "")}"
-        val names = PostgresRuntimeSqlNames(runtimeSchema = schema)
+        val names = PostgresRuntimeSqlNames()
         val executor = Executors.newFixedThreadPool(2)
         val key = UUID.randomUUID().mostSignificantBits
         try {
-            val persistence = PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat)
+            val persistence = PostgresRuntimePersistence(source, names)
             source.connection.use { observer ->
-                observer.exec("CREATE TABLE IF NOT EXISTS ${names.orderLifecycleDirty}(order_id TEXT PRIMARY KEY, dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
-                observer.exec("CREATE TABLE IF NOT EXISTS ${names.marketDataSnapshotDirty}(instrument_id TEXT PRIMARY KEY, dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
-                val functionNames = listOf("runtime_reject_execution_replay_conflict", "runtime_reject_submit_result_replay_conflict", "runtime_reject_trade_replay_conflict", "runtime_persist_submit_outcome_status_stage", "runtime_project_order_lifecycle_state", "runtime_project_market_data_snapshots")
-                functionNames.forEach { name -> observer.exec(observer.installedFunction(name).replace("runtime.", "$schema.")) }
-                assertEquals(1L, observer.scalar("SELECT count(*) FROM pg_proc WHERE oid='$schema.runtime_project_order_lifecycle_state(integer)'::regprocedure AND 'plan_cache_mode=force_custom_plan'=ANY(proconfig)"))
+                assertEquals(1L, observer.scalar("SELECT count(*) FROM pg_proc WHERE oid='runtime.runtime_project_order_lifecycle_state(integer)'::regprocedure AND 'plan_cache_mode=force_custom_plan'=ANY(proconfig)"))
                 observer.exec("SET plan_cache_mode='force_generic_plan'")
                 observer.exec("INSERT INTO ${names.orders}(order_id,engine_order_id,instrument_id,participant_id,account_id,side,order_type,quantity_units,limit_price,currency,time_in_force,accepted_at) VALUES ('order','engine','instrument','participant','account','BUY','LIMIT','10','12','USD','GTC','2026-09-24T00:00:00Z')")
                 observer.exec("INSERT INTO ${names.orderLifecycleDirty}(order_id) VALUES ('order')")
-                assertEquals(1L, observer.scalar("SELECT $schema.runtime_project_order_lifecycle_state(500)"))
+                assertEquals(1L, observer.scalar("SELECT runtime.runtime_project_order_lifecycle_state(500)"))
                 assertEquals(1L, observer.scalar("SELECT (current_setting('plan_cache_mode')='force_generic_plan')::integer"), "function-scoped planning must restore caller setting")
                 if (!market) observer.exec("INSERT INTO ${names.orderLifecycleDirty}(order_id) VALUES ('order')")
                 val dirty = if (market) names.marketDataSnapshotDirty else names.orderLifecycleDirty
                 val function = if (market) "runtime_project_market_data_snapshots" else "runtime_project_order_lifecycle_state"
-                val projectSql = if (market) "SELECT $schema.$function('market','source',0,0,500)" else "SELECT $schema.$function(500)"
+                val projectSql = if (market) "SELECT runtime.$function('market','source',0,0,500)" else "SELECT runtime.$function(500)"
                 if (beforeClaim) {
                     observer.exec("""
-                        CREATE FUNCTION $schema.claim_barrier() RETURNS INTEGER LANGUAGE plpgsql VOLATILE AS ${'$'}${'$'}
+                        CREATE FUNCTION runtime.claim_barrier() RETURNS INTEGER LANGUAGE plpgsql VOLATILE AS ${'$'}${'$'}
                         BEGIN
                           PERFORM pg_advisory_lock($key);
                           PERFORM pg_advisory_unlock($key);
@@ -95,10 +83,10 @@ class PostgresDirtyProjectionConcurrencyIntegrationTest {
                     assertEquals(1, Regex("LIMIT effective_batch_size").findAll(original).count(), "instrument exactly the bounded claim, not recompute SQL")
                     // OFFSET 0 changes no rows. Its expression is evaluated before claim row locks,
                     // after this SQL statement's MVCC snapshot has been established.
-                    observer.exec(original.replace("LIMIT effective_batch_size", "LIMIT effective_batch_size OFFSET $schema.claim_barrier()").replace("runtime.", "$schema."))
+                    observer.exec(original.replace("LIMIT effective_batch_size", "LIMIT effective_batch_size OFFSET runtime.claim_barrier()"))
                 } else {
                     observer.exec("""
-                        CREATE FUNCTION $schema.delete_barrier() RETURNS trigger LANGUAGE plpgsql AS ${'$'}${'$'}
+                        CREATE FUNCTION runtime.delete_barrier() RETURNS trigger LANGUAGE plpgsql AS ${'$'}${'$'}
                         BEGIN
                           PERFORM pg_advisory_lock($key);
                           PERFORM pg_advisory_unlock($key);
@@ -106,7 +94,7 @@ class PostgresDirtyProjectionConcurrencyIntegrationTest {
                         END;
                         ${'$'}${'$'}
                     """.trimIndent())
-                    observer.exec("CREATE TRIGGER pause_delete BEFORE DELETE ON $dirty FOR EACH ROW EXECUTE FUNCTION $schema.delete_barrier()")
+                    observer.exec("CREATE TRIGGER pause_delete BEFORE DELETE ON $dirty FOR EACH ROW EXECUTE FUNCTION runtime.delete_barrier()")
                 }
                 source.connection.use { blocker ->
                     blocker.exec("SELECT pg_advisory_lock($key)")
@@ -124,8 +112,8 @@ class PostgresDirtyProjectionConcurrencyIntegrationTest {
                                 val producing = executor.submit<Long> {
                                     producer.autoCommit = false
                                     try {
-                                        val count = producer.scalar("SELECT $schema.runtime_persist_submit_outcome_status_stage(${payload()}::jsonb)")
-                                        if (market) producer.scalar("SELECT $schema.runtime_project_order_lifecycle_state(500)")
+                                        val count = producer.scalar("SELECT runtime.runtime_persist_submit_outcome_status_stage(${payload()}::jsonb)")
+                                        if (market) producer.scalar("SELECT runtime.runtime_project_order_lifecycle_state(500)")
                                         producer.commit()
                                         count
                                     } catch (ex: Exception) {
@@ -165,7 +153,6 @@ class PostgresDirtyProjectionConcurrencyIntegrationTest {
         } finally {
             executor.shutdownNow()
             executor.awaitTermination(20, TimeUnit.SECONDS)
-            source.connection.use { it.exec("DROP SCHEMA IF EXISTS $schema CASCADE") }
             (source as? AutoCloseable)?.close()
         }
     }

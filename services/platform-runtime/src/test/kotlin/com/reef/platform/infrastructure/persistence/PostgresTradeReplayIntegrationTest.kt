@@ -18,7 +18,7 @@ class PostgresTradeReplayIntegrationTest {
         val password = TestDatabase.password
         val source = RuntimeDataSources.dataSource(url, user, password, "direct-trade-replay-${UUID.randomUUID()}")
         val eventId = UUID.randomUUID().toString()
-        val persistence = PostgresRuntimePersistence(source, bootstrapMode = PostgresBootstrapMode.Compat)
+        val persistence = PostgresRuntimePersistence(source)
         val original = TradeCreated(
             eventId = eventId,
             tradeId = "trade-$eventId",

@@ -2,12 +2,10 @@ package com.reef.platform.infrastructure.persistence
 
 data class PostgresRuntimeSqlNames(
     private val runtimeSchema: String = "runtime",
-    private val authSchema: String = "auth",
-    private val adminSchema: String = "admin"
+    private val authSchema: String = "auth"
 ) {
     val runtimeSchemaName = schemaOrDefault(runtimeSchema, "runtime")
     val authSchemaName = schemaOrDefault(authSchema, "auth")
-    val adminSchemaName = schemaOrDefault(adminSchema, "admin")
 
     val referenceInstruments = qualify(runtimeSchemaName, "reference_instruments")
     val referenceParticipants = qualify(runtimeSchemaName, "reference_participants")

@@ -1,15 +1,13 @@
 package com.reef.platform.api
 
 import com.reef.platform.TestDatabase
-import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.RuntimeDataSources
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** What the risk checks write down, read back column by column, in both ways the tables can come about. */
+/** What the risk checks write down, read back column by column. */
 class PostgresRiskRecordsTest {
     private val source by lazy { RuntimeDataSources.dataSource(TestDatabase.url, TestDatabase.user, TestDatabase.password, "public") }
-    private val modes = mapOf("boundary" to PostgresBootstrapMode.Validate, "fresh_boundary" to PostgresBootstrapMode.Compat)
 
     // Every field has its own value, so two that are swapped show up.
     private val request = AccountRiskCheckRequest(
@@ -50,44 +48,40 @@ class PostgresRiskRecordsTest {
 
     @Test
     fun aRefusedOrderIsWrittenDownAsItWas() {
-        modes.forEach { (schema, mode) ->
-            val risk = PostgresAccountRiskCheck(source, PostgresBoundarySqlNames(schema), mode, cacheTtlMillis = 0)
-            assertEquals(AccountRiskDecision.ALLOW, risk.evaluate(request).decision)
-            risk.upsertControl("ACCOUNT", "account-1", AccountRiskDecision.ALLOW, "", "100", "", "USD")
-            assertEquals("ACCOUNT_RISK_MAX_QUANTITY_EXCEEDED", risk.evaluate(request).code)
+        val risk = PostgresAccountRiskCheck(source, cacheTtlMillis = 0)
+        assertEquals(AccountRiskDecision.ALLOW, risk.evaluate(request).decision)
+        risk.upsertControl("ACCOUNT", "account-1", AccountRiskDecision.ALLOW, "", "100", "", "USD")
+        assertEquals("ACCOUNT_RISK_MAX_QUANTITY_EXCEEDED", risk.evaluate(request).code)
 
-            val outcome = mapOf(
-                "decision" to "REJECT",
-                "code" to "ACCOUNT_RISK_MAX_QUANTITY_EXCEEDED",
-                "message" to "max quantity exceeded for ACCOUNT:account-1: 101 > 100"
+        val outcome = mapOf(
+            "decision" to "REJECT",
+            "code" to "ACCOUNT_RISK_MAX_QUANTITY_EXCEEDED",
+            "message" to "max quantity exceeded for ACCOUNT:account-1: 101 > 100"
+        )
+        assertEquals(requestColumns + outcome, onlyRow("boundary.account_risk_decisions", "decision_id", "decided_at"))
+        val read = risk.recentDecisions(10).single()
+        assertEquals(
+            listOf("command-1", "actor-1", "participant-1", "account-1", "session-1", "AAPL", "order-1", "101", "150250000000", "USD"),
+            listOf(
+                read.commandId, read.actorId, read.participantId, read.accountId, read.venueSessionId,
+                read.instrumentId, read.orderId, read.quantityUnits, read.limitPrice, read.currency
             )
-            assertEquals(requestColumns + outcome, onlyRow("$schema.account_risk_decisions", "decision_id", "decided_at"), schema)
-            val read = risk.recentDecisions(10).single()
-            assertEquals(
-                listOf("command-1", "actor-1", "participant-1", "account-1", "session-1", "AAPL", "order-1", "101", "150250000000", "USD"),
-                listOf(
-                    read.commandId, read.actorId, read.participantId, read.accountId, read.venueSessionId,
-                    read.instrumentId, read.orderId, read.quantityUnits, read.limitPrice, read.currency
-                )
-            )
+        )
 
-            for (decision in listOf(AccountRiskDecision.REJECT, AccountRiskDecision.BACKPRESSURE, AccountRiskDecision.ALLOW)) {
-                risk.upsertControl("ACCOUNT", "account-1", decision, "by hand")
-                assertEquals(decision, risk.evaluate(request).decision)
-            }
+        for (decision in listOf(AccountRiskDecision.REJECT, AccountRiskDecision.BACKPRESSURE, AccountRiskDecision.ALLOW)) {
+            risk.upsertControl("ACCOUNT", "account-1", decision, "by hand")
+            assertEquals(decision, risk.evaluate(request).decision)
         }
     }
 
     @Test
     fun aRejectionIsWrittenDownAsItWas() {
-        modes.forEach { (schema, mode) ->
-            PostgresBoundaryRejectionLog(source, PostgresBoundarySqlNames(schema), mode)
-                .recordRejection("authorization", "ACTOR", "actor-1", request, BoundaryError(403, "AUTHORIZATION_ERROR", "no permission"))
-            val outcome = mapOf(
-                "guardrail_type" to "authorization", "scope_type" to "ACTOR", "scope_id" to "actor-1",
-                "status" to "403", "code" to "AUTHORIZATION_ERROR", "message" to "no permission"
-            )
-            assertEquals(requestColumns + outcome, onlyRow("$schema.boundary_rejections", "rejection_id", "rejected_at"), schema)
-        }
+        PostgresBoundaryRejectionLog(source)
+            .recordRejection("authorization", "ACTOR", "actor-1", request, BoundaryError(403, "AUTHORIZATION_ERROR", "no permission"))
+        val outcome = mapOf(
+            "guardrail_type" to "authorization", "scope_type" to "ACTOR", "scope_id" to "actor-1",
+            "status" to "403", "code" to "AUTHORIZATION_ERROR", "message" to "no permission"
+        )
+        assertEquals(requestColumns + outcome, onlyRow("boundary.boundary_rejections", "rejection_id", "rejected_at"))
     }
 }

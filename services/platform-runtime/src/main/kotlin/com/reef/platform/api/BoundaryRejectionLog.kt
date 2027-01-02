@@ -1,6 +1,5 @@
 package com.reef.platform.api
 
-import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.PostgresSchemaRequirements
 import com.reef.platform.infrastructure.persistence.PostgresSchemaValidator
 import java.util.UUID
@@ -8,58 +7,14 @@ import javax.sql.DataSource
 
 class PostgresBoundaryRejectionLog(
     private val dataSource: DataSource,
-    private val names: PostgresBoundarySqlNames = PostgresBoundarySqlNames(),
-    private val bootstrapMode: PostgresBootstrapMode = PostgresBootstrapMode.fromEnv()
+    private val names: PostgresBoundarySqlNames = PostgresBoundarySqlNames()
 ) : BoundaryRejectionLog {
     init {
         connection().use { conn ->
-            if (bootstrapMode == PostgresBootstrapMode.Validate) {
-                PostgresSchemaValidator.validate(
-                    conn,
-                    PostgresSchemaRequirements.boundaryRejections(names.boundaryRejections)
-                )
-                return@use
-            }
-            conn.createStatement().use { stmt ->
-                stmt.execute("CREATE SCHEMA IF NOT EXISTS ${names.schemaName}")
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.boundaryRejections} (
-                      rejection_id TEXT NOT NULL PRIMARY KEY,
-                      rejected_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                      guardrail_type TEXT NOT NULL,
-                      scope_type TEXT NOT NULL DEFAULT '',
-                      scope_id TEXT NOT NULL DEFAULT '',
-                      status INTEGER NOT NULL,
-                      code TEXT NOT NULL,
-                      message TEXT NOT NULL,
-                      client_id TEXT NOT NULL,
-                      route TEXT NOT NULL,
-                      command_type TEXT NOT NULL,
-                      command_id TEXT NOT NULL,
-                      idempotency_key TEXT NOT NULL,
-                      correlation_id TEXT NOT NULL,
-                      actor_id TEXT NOT NULL,
-                      participant_id TEXT NOT NULL,
-                      account_id TEXT NOT NULL,
-                      run_id TEXT NOT NULL,
-                      venue_session_id TEXT NOT NULL,
-                      instrument_id TEXT NOT NULL,
-                      order_id TEXT NOT NULL,
-                      quantity_units TEXT NOT NULL DEFAULT '',
-                      limit_price TEXT NOT NULL DEFAULT '',
-                      currency TEXT NOT NULL DEFAULT '',
-                      payload_hash TEXT NOT NULL
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute(
-                    """
-                    CREATE INDEX IF NOT EXISTS idx_boundary_rejections_guardrail_time
-                      ON ${names.boundaryRejections}(guardrail_type, rejected_at DESC)
-                    """.trimIndent()
-                )
-            }
+            PostgresSchemaValidator.validate(
+                conn,
+                PostgresSchemaRequirements.boundaryRejections(names.boundaryRejections)
+            )
         }
     }
 

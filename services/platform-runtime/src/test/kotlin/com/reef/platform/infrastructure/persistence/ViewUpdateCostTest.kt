@@ -47,18 +47,6 @@ class ViewUpdateCostTest {
         assertEquals(5000, c.value("SELECT COUNT(*) FROM runtime.order_lifecycle_state WHERE run_id = '$tag' AND status = 'PARTIALLY_FILLED' AND remaining_quantity_units = '6'"))
     }
 
-    @Test
-    fun aServiceThatInstallsItsOwnTablesKeepsTheseFunctions() {
-        val definition = "SELECT md5(pg_get_functiondef('runtime.runtime_project_order_lifecycle_state(integer)'::regprocedure))"
-        val source = database()
-        val migrated = source.connection.use { c -> c.text(definition) }
-
-        PostgresRuntimePersistence(source, bootstrapMode = PostgresBootstrapMode.Compat)
-
-        assertEquals(migrated, source.connection.use { c -> c.text(definition) })
-        (source as? AutoCloseable)?.close()
-    }
-
     private val tag = UUID.randomUUID().toString().take(8)
 
     /** Everything happens in one transaction, which is taken back. */

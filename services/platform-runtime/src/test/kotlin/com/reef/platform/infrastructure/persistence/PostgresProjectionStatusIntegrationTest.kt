@@ -1,10 +1,7 @@
 package com.reef.platform.infrastructure.persistence
 
 import com.reef.platform.TestDatabase
-import java.nio.file.Files
-import java.nio.file.Path
 import java.sql.Connection
-import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
@@ -18,24 +15,22 @@ class PostgresProjectionStatusIntegrationTest {
         val password = TestDatabase.password
         val canonical = RuntimeDataSources.dataSource(url, user, password, "status-canonical")
         val projection = RuntimeDataSources.dataSource(url, user, password, "status-projection")
-        val schema = "status_${UUID.randomUUID().toString().replace("-", "")}"
         try {
-            val api = PostgresRuntimePersistence(canonical, PostgresRuntimeSqlNames(runtimeSchema = schema), PostgresBootstrapMode.Compat, projection)
-            val sameStore = PostgresRuntimePersistence(canonical, PostgresRuntimeSqlNames(runtimeSchema = schema), PostgresBootstrapMode.Compat)
+            val api = PostgresRuntimePersistence(canonical, projectionDataSource = projection)
+            val sameStore = PostgresRuntimePersistence(canonical)
             canonical.connection.use { c ->
-                c.exec(Files.readString(Path.of("../../scripts/dev/db/migrations/runtime/0058_canonical_status_covering_index.sql")).replace("runtime.", "$schema."))
                 c.createStatement().use { statement ->
-                    statement.executeQuery("SELECT indnkeyatts,indnatts FROM pg_index WHERE indexrelid='$schema.idx_canonical_command_outcomes_partition_seq'::regclass").use { rows ->
+                    statement.executeQuery("SELECT indnkeyatts,indnatts FROM pg_index WHERE indexrelid='runtime.idx_canonical_command_outcomes_partition_seq'::regclass").use { rows ->
                         rows.next()
                         assertEquals(2, rows.getInt(1))
                         assertEquals(3, rows.getInt(2))
                     }
                 }
-                c.exec("INSERT INTO $schema.projection_watermarks(projection_name,partition_id,last_partition_seq,last_error) VALUES ('source',0,10,''),('source',4,99,''),('source',-1,0,'failed')")
+                c.exec("INSERT INTO runtime.projection_watermarks(projection_name,partition_id,last_partition_seq,last_error) VALUES ('source',0,10,''),('source',4,99,''),('source',-1,0,'failed')")
                 for ((partition, sequence, type) in listOf(Triple(0,10,"SubmitOrder"), Triple(0,30,"CancelOrder"), Triple(0,90,"Other"), Triple(7,5,"ModifyOrder"), Triple(7,40,"SubmitOrder"), Triple(9,8,"Other"))) {
-                    c.exec("INSERT INTO $schema.canonical_command_outcomes(command_id,batch_id,shard_id,partition_id,command_stream,event_stream,stream_sequence,delivered_count,command_type,payload_hash,instrument_id,order_id,result_status,reject_code) VALUES ('$partition-$sequence','$partition','shard',$partition,'commands','events',$sequence,1,'$type','hash','instrument','order','ACCEPTED','')")
+                    c.exec("INSERT INTO runtime.canonical_command_outcomes(command_id,batch_id,shard_id,partition_id,command_stream,event_stream,stream_sequence,delivered_count,command_type,payload_hash,instrument_id,order_id,result_status,reject_code) VALUES ('$partition-$sequence','$partition','shard',$partition,'commands','events',$sequence,1,'$type','hash','instrument','order','ACCEPTED','')")
                 }
-                c.exec("INSERT INTO $schema.submit_results(command_id,result_type,event_id,order_id,engine_order_id,code,reason,occurred_at) VALUES ('one','ACCEPTED','','','','','',''),('two','ACCEPTED','','','','','','')")
+                c.exec("INSERT INTO runtime.submit_results(command_id,result_type,event_id,order_id,engine_order_id,code,reason,occurred_at) VALUES ('one','ACCEPTED','','','','','',''),('two','ACCEPTED','','','','','','')")
             }
             val status = api.projectionStatus("source", source = "venue-event-batch")
             assertEquals(2, status.projectedCount)
@@ -68,7 +63,7 @@ class PostgresProjectionStatusIntegrationTest {
             }
             canonical.connection.use { blocker ->
                 blocker.autoCommit = false
-                blocker.exec("LOCK TABLE $schema.submit_results IN ACCESS EXCLUSIVE MODE")
+                blocker.exec("LOCK TABLE runtime.submit_results IN ACCESS EXCLUSIVE MODE")
                 val executor = Executors.newSingleThreadExecutor()
                 try {
                     for (persistence in listOf(api, sameStore)) {
@@ -95,7 +90,6 @@ class PostgresProjectionStatusIntegrationTest {
                 }
             }
         } finally {
-            canonical.connection.use { it.exec("DROP SCHEMA IF EXISTS $schema CASCADE") }
             (projection as? AutoCloseable)?.close()
             (canonical as? AutoCloseable)?.close()
         }

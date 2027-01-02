@@ -53,7 +53,7 @@ class PostgresRuntimeSqlNamesTest {
 
     @Test
     fun blankSchemaNamesFallBackToDefaultSchemas() {
-        val names = PostgresRuntimeSqlNames(runtimeSchema = "", authSchema = "", adminSchema = "")
+        val names = PostgresRuntimeSqlNames(runtimeSchema = "", authSchema = "")
 
         listOf(
             names.orders,
@@ -74,7 +74,7 @@ class PostgresRuntimeSqlNamesTest {
             PostgresRuntimeSqlNames(runtimeSchema = "runtime", authSchema = "auth.actor_roles")
         }
         assertFailsWith<IllegalArgumentException> {
-            PostgresRuntimeSqlNames(runtimeSchema = "runtime", authSchema = "auth", adminSchema = "admin.policy")
+            PostgresRuntimeSqlNames(runtimeSchema = "runtime", authSchema = "auth.policy")
         }
     }
 }

@@ -12,7 +12,6 @@ class PostgresRunOrderIdentityMigrationIntegrationTest {
     @Test
     fun externalCanonicalHistoryRebuildsFreshStoreWithoutRewritingLegacyFacts() {
         val legacySchema = "legacy_projection_${UUID.randomUUID().toString().replace("-", "")}"
-        val freshSchema = "fresh_projection_${UUID.randomUUID().toString().replace("-", "")}"
         val source = RuntimeDataSources.dataSource(
             TestDatabase.url,
             TestDatabase.user,
@@ -51,7 +50,7 @@ class PostgresRunOrderIdentityMigrationIntegrationTest {
                 }
                 kotlin.test.assertContains(conflict.message.orEmpty(), "replay conflict")
             }
-            val fresh = PostgresRuntimePersistence(source, PostgresRuntimeSqlNames(runtimeSchema = freshSchema), PostgresBootstrapMode.Compat)
+            val fresh = PostgresRuntimePersistence(source)
             // Retained canonical snapshots carry proven scope; legacy projection rows are never copied.
             fresh.appendCanonicalSubmitOutcomes(retainedOutcomes.mapIndexed { index, outcome ->
                 CanonicalSubmitOutcome(
@@ -80,7 +79,7 @@ class PostgresRunOrderIdentityMigrationIntegrationTest {
                 }
             }
         } finally {
-            source.connection.use { connection -> connection.createStatement().use { it.execute("DROP SCHEMA IF EXISTS $legacySchema CASCADE; DROP SCHEMA IF EXISTS $freshSchema CASCADE") } }
+            source.connection.use { connection -> connection.createStatement().use { it.execute("DROP SCHEMA IF EXISTS $legacySchema CASCADE") } }
             (source as? AutoCloseable)?.close()
         }
     }
@@ -139,7 +138,7 @@ class PostgresRunOrderIdentityMigrationIntegrationTest {
                     throw error
                 }
             }
-            val persistence = PostgresRuntimePersistence(source, PostgresRuntimeSqlNames(runtimeSchema = schema), PostgresBootstrapMode.Validate)
+            val persistence = PostgresRuntimePersistence(source, PostgresRuntimeSqlNames(runtimeSchema = schema))
             assertEquals(2, persistence.acceptedOrders().size)
             assertEquals(2, persistence.rebuildOrderLifecycleState())
             for (run in listOf("run-a", "run-b")) {

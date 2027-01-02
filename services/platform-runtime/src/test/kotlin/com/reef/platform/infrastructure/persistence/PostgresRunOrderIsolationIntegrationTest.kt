@@ -13,9 +13,8 @@ class PostgresRunOrderIsolationIntegrationTest {
             TestDatabase.user,
             TestDatabase.password, "run-isolation-test-${java.util.UUID.randomUUID()}"
         )
-        val schema = "run_isolation_${java.util.UUID.randomUUID().toString().replace("-", "")}"
         try {
-        val persistence = PostgresRuntimePersistence(source, PostgresRuntimeSqlNames(runtimeSchema = schema), PostgresBootstrapMode.Compat)
+        val persistence = PostgresRuntimePersistence(source)
         val order = PersistedOrder(
             orderId = "shared", engineOrderId = "shared", instrumentId = "AAPL",
             participantId = "participant-a", accountId = "account-a", side = "BUY",
@@ -28,11 +27,10 @@ class PostgresRunOrderIsolationIntegrationTest {
         assertEquals(setOf("run-a", "run-b"), persistence.acceptedOrders().map { it.runId }.toSet())
         assertEquals(setOf("participant-a", "participant-b"), persistence.acceptedOrders().map { it.participantId }.toSet())
         assertRunOrderHistoryIsolation(persistence)
-        val reopened = PostgresRuntimePersistence(source, PostgresRuntimeSqlNames(runtimeSchema = schema), PostgresBootstrapMode.Compat)
+        val reopened = PostgresRuntimePersistence(source)
         assertEquals("buyer-run-a", reopened.acceptedOrder(com.reef.platform.domain.RuntimeOrderIdentity("run-a", "shared"))?.participantId)
         assertEquals("buyer-run-b", reopened.acceptedOrder(com.reef.platform.domain.RuntimeOrderIdentity("run-b", "shared"))?.participantId)
         } finally {
-            source.connection.use { c -> c.createStatement().use { it.execute("DROP SCHEMA IF EXISTS $schema CASCADE") } }
             (source as? AutoCloseable)?.close()
         }
     }
@@ -44,9 +42,8 @@ class PostgresRunOrderIsolationIntegrationTest {
             TestDatabase.user,
             TestDatabase.password, "run-isolation-test-${java.util.UUID.randomUUID()}"
         )
-        val schema = "run_isolation_${java.util.UUID.randomUUID().toString().replace("-", "")}"
         try {
-        val persistence = PostgresRuntimePersistence(source, PostgresRuntimeSqlNames(runtimeSchema = schema), PostgresBootstrapMode.Compat)
+        val persistence = PostgresRuntimePersistence(source)
         val order = PersistedOrder(
             orderId = "shared", engineOrderId = "shared", instrumentId = "AAPL",
             participantId = "participant-a", accountId = "account-a", side = "BUY",
@@ -59,11 +56,10 @@ class PostgresRunOrderIsolationIntegrationTest {
         assertEquals(setOf("run-a", "run-b"), persistence.acceptedOrders().map { it.runId }.toSet())
         assertEquals(setOf("participant-a", "participant-b"), persistence.acceptedOrders().map { it.participantId }.toSet())
         assertRunOrderHistoryIsolation(persistence, bulk = true)
-        val reopened = PostgresRuntimePersistence(source, PostgresRuntimeSqlNames(runtimeSchema = schema), PostgresBootstrapMode.Compat)
+        val reopened = PostgresRuntimePersistence(source)
         assertEquals("buyer-run-a", reopened.acceptedOrder(com.reef.platform.domain.RuntimeOrderIdentity("run-a", "shared"))?.participantId)
         assertEquals("buyer-run-b", reopened.acceptedOrder(com.reef.platform.domain.RuntimeOrderIdentity("run-b", "shared"))?.participantId)
         } finally {
-            source.connection.use { c -> c.createStatement().use { it.execute("DROP SCHEMA IF EXISTS $schema CASCADE") } }
             (source as? AutoCloseable)?.close()
         }
     }
@@ -75,9 +71,8 @@ class PostgresRunOrderIsolationIntegrationTest {
             TestDatabase.user,
             TestDatabase.password, "run-isolation-test-${java.util.UUID.randomUUID()}"
         )
-        val schema = "run_isolation_${java.util.UUID.randomUUID().toString().replace("-", "")}"
         try {
-        val persistence = PostgresRuntimePersistence(source, PostgresRuntimeSqlNames(runtimeSchema = schema), PostgresBootstrapMode.Compat)
+        val persistence = resultsAndViewsApart(source)
         val capturedIds = mutableListOf<String>()
         try {
             assertCanonicalRunOrderLifecycleIsolation(persistence) { commandId, payload ->
@@ -99,7 +94,6 @@ class PostgresRunOrderIsolationIntegrationTest {
             }
         }
         } finally {
-            source.connection.use { c -> c.createStatement().use { it.execute("DROP SCHEMA IF EXISTS $schema CASCADE") } }
             (source as? AutoCloseable)?.close()
         }
     }

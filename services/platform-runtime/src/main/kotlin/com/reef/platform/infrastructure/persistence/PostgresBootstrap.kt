@@ -1,26 +1,6 @@
 package com.reef.platform.infrastructure.persistence
 
-import com.reef.platform.infrastructure.config.RuntimeEnv
 import java.sql.Connection
-
-enum class PostgresBootstrapMode {
-    Compat,
-    Validate;
-
-    companion object {
-        fun from(value: String?): PostgresBootstrapMode {
-            return when (val normalized = value?.trim()?.lowercase()) {
-                null, "", "validate" -> Validate
-                "compat" -> Compat
-                else -> throw IllegalArgumentException("Unsupported RUNTIME_DB_BOOTSTRAP_MODE: $normalized")
-            }
-        }
-
-        fun fromEnv(): PostgresBootstrapMode {
-            return from(RuntimeEnv.string("RUNTIME_DB_BOOTSTRAP_MODE", "validate"))
-        }
-    }
-}
 
 data class PostgresSchemaObject(val schema: String, val name: String) {
     val qualifiedName = "$schema.$name"
@@ -497,7 +477,7 @@ object PostgresSchemaValidator {
         if (missing.isNotEmpty()) {
             throw IllegalStateException(
                 "Postgres schema validation failed; missing ${missing.joinToString(", ")}. " +
-                    "Run node scripts/dev/db/migrate.mjs or set RUNTIME_DB_BOOTSTRAP_MODE=compat for local repair."
+                    "Run node scripts/dev/db/migrate.mjs."
             )
         }
     }

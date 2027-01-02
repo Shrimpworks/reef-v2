@@ -2,7 +2,6 @@ package com.reef.platform.api
 
 import com.reef.platform.infrastructure.config.RuntimeEnv
 import com.reef.platform.infrastructure.diagnostics.HotPathMetrics
-import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.PostgresSchemaRequirements
 import com.reef.platform.infrastructure.persistence.PostgresSchemaValidator
 import java.util.concurrent.ConcurrentHashMap
@@ -159,45 +158,14 @@ class InMemoryStreamCommandIntakeStore(
 
 class PostgresStreamCommandIntakeStore(
     private val dataSource: DataSource,
-    private val names: PostgresBoundarySqlNames = PostgresBoundarySqlNames(),
-    private val bootstrapMode: PostgresBootstrapMode = PostgresBootstrapMode.fromEnv()
+    private val names: PostgresBoundarySqlNames = PostgresBoundarySqlNames()
 ) : StreamCommandIntakeStore {
     init {
         dataSource.connection.use { conn ->
-            if (bootstrapMode == PostgresBootstrapMode.Validate) {
-                PostgresSchemaValidator.validate(
-                    conn,
-                    PostgresSchemaRequirements.boundaryStreamCommandIntake(names.streamCommandIntake)
-                )
-                return@use
-            }
-            conn.createStatement().use { stmt ->
-                stmt.execute("CREATE SCHEMA IF NOT EXISTS ${names.schemaName}")
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.streamCommandIntake} (
-                      scope TEXT NOT NULL,
-                      client_id TEXT NOT NULL DEFAULT '',
-                      idempotency_key TEXT NOT NULL,
-                      participant_id TEXT NOT NULL DEFAULT '',
-                      payload_hash TEXT NOT NULL,
-                      command_id TEXT NOT NULL,
-                      route TEXT NOT NULL,
-                      subject TEXT NOT NULL,
-                      stream_name TEXT NOT NULL,
-                      partition INTEGER NOT NULL,
-                      stream_sequence BIGINT NOT NULL DEFAULT 0,
-                      published BOOLEAN NOT NULL DEFAULT FALSE,
-                      first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                      published_at TIMESTAMPTZ,
-                      PRIMARY KEY (scope, idempotency_key),
-                      UNIQUE (command_id)
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute("ALTER TABLE ${names.streamCommandIntake} ADD COLUMN IF NOT EXISTS client_id TEXT NOT NULL DEFAULT ''")
-                stmt.execute("ALTER TABLE ${names.streamCommandIntake} ADD COLUMN IF NOT EXISTS participant_id TEXT NOT NULL DEFAULT ''")
-            }
+            PostgresSchemaValidator.validate(
+                conn,
+                PostgresSchemaRequirements.boundaryStreamCommandIntake(names.streamCommandIntake)
+            )
         }
     }
 

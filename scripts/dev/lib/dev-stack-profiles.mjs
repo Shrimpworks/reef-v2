@@ -113,7 +113,6 @@ function applyStreamAckProfile() {
   setDefault("STREAM_ACK_WORKER_MAX_ACK_PENDING", "4000");
   setDefault("STREAM_ACK_WORKER_DEDICATED_RUNTIME_POOL_ENABLED", "true");
   setDefault("STREAM_ACK_CANONICAL_EVENT_ROWS_ENABLED", "false");
-  setDefault("STREAM_ACK_CANONICAL_QUERY_INDEXES_ENABLED", "false");
   setDefault("STREAM_ACK_MAX_WORKER_STREAM_LAG", "50000");
   setDefault("STREAM_ACK_MAX_PROJECTOR_LAG", "0");
   setDefault("STREAM_ACK_DRAIN_BACKPRESSURE_POLICY", "venue-core");
@@ -165,7 +164,6 @@ function applyStreamAckProfile() {
   console.log(`  workerAckWaitMs=${env("STREAM_ACK_WORKER_ACK_WAIT_MS")}`);
   console.log(`  workerMaxAckPending=${env("STREAM_ACK_WORKER_MAX_ACK_PENDING")}`);
   console.log(`  canonicalEventRows=${env("STREAM_ACK_CANONICAL_EVENT_ROWS_ENABLED")}`);
-  console.log(`  canonicalQueryIndexes=${env("STREAM_ACK_CANONICAL_QUERY_INDEXES_ENABLED")}`);
   console.log(`  projectorEnabled=${env("STREAM_ACK_PROJECTOR_ENABLED")}`);
   console.log(`  projector0Partitions=${env("STREAM_ACK_PROJECTOR_0_PARTITIONS")}`);
   console.log(`  projector1Partitions=${env("STREAM_ACK_PROJECTOR_1_PARTITIONS")}`);

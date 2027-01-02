@@ -1,6 +1,5 @@
 package com.reef.platform.api
 
-import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.PostgresSchemaRequirements
 import com.reef.platform.infrastructure.persistence.PostgresSchemaValidator
 import java.nio.charset.StandardCharsets
@@ -265,50 +264,14 @@ class InMemoryCommandCaptureStore : CommandCaptureStore, CommandStatusLookup, Ca
 
 class PostgresCommandCaptureStore(
     private val dataSource: DataSource,
-    private val names: PostgresBoundarySqlNames = PostgresBoundarySqlNames(),
-    private val bootstrapMode: PostgresBootstrapMode = PostgresBootstrapMode.fromEnv()
+    private val names: PostgresBoundarySqlNames = PostgresBoundarySqlNames()
 ) : CommandCaptureStore, CommandStatusLookup, CapturedCommandPayloadLookup {
     init {
         connection().use { conn ->
-            if (bootstrapMode == PostgresBootstrapMode.Validate) {
-                PostgresSchemaValidator.validate(
-                    conn,
-                    PostgresSchemaRequirements.boundaryCommandCapture(names.commandCaptures)
-                )
-                return@use
-            }
-            conn.createStatement().use { stmt ->
-                stmt.execute(
-                    """
-                    CREATE SCHEMA IF NOT EXISTS ${names.schemaName}
-                    """.trimIndent()
-                )
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.commandCaptures} (
-                      client_id TEXT NOT NULL,
-                      route TEXT NOT NULL,
-                      idempotency_key TEXT NOT NULL,
-                      correlation_id TEXT NOT NULL,
-                      request_payload TEXT NOT NULL,
-                      status TEXT NOT NULL,
-                      response_status INTEGER NOT NULL DEFAULT 0,
-                      response_payload TEXT NOT NULL DEFAULT '',
-                      error_class TEXT NOT NULL DEFAULT '',
-                      error_message TEXT NOT NULL DEFAULT '',
-                      first_received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                      last_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                      PRIMARY KEY (client_id, route, idempotency_key)
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute(
-                    """
-                    CREATE INDEX IF NOT EXISTS ${names.commandCapturesStatusUpdatedIndex}
-                    ON ${names.commandCaptures}(status, last_updated_at DESC)
-                    """.trimIndent()
-                )
-            }
+            PostgresSchemaValidator.validate(
+                conn,
+                PostgresSchemaRequirements.boundaryCommandCapture(names.commandCaptures)
+            )
         }
     }
 

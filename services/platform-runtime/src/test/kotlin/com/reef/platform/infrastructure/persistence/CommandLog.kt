@@ -3,6 +3,7 @@ package com.reef.platform.infrastructure.persistence
 import com.reef.platform.TestDatabase
 import com.reef.platform.domain.RuntimeOrderIdentity
 import java.util.UUID
+import javax.sql.DataSource
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
@@ -13,7 +14,8 @@ internal data class Terms(val quantity: Int = 10, val price: Int = 100, val part
 internal data class View(val status: String, val terms: Terms, val quantity: Int = terms.quantity, val price: Int = terms.price, val filled: Int = 0)
 
 /** One partition of the command log, its results as the engine publishes them, and the store under test. */
-internal class CommandLog(val persistence: RuntimePersistence, private val partition: Int, private val staged: Boolean) {
+internal class CommandLog(val persistence: RuntimePersistence, private val staged: Boolean) {
+    private val partition = 1
     private var position = partition.toLong() shl 48
     private val views = UUID.randomUUID().toString().take(8)
     private lateinit var tag: String
@@ -111,34 +113,27 @@ internal class CommandLog(val persistence: RuntimePersistence, private val parti
 }
 
 /**
- * Runs [check] against the in-memory store, the migrated database and the schema the service creates itself. The first
- * two bring the views up to date in one stage and in two; a check whose ids are fixed can load a database only [once].
+ * Runs [check] against the in-memory store, one database that holds everything, and one for the results with another for
+ * the views, which is how the stack runs. The first two bring the views up to date in one stage and in two.
  */
-internal fun onEveryStore(histories: Int = 1, once: Boolean = false, check: (CommandLog) -> Unit) {
-    fun run(persistence: RuntimePersistence, staged: Boolean, partition: Int = 1) {
-        val log = CommandLog(persistence, partition, staged)
+internal fun onEveryStore(histories: Int = 1, check: (CommandLog) -> Unit) {
+    fun run(persistence: RuntimePersistence, staged: Boolean) {
+        val log = CommandLog(persistence, staged)
         repeat(histories) {
             log.startHistory(it)
             check(log)
         }
     }
 
-    run(InMemoryRuntimePersistence(), staged = false)
-    run(InMemoryRuntimePersistence(), staged = true)
-    val url = TestDatabase.url
-    val source = RuntimeDataSources.dataSource(url, TestDatabase.user, TestDatabase.password, "log-${UUID.randomUUID()}")
-    val schema = "log_${UUID.randomUUID().toString().replace("-", "")}"
-    try {
-        val migrated = PostgresRuntimePersistence(source, bootstrapMode = PostgresBootstrapMode.Validate)
-        val partition = source.connection.use { c -> // the migrated schema is shared, so each test takes the next partitions
-            c.createStatement().use { s -> s.executeQuery("SELECT COALESCE(MAX(partition_id), 0) + 1 FROM runtime.canonical_command_outcomes").use { it.next(); it.getInt(1) } }
-        }
-        check(partition < 300) { "start with a new test database: event order numbers have room for 327 partitions" }
-        run(migrated, staged = false, partition)
-        if (!once) run(migrated, staged = true, partition + 1)
-        run(PostgresRuntimePersistence(source, PostgresRuntimeSqlNames(runtimeSchema = schema), PostgresBootstrapMode.Compat), staged = true)
-    } finally {
-        source.connection.use { c -> c.createStatement().use { it.execute("DROP SCHEMA IF EXISTS $schema CASCADE") } }
-        (source as? AutoCloseable)?.close()
+    for (staged in listOf(false, true)) {
+        run(InMemoryRuntimePersistence(), staged)
+        run(PostgresRuntimePersistence(newDatabase()), staged)
     }
+    run(resultsAndViewsApart(), staged = false)
 }
+
+/** The results in one database and the views in another. */
+internal fun resultsAndViewsApart(results: DataSource = newDatabase()) = PostgresRuntimePersistence(results, projectionDataSource = newDatabase())
+
+private fun newDatabase(): DataSource =
+    RuntimeDataSources.dataSource(TestDatabase.another(), TestDatabase.user, TestDatabase.password, "store-${UUID.randomUUID()}")

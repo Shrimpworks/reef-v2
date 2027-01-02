@@ -1,6 +1,5 @@
 package com.reef.platform.api
 
-import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.PostgresSchemaRequirements
 import com.reef.platform.infrastructure.persistence.PostgresSchemaValidator
 import java.math.BigDecimal
@@ -9,7 +8,6 @@ import javax.sql.DataSource
 class PostgresInstrumentPriceCollarStore(
     private val dataSource: DataSource,
     private val names: PostgresBoundarySqlNames = PostgresBoundarySqlNames(),
-    private val bootstrapMode: PostgresBootstrapMode = PostgresBootstrapMode.fromEnv(),
     private val cacheTtlMillis: Long = 1_000L,
     private val nowMillis: () -> Long = { System.currentTimeMillis() }
 ) : InstrumentPriceCollarStore {
@@ -22,28 +20,10 @@ class PostgresInstrumentPriceCollarStore(
 
     init {
         connection().use { conn ->
-            if (bootstrapMode == PostgresBootstrapMode.Validate) {
-                PostgresSchemaValidator.validate(
-                    conn,
-                    PostgresSchemaRequirements.boundaryInstrumentPriceCollars(names.instrumentPriceCollars)
-                )
-                return@use
-            }
-            conn.createStatement().use { stmt ->
-                stmt.execute("CREATE SCHEMA IF NOT EXISTS ${names.schemaName}")
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.instrumentPriceCollars} (
-                      instrument_id TEXT NOT NULL PRIMARY KEY,
-                      min_price TEXT NOT NULL DEFAULT '',
-                      max_price TEXT NOT NULL DEFAULT '',
-                      currency TEXT NOT NULL DEFAULT '',
-                      reason TEXT NOT NULL DEFAULT '',
-                      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                    )
-                    """.trimIndent()
-                )
-            }
+            PostgresSchemaValidator.validate(
+                conn,
+                PostgresSchemaRequirements.boundaryInstrumentPriceCollars(names.instrumentPriceCollars)
+            )
         }
     }
 

@@ -87,10 +87,11 @@ object ProjectionPersistenceRetryMetrics {
     }
 }
 
+private const val CanonicalCommandOutcomeProjectionMaxBatchSize = 5000
+
 class PostgresRuntimePersistence(
     private val dataSource: DataSource,
     private val names: PostgresRuntimeSqlNames = PostgresRuntimeSqlNames(),
-    private val bootstrapMode: PostgresBootstrapMode = PostgresBootstrapMode.fromEnv(),
     private val projectionDataSource: DataSource = dataSource,
     private val envLookup: (String) -> String? = { key -> System.getenv(key) }
 ) : RuntimePersistence {
@@ -103,8 +104,6 @@ class PostgresRuntimePersistence(
 
     private val streamAckCanonicalEventRowsEnabled: Boolean =
         RuntimeEnv.bool("STREAM_ACK_CANONICAL_EVENT_ROWS_ENABLED", true)
-    private val streamAckCanonicalQueryIndexesEnabled: Boolean =
-        RuntimeEnv.bool("STREAM_ACK_CANONICAL_QUERY_INDEXES_ENABLED", true)
     private val projectorDbRetryAttempts: Int =
         RuntimeEnv.int("STREAM_ACK_PROJECTOR_DB_RETRY_ATTEMPTS", 3, min = 1, lookup = envLookup)
     private val projectorDbRetryBackoffMs: Long =
@@ -149,14 +148,9 @@ class PostgresRuntimePersistence(
     }
 
     init {
-        PostgresRuntimeCompatBootstrap.run(
-            dataSource = dataSource,
-            projectionDataSource = projectionDataSource,
-            names = names,
-            bootstrapMode = bootstrapMode,
-            streamAckCanonicalQueryIndexesEnabled = streamAckCanonicalQueryIndexesEnabled,
-            streamAckCanonicalEventRowsEnabled = streamAckCanonicalEventRowsEnabled
-        )
+        for (source in setOf(dataSource, projectionDataSource)) {
+            source.connection.use { PostgresSchemaValidator.validate(it, PostgresSchemaRequirements.runtime(names)) }
+        }
     }
 
     override fun saveSubmitResult(commandId: String, result: SubmitOrderResult) {
@@ -525,7 +519,7 @@ class PostgresRuntimePersistence(
         projectionStage: ProjectionStage
     ): Long {
         if (batchSize <= 0) return 0
-        if (projectionStoreSeparated() || projectionStage != ProjectionStage.Full || bootstrapMode == PostgresBootstrapMode.Compat) {
+        if (projectionStoreSeparated() || projectionStage != ProjectionStage.Full) {
             return projectCanonicalCommandOutcomesAcrossStores(projectionName, batchSize, partitions, includeFills, eventStream, projectionStage)
         }
         return HotPathMetrics.time("projector.venueEventBatch.projectionSql") {

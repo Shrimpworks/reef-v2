@@ -1,9 +1,7 @@
 package com.reef.platform.infrastructure.persistence
 
 import com.reef.platform.TestDatabase
-import com.reef.platform.installedFunction
 import java.sql.Connection
-import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -15,14 +13,10 @@ class PostgresLifecycleNumericParityIntegrationTest {
         val user = TestDatabase.user
         val password = TestDatabase.password
         val source = RuntimeDataSources.dataSource(url, user, password, "lifecycle-parity-test")
-        val schema = "lifecycle_parity_${UUID.randomUUID().toString().replace("-", "")}"
-        val names = PostgresRuntimeSqlNames(runtimeSchema = schema)
+        val names = PostgresRuntimeSqlNames()
         try {
-            val persistence = PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat)
+            val persistence = PostgresRuntimePersistence(source, names)
             source.connection.use { c ->
-                c.exec("CREATE TABLE IF NOT EXISTS ${names.orderLifecycleDirty}(order_id TEXT PRIMARY KEY, dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
-                c.exec("CREATE TABLE IF NOT EXISTS ${names.marketDataSnapshotDirty}(instrument_id TEXT PRIMARY KEY, dirtied_at TIMESTAMPTZ NOT NULL DEFAULT now())")
-                c.exec(c.installedFunction("runtime_project_order_lifecycle_state").replace("runtime.", "$schema."))
                 val cases = listOf("open", "partial", "filled", "overfilled", "cancelled", "cancel_partial", "rejected", "reject_partial", "modified", "modify_cancel", "modify_filled", "zero")
                 cases.forEach { id ->
                     val quantity = if (id == "zero") "0" else "10.5"
@@ -69,7 +63,6 @@ class PostgresLifecycleNumericParityIntegrationTest {
                 assertEquals(0, c.scalar("SELECT count(*) FROM ${names.marketDataSnapshotDirty}"), "unchanged replay must not fan out")
             }
         } finally {
-            source.connection.use { it.exec("DROP SCHEMA IF EXISTS $schema CASCADE") }
             (source as? AutoCloseable)?.close()
         }
     }

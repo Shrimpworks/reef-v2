@@ -1,7 +1,6 @@
 package com.reef.platform.api
 
 import com.reef.platform.TestDatabase
-import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.RuntimeDataSources
 import java.nio.file.Files
 import java.nio.file.Path
@@ -58,7 +57,7 @@ class RemoveBotIdentityMigrationTest {
             db.migrate { it >= "0018" }
         }
 
-        val risk = PostgresAccountRiskCheck(source, PostgresBoundarySqlNames(used), PostgresBootstrapMode.Validate)
+        val risk = PostgresAccountRiskCheck(source, PostgresBoundarySqlNames(used))
         assertEquals(
             mapOf(
                 "same-name" to AccountRiskDecision.ALLOW, "stopped" to AccountRiskDecision.REJECT,

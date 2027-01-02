@@ -1,6 +1,5 @@
 package com.reef.platform.application.admin
 
-import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.PostgresSchemaRequirements
 import com.reef.platform.infrastructure.persistence.PostgresSchemaValidator
 import java.sql.Connection
@@ -10,84 +9,19 @@ import javax.sql.DataSource
 
 class PostgresAdminIdentityStore(
     private val dataSource: DataSource,
-    private val names: PostgresAdminIdentitySqlNames = PostgresAdminIdentitySqlNames(),
-    private val bootstrapMode: PostgresBootstrapMode = PostgresBootstrapMode.fromEnv()
+    private val names: PostgresAdminIdentitySqlNames = PostgresAdminIdentitySqlNames()
 ) : AdminIdentityStore {
     init {
         connection().use { conn ->
-            if (bootstrapMode == PostgresBootstrapMode.Validate) {
-                PostgresSchemaValidator.validate(
-                    conn,
-                    PostgresSchemaRequirements.adminIdentity(
-                        users = names.users,
-                        roles = names.roles,
-                        userRoles = names.userRoles,
-                        auditEvents = names.auditEvents
-                    )
+            PostgresSchemaValidator.validate(
+                conn,
+                PostgresSchemaRequirements.adminIdentity(
+                    users = names.users,
+                    roles = names.roles,
+                    userRoles = names.userRoles,
+                    auditEvents = names.auditEvents
                 )
-                return@use
-            }
-            conn.createStatement().use { stmt ->
-                stmt.execute("CREATE SCHEMA IF NOT EXISTS ${names.schemaName}")
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.users} (
-                      reef_user_id TEXT PRIMARY KEY,
-                      github_user_id BIGINT NOT NULL UNIQUE,
-                      github_login TEXT NOT NULL,
-                      display_name TEXT NOT NULL DEFAULT '',
-                      trust_state TEXT NOT NULL DEFAULT 'new',
-                      created_at TIMESTAMPTZ NOT NULL,
-                      last_seen_at TIMESTAMPTZ NOT NULL,
-                      updated_at TIMESTAMPTZ NOT NULL,
-                      CHECK (github_user_id > 0),
-                      CHECK (github_login ~ '^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$'),
-                      CHECK (trust_state IN ('new', 'trusted', 'limited', 'banned'))
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.roles} (
-                      role_id TEXT PRIMARY KEY,
-                      description TEXT NOT NULL DEFAULT '',
-                      created_at TIMESTAMPTZ NOT NULL
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.userRoles} (
-                      reef_user_id TEXT NOT NULL REFERENCES ${names.users}(reef_user_id),
-                      role_id TEXT NOT NULL REFERENCES ${names.roles}(role_id),
-                      assigned_by TEXT NOT NULL,
-                      assigned_at TIMESTAMPTZ NOT NULL,
-                      PRIMARY KEY (reef_user_id, role_id)
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.auditEvents} (
-                      event_id TEXT PRIMARY KEY,
-                      actor_id TEXT NOT NULL,
-                      event_type TEXT NOT NULL,
-                      target_type TEXT NOT NULL,
-                      target_id TEXT NOT NULL,
-                      detail TEXT NOT NULL DEFAULT '',
-                      occurred_at TIMESTAMPTZ NOT NULL
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute("CREATE INDEX IF NOT EXISTS idx_admin_users_github_login ON ${names.users}(github_login)")
-                stmt.execute("CREATE INDEX IF NOT EXISTS idx_admin_user_roles_role ON ${names.userRoles}(role_id)")
-                stmt.execute(
-                    """
-                    CREATE INDEX IF NOT EXISTS idx_admin_audit_target
-                    ON ${names.auditEvents}(target_type, target_id, occurred_at DESC)
-                    """.trimIndent()
-                )
-            }
+            )
         }
     }
 

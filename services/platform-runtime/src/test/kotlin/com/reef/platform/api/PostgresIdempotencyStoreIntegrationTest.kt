@@ -1,10 +1,8 @@
 package com.reef.platform.api
 
 import com.reef.platform.TestDatabase
-import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.RuntimeDataSources
 import java.time.Instant
-import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -85,7 +83,7 @@ class PostgresIdempotencyStoreIntegrationTest {
     }
 
     private fun store(dataSource: DataSource, names: PostgresBoundarySqlNames) =
-        PostgresIdempotencyStore(dataSource, names = names, bootstrapMode = PostgresBootstrapMode.Compat)
+        PostgresIdempotencyStore(dataSource, names = names)
 
     private fun save(store: IdempotencyStore, result: IdempotencyResult) =
         store.save("client", "/api/v1/orders/submit", "key", result, IdempotencyTtlClass.STANDARD)
@@ -117,13 +115,7 @@ class PostgresIdempotencyStoreIntegrationTest {
         val dbUser = TestDatabase.user
         val dbPassword = TestDatabase.password
         val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword)
-        val names = PostgresBoundarySqlNames("idem_test_${UUID.randomUUID().toString().replace("-", "")}")
-        try {
-            block(dataSource, names)
-        } finally {
-            dataSource.connection.use { connection ->
-                connection.createStatement().use { it.execute("DROP SCHEMA IF EXISTS ${names.schemaName} CASCADE") }
-            }
-        }
+        val names = PostgresBoundarySqlNames()
+        block(dataSource, names)
     }
 }

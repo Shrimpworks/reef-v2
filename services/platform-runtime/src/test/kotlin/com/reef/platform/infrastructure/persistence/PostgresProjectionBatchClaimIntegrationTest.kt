@@ -109,15 +109,6 @@ class PostgresProjectionBatchClaimIntegrationTest {
         assertCleanupSkipsLockedClaims(dataSource)
     }
 
-    @Test
-    fun compatBootstrapPreservesSkipLockedCleanup() {
-        val dataSource = migratedDataSource()
-        dataSource.connection.use { conn ->
-            conn.createStatement().use { ProjectionBatchClaimBootstrap.install(it, PostgresRuntimeSqlNames()) }
-        }
-        assertCleanupSkipsLockedClaims(dataSource)
-    }
-
     private fun assertCleanupSkipsLockedClaims(dataSource: DataSource) {
         val locked = fixture("cleanup-locked")
         val available = fixture("cleanup-available")

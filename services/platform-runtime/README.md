@@ -51,9 +51,8 @@ loops has errors or has stopped. `GET /health` only says that the process is up.
 Current persistence caveat:
 
 - durable mode uses explicit domain-schema table names instead of relying on JDBC `currentSchema`
-- migration-owned runtime/auth/boundary table definitions are applied automatically by local dev startup/reset
-- the runtime defaults to `RUNTIME_DB_BOOTSTRAP_MODE=validate`; `compat` remains available only as a local repair fallback
-- narrowing/removing service-side compatibility bootstrap code is still pending
+- the migrations in `scripts/dev/db/migrations` are the only definition of the tables; they are applied automatically by local dev startup/reset
+- the runtime creates no tables: at start it checks that the migrations have run, and stops if anything it needs is missing
 - the intended direction is split-ready domain schemas (`runtime`, `boundary`, `auth`, `admin`) with migration-owned tables and procedure-first critical write paths
 
 Run locally when Gradle is available:
@@ -118,7 +117,6 @@ An unknown value for one of the modes below stops the start.
   `<command id>#<partition>:<stream sequence>`: in full if the engine accepted it, or as a record tied to no order if it
   was refused. Two different results for the same place in the stream still stop that batch.
 - `PLATFORM_LEGACY_MUTATION_ROUTES_ENABLED=true|false` (code default `false`; local compose default `true`; legacy mutation and reference-data POST routes also require `X-Reef-Internal-Route: true`)
-- `RUNTIME_DB_BOOTSTRAP_MODE=validate|compat` (default `validate`, which only checks the tables; `compat` creates them from an older copy, use it only for local repair/debug)
 
 Command status lookup:
 - `GET /api/v1/commands/{commandId}` returns command status from the materialized outcome, the event batch, the stream reference or the command capture, whichever is furthest along.

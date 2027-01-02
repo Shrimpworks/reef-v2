@@ -1,6 +1,5 @@
 package com.reef.platform.api
 
-import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.PostgresSchemaRequirements
 import com.reef.platform.infrastructure.persistence.PostgresSchemaValidator
 import java.time.Clock
@@ -45,39 +44,14 @@ class InMemoryIdempotencyStore(
 class PostgresIdempotencyStore(
     private val dataSource: DataSource,
     private val retentionPolicy: IdempotencyRetentionPolicy = DefaultIdempotencyRetentionPolicy(),
-    private val names: PostgresBoundarySqlNames = PostgresBoundarySqlNames(),
-    private val bootstrapMode: PostgresBootstrapMode = PostgresBootstrapMode.fromEnv()
+    private val names: PostgresBoundarySqlNames = PostgresBoundarySqlNames()
 ) : IdempotencyStore {
     init {
         connection().use { conn ->
-            if (bootstrapMode == PostgresBootstrapMode.Validate) {
-                PostgresSchemaValidator.validate(
-                    conn,
-                    PostgresSchemaRequirements.boundaryIdempotency(names.idempotencyRecords)
-                )
-                return@use
-            }
-            conn.createStatement().use { stmt ->
-                stmt.execute(
-                    """
-                    CREATE SCHEMA IF NOT EXISTS ${names.schemaName}
-                    """.trimIndent()
-                )
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.idempotencyRecords} (
-                      client_id TEXT NOT NULL,
-                      route TEXT NOT NULL,
-                      idempotency_key TEXT NOT NULL,
-                      status INTEGER NOT NULL,
-                      payload TEXT NOT NULL,
-                      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                      expires_at TIMESTAMPTZ NOT NULL,
-                      PRIMARY KEY (client_id, route, idempotency_key)
-                    )
-                    """.trimIndent()
-                )
-            }
+            PostgresSchemaValidator.validate(
+                conn,
+                PostgresSchemaRequirements.boundaryIdempotency(names.idempotencyRecords)
+            )
         }
     }
 

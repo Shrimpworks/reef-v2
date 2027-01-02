@@ -16,9 +16,13 @@ import java.util.UUID
 object TestDatabase {
     val user: String get() = setting("RUNTIME_POSTGRES_USER_TEST")
     val password: String get() = setting("RUNTIME_POSTGRES_PASSWORD_TEST")
-    val url: String @Synchronized get() = copy ?: newCopy().also { copy = it }
+    val url: String @Synchronized get() = copies.firstOrNull() ?: another()
 
-    private var copy: String? = null
+    private val copies = mutableListOf<String>()
+
+    /** One more copy, for a test that needs two databases. */
+    @Synchronized
+    fun another(): String = newCopy().also { copies += it }
 
     /** The value of [name], or the end of the test: it is reported as skipped. */
     fun setting(name: String): String {
@@ -36,12 +40,13 @@ object TestDatabase {
 
     @Synchronized
     private fun drop() {
-        val used = copy ?: return
-        copy = null
-        RuntimeDataSources.snapshots().filter { it.jdbcUrl == used }.forEach {
-            (RuntimeDataSources.dataSource(used, it.username, password, it.poolName.removePrefix("reef-")) as AutoCloseable).close()
+        for (used in copies) {
+            RuntimeDataSources.snapshots().filter { it.jdbcUrl == used }.forEach {
+                (RuntimeDataSources.dataSource(used, it.username, password, it.poolName.removePrefix("reef-")) as AutoCloseable).close()
+            }
+            onServer(used, "DROP DATABASE ${databaseIn(used)} WITH (FORCE)")
         }
-        onServer(used, "DROP DATABASE ${databaseIn(used)} WITH (FORCE)")
+        copies.clear()
     }
 
     private fun onServer(url: String, sql: String) {

@@ -36,12 +36,7 @@ class MatchingCancellationPersistenceTest {
     @Test
     fun cancellationProjectionKeepsSameOrderIdIsolatedAcrossRunsInPostgres() {
         source().use { source ->
-            val names = PostgresRuntimeSqlNames(runtimeSchema = "ioc_runs_${UUID.randomUUID().toString().replace("-", "")}")
-            try {
-                checkRunScopedCancellation(PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat))
-            } finally {
-                source.connection.use { conn -> conn.createStatement().use { it.execute("DROP SCHEMA ${names.runtimeSchemaName} CASCADE") } }
-            }
+            checkRunScopedCancellation(PostgresRuntimePersistence(source))
         }
     }
 
@@ -214,47 +209,42 @@ class MatchingCancellationPersistenceTest {
     }
 
     @Test
-    fun compatibilityBootstrapRejectsHistoricalQuoteContradictionWithoutRelabelingFacts() {
+    fun migrationRejectsHistoricalQuoteContradictionWithoutRelabelingFacts() {
         val source = source()
         source.use {
-            val schema = "contradictory_quote_${UUID.randomUUID().toString().replace("-", "")}"
-            val names = PostgresRuntimeSqlNames(schema, schema + "_auth", schema + "_admin")
-            val store = PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat)
+            val store = PostgresRuntimePersistence(source)
             store.saveInstrument(com.reef.platform.domain.Instrument("legacy", "legacy", "USD"))
             val historical = order("legacy-order").copy(instrumentId = "legacy", currency = "CAD")
             store.saveAcceptedOrder(historical)
             store.saveSubmitResult("cmd-${historical.orderId}", result(historical))
-            kotlin.test.assertFailsWith<IllegalStateException> { PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat) }
             source.connection.use { conn -> conn.createStatement().use { sql ->
                 val migration = java.nio.file.Files.readString(java.nio.file.Path.of("../../scripts/dev/db/migrations/runtime/0075_instrument_quote_currency.sql"))
-                kotlin.test.assertFails { sql.execute(migration.replace("runtime.", "${names.runtimeSchemaName}.")) }
+                kotlin.test.assertFails { sql.execute(migration) }
             } }
             assertEquals("CAD", store.acceptedOrders(setOf(historical.orderId))[historical.orderId]?.currency)
         }
     }
 
     @Test
-    fun rejectedStreamQuoteDoesNotBlockRestart() = withRejectedQuoteHistory { names, store, source ->
-        val restarted = PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat)
+    fun rejectedStreamQuoteDoesNotBlockRestart() = withRejectedQuoteHistory { store, source ->
+        val restarted = PostgresRuntimePersistence(source)
         assertEquals("USD", restarted.validateReferenceData("AAPL", "participant", "account").instrumentQuoteCurrency)
         assertEquals("CAD", store.acceptedOrders(setOf("wrong-quote"))["wrong-quote"]?.currency)
     }
 
     @Test
-    fun rejectedStreamQuoteDoesNotBlockMigration() = withRejectedQuoteHistory { names, store, source ->
+    fun rejectedStreamQuoteDoesNotBlockMigration() = withRejectedQuoteHistory { store, source ->
         source.connection.use { conn -> conn.createStatement().use { sql ->
             val migration = java.nio.file.Files.readString(java.nio.file.Path.of("../../scripts/dev/db/migrations/runtime/0075_instrument_quote_currency.sql"))
-            sql.execute(migration.replace("runtime.", "${names.runtimeSchemaName}."))
+            sql.execute(migration)
         } }
         assertEquals("CAD", store.acceptedOrders(setOf("wrong-quote"))["wrong-quote"]?.currency)
     }
 
-    private fun withRejectedQuoteHistory(block: (PostgresRuntimeSqlNames, PostgresRuntimePersistence, com.zaxxer.hikari.HikariDataSource) -> Unit) {
+    private fun withRejectedQuoteHistory(block: (PostgresRuntimePersistence, com.zaxxer.hikari.HikariDataSource) -> Unit) {
         val source = source()
         source.use {
-            val schema = "rejected_quote_${UUID.randomUUID().toString().replace("-", "")}"
-            val names = PostgresRuntimeSqlNames(schema, schema + "_auth", schema + "_admin")
-            val store = PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat)
+            val store = PostgresRuntimePersistence(source)
             store.saveInstrument(com.reef.platform.domain.Instrument("AAPL", "AAPL", "USD"))
             val accepted = order("valid-quote")
             store.persistSubmitOutcome("cmd-${accepted.orderId}", result(accepted), accepted, emptyList())
@@ -265,7 +255,7 @@ class MatchingCancellationPersistenceTest {
             store.projectCanonicalCommandOutcomes("rejected-quote", 100)
             store.rebuildOrderLifecycleState()
             assertEquals("REJECTED", store.ordersForParticipant("participant", false).single { it.orderId == rejected.orderId }.status)
-            block(names, store, source)
+            block(store, source)
         }
     }
 

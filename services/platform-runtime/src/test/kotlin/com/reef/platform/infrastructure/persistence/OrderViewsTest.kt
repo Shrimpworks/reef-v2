@@ -120,7 +120,7 @@ class OrderViewsTest {
 
     /** Batches the engine really published, with the orders it then held: services/matching-engine writes the file. */
     @Test
-    fun realEngineResultsShowTheOrdersTheEngineHolds() = onEveryStore(once = true) { log ->
+    fun realEngineResultsShowTheOrdersTheEngineHolds() = onEveryStore { log ->
         val sample = JsonCodec.parseObject(Files.readString(Path.of("../../contracts/samples/engine-results.json")))
         for (batch in sample.objectArray("batches")) {
             val source = OneBatch(batch)

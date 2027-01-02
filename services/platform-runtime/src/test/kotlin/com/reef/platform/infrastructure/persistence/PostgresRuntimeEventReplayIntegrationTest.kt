@@ -122,7 +122,7 @@ class PostgresRuntimeEventReplayIntegrationTest {
         val secondEventId = "direct-${UUID.randomUUID()}"
         val traceId = "trace-${UUID.randomUUID()}"
         try {
-            val persistence = PostgresRuntimePersistence(source, bootstrapMode = PostgresBootstrapMode.Compat)
+            val persistence = PostgresRuntimePersistence(source)
             val event = event(eventId, traceId, """{"value":1}""")
             persistence.saveEvent(event)
             persistence.saveEvent(event)

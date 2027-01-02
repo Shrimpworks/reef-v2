@@ -1,6 +1,5 @@
 package com.reef.platform.application.admin
 
-import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.PostgresSchemaRequirements
 import com.reef.platform.infrastructure.persistence.PostgresSchemaValidator
 import java.sql.Connection
@@ -11,76 +10,18 @@ import javax.sql.DataSource
 
 class PostgresAdminAuthStore(
     private val dataSource: DataSource,
-    private val names: PostgresAdminAuthSqlNames = PostgresAdminAuthSqlNames(),
-    private val bootstrapMode: PostgresBootstrapMode = PostgresBootstrapMode.fromEnv()
+    private val names: PostgresAdminAuthSqlNames = PostgresAdminAuthSqlNames()
 ) : AdminAuthStore {
     init {
         connection().use { conn ->
-            if (bootstrapMode == PostgresBootstrapMode.Validate) {
-                PostgresSchemaValidator.validate(
-                    conn,
-                    PostgresSchemaRequirements.adminAuth(
-                        oauthStates = names.oauthStates,
-                        sessions = names.sessions,
-                        serviceTokens = names.serviceTokens
-                    )
+            PostgresSchemaValidator.validate(
+                conn,
+                PostgresSchemaRequirements.adminAuth(
+                    oauthStates = names.oauthStates,
+                    sessions = names.sessions,
+                    serviceTokens = names.serviceTokens
                 )
-                return@use
-            }
-            conn.createStatement().use { stmt ->
-                stmt.execute("CREATE SCHEMA IF NOT EXISTS ${names.schemaName}")
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.oauthStates} (
-                      state_hash TEXT PRIMARY KEY,
-                      provider TEXT NOT NULL,
-                      redirect_path TEXT NOT NULL DEFAULT '/',
-                      created_at TIMESTAMPTZ NOT NULL,
-                      expires_at TIMESTAMPTZ NOT NULL,
-                      consumed_at TIMESTAMPTZ,
-                      CHECK (length(state_hash) = 64),
-                      CHECK (provider IN ('github')),
-                      CHECK (redirect_path LIKE '/%' AND redirect_path NOT LIKE '//%'),
-                      CHECK (expires_at > created_at)
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.sessions} (
-                      session_hash TEXT PRIMARY KEY,
-                      reef_user_id TEXT NOT NULL REFERENCES ${names.schemaName}.users(reef_user_id),
-                      auth_provider TEXT NOT NULL,
-                      created_at TIMESTAMPTZ NOT NULL,
-                      expires_at TIMESTAMPTZ NOT NULL,
-                      last_seen_at TIMESTAMPTZ NOT NULL,
-                      revoked_at TIMESTAMPTZ,
-                      CHECK (length(session_hash) = 64),
-                      CHECK (auth_provider IN ('github')),
-                      CHECK (expires_at > created_at)
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.serviceTokens} (
-                      token_id TEXT PRIMARY KEY,
-                      token_hash TEXT NOT NULL UNIQUE,
-                      token_family TEXT NOT NULL,
-                      subject_actor_id TEXT NOT NULL,
-                      created_at TIMESTAMPTZ NOT NULL,
-                      expires_at TIMESTAMPTZ,
-                      last_used_at TIMESTAMPTZ,
-                      revoked_at TIMESTAMPTZ,
-                      CHECK (length(token_hash) = 64),
-                      CHECK (token_family IN ('ci', 'sim', 'run-plane', 'admin'))
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute("CREATE INDEX IF NOT EXISTS idx_admin_oauth_states_expiry ON ${names.oauthStates}(expires_at)")
-                stmt.execute("CREATE INDEX IF NOT EXISTS idx_admin_sessions_user ON ${names.sessions}(reef_user_id, expires_at)")
-                stmt.execute("CREATE INDEX IF NOT EXISTS idx_admin_service_tokens_family ON ${names.serviceTokens}(token_family, expires_at)")
-            }
+            )
         }
     }
 

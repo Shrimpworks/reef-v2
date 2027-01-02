@@ -1,6 +1,5 @@
 package com.reef.platform.api
 
-import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.PostgresSchemaRequirements
 import com.reef.platform.infrastructure.persistence.PostgresSchemaValidator
 import javax.sql.DataSource
@@ -8,7 +7,6 @@ import javax.sql.DataSource
 class PostgresCommandCircuitBreakerStore(
     private val dataSource: DataSource,
     private val names: PostgresBoundarySqlNames = PostgresBoundarySqlNames(),
-    private val bootstrapMode: PostgresBootstrapMode = PostgresBootstrapMode.fromEnv(),
     private val cacheTtlMillis: Long = 1_000L,
     private val nowMillis: () -> Long = { System.currentTimeMillis() }
 ) : CommandCircuitBreakerStore {
@@ -21,29 +19,10 @@ class PostgresCommandCircuitBreakerStore(
 
     init {
         connection().use { conn ->
-            if (bootstrapMode == PostgresBootstrapMode.Validate) {
-                PostgresSchemaValidator.validate(
-                    conn,
-                    PostgresSchemaRequirements.boundaryCommandCircuitBreakers(names.commandCircuitBreakers)
-                )
-                return@use
-            }
-            conn.createStatement().use { stmt ->
-                stmt.execute("CREATE SCHEMA IF NOT EXISTS ${names.schemaName}")
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.commandCircuitBreakers} (
-                      scope_type TEXT NOT NULL,
-                      scope_id TEXT NOT NULL,
-                      tripped BOOLEAN NOT NULL,
-                      reason TEXT NOT NULL DEFAULT '',
-                      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                      PRIMARY KEY (scope_type, scope_id),
-                      CHECK (scope_type IN ('GLOBAL', 'VENUE_SESSION', 'INSTRUMENT'))
-                    )
-                    """.trimIndent()
-                )
-            }
+            PostgresSchemaValidator.validate(
+                conn,
+                PostgresSchemaRequirements.boundaryCommandCircuitBreakers(names.commandCircuitBreakers)
+            )
         }
     }
 

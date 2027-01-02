@@ -18,8 +18,7 @@ class MatchingFactsReconciliationIntegrationTest {
         val source = RuntimeDataSources.dataSource(url, TestDatabase.user,
             TestDatabase.password, "matching-reconcile-$key") as com.zaxxer.hikari.HikariDataSource
         source.use {
-            val names = PostgresRuntimeSqlNames("matching_$key", "matching_auth_$key", "matching_admin_$key")
-            val store = PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat)
+            val store = PostgresRuntimePersistence(source)
             val service = OrderApplicationService(engine, store)
             service.createInstrument(Instrument("AAPL", "AAPL", "USD"))
             service.createRole(RoleDefinition("trader", listOf(Permission.ORDER_SUBMIT)))
@@ -40,7 +39,7 @@ class MatchingFactsReconciliationIntegrationTest {
             assertEquals(2, result.executions.size)
             assertEquals(1, result.trades.size)
             assertEquals(result, service.submitOrder(ioc), "durable retry must preserve both maker and taker facts")
-            val restarted = OrderApplicationService(engine, PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat))
+            val restarted = OrderApplicationService(engine, PostgresRuntimePersistence(source))
             assertEquals(result, restarted.submitOrder(ioc), "restart must preserve exact matching result")
             assertEquals(result.trades, store.trades())
             assertEquals(result.executions.sortedBy { it.executionId }, (store.executionsForOrder("maker-$key") + store.executionsForOrder("ioc-$key")).sortedBy { it.executionId })
@@ -51,15 +50,8 @@ class MatchingFactsReconciliationIntegrationTest {
                 VenueCommandOutcomeFact(command.commandId, "SubmitOrder", index + 1L, 1L, "hash-$index", "AAPL", command.orderId, "accepted", resultPayloadJson = payload)
             }
             val batch = VenueEventBatchFact("batch-$key", "shard", 0, "commands", "events-$key", 1, 1, 2, ioc.occurredAt, payloadChecksum = "checksum-$key", outcomes = outcomes)
-            val streamSchema = "matching_stream_$key"
-            val streamStore = PostgresRuntimePersistence(source, PostgresRuntimeSqlNames(streamSchema, "matching_auth_$key", "matching_admin_$key"), PostgresBootstrapMode.Compat)
-            source.connection.use { conn -> conn.createStatement().use { sql ->
-                // Compat bootstrap omits deployed split-stage overload; apply existing migration to isolated schema.
-                for (migration in listOf("0020_order_lifecycle_incremental.sql", "0040_split_submit_outcome_projection_stages.sql", "0041_deterministic_timeline_projection_sequence.sql", "0049_execution_replay_conflicts.sql", "0059_trade_replay_and_parse.sql", "0068_event_replay_conflicts.sql", "0073_runtime_order_run_identity.sql", "0074_matching_ioc_cancellation.sql")) {
-                    val sourceSql = java.nio.file.Files.readString(java.nio.file.Path.of("../../scripts/dev/db/migrations/runtime/$migration"))
-                    sql.execute(sourceSql.replace("runtime.", "$streamSchema."))
-                }
-            } }
+            // The same results again, from the log, in databases that have not seen them.
+            val streamStore = resultsAndViewsApart()
             val memory = InMemoryRuntimePersistence()
             for (projection in listOf<RuntimePersistence>(streamStore, memory)) {
                 projection.materializeVenueEventBatch(batch)

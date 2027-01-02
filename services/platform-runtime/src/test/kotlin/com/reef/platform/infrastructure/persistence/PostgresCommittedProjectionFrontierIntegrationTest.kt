@@ -7,7 +7,6 @@ import com.reef.platform.api.DownstreamProjectionStage
 import com.reef.platform.domain.PersistedOrder
 import java.sql.Connection
 import java.time.Instant
-import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
@@ -23,10 +22,9 @@ class PostgresCommittedProjectionFrontierIntegrationTest {
         val user = TestDatabase.user
         val password = TestDatabase.password
         val source = RuntimeDataSources.dataSource(url, user, password, "busy-frontier-test")
-        val schema = "busy_frontier_${UUID.randomUUID().toString().replace("-", "")}"
-        val names = PostgresRuntimeSqlNames(runtimeSchema = schema)
+        val names = PostgresRuntimeSqlNames()
         try {
-            val persistence = PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat)
+            val persistence = PostgresRuntimePersistence(source, names)
             source.connection.use { c ->
                 c.exec("INSERT INTO ${names.projectionWatermarks}(projection_name,partition_id,last_partition_seq) VALUES ('prefix',0,41)")
                 c.exec("INSERT INTO ${names.orderLifecycleDirty}(order_id) VALUES ('old')")
@@ -70,7 +68,6 @@ class PostgresCommittedProjectionFrontierIntegrationTest {
             assertTrue(markers.marketDataOldestDirtiedAt.isNotBlank())
             assertEquals(41, assertNotNull(sample(DownstreamProjectionStage.MarketData)).sourceWatermarks.single().lastPartitionSequence)
         } finally {
-            source.connection.use { it.exec("DROP SCHEMA IF EXISTS $schema CASCADE") }
             (source as? AutoCloseable)?.close()
         }
     }
@@ -81,10 +78,9 @@ class PostgresCommittedProjectionFrontierIntegrationTest {
         val user = TestDatabase.user
         val password = TestDatabase.password
         val source = RuntimeDataSources.dataSource(url, user, password, "committed-frontier-test")
-        val schema = "frontier_${UUID.randomUUID().toString().replace("-", "")}"
-        val names = PostgresRuntimeSqlNames(runtimeSchema = schema)
+        val names = PostgresRuntimeSqlNames()
         try {
-            val persistence = PostgresRuntimePersistence(source, names, PostgresBootstrapMode.Compat)
+            val persistence = PostgresRuntimePersistence(source, names)
             source.connection.use { conn ->
                 conn.exec("INSERT INTO ${names.projectionWatermarks} (projection_name, partition_id, last_partition_seq) VALUES ('prefix', 0, 41)")
                 conn.exec("INSERT INTO ${names.orderLifecycleDirty} (order_id) VALUES ('order-1')")
@@ -168,7 +164,6 @@ class PostgresCommittedProjectionFrontierIntegrationTest {
             }
             assertNull(observe(persistence.committedProjectionFrontier("prefix", listOf(0)), persistence.projectionDirtyQueueStats()))
         } finally {
-            source.connection.use { conn -> conn.exec("DROP SCHEMA IF EXISTS $schema CASCADE") }
             DownstreamProjectionCoverageMetrics.resetForTests()
         }
     }

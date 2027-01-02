@@ -23,7 +23,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
     @Test
     fun rejectsSamePartitionSequenceFromAnotherBatch() {
         val dataSource = migratedDataSource()
-        val persistence = PostgresRuntimePersistence(dataSource = dataSource, bootstrapMode = PostgresBootstrapMode.Validate)
+        val persistence = PostgresRuntimePersistence(dataSource = dataSource)
         val suffix = UUID.randomUUID().toString()
         val partition = uniquePartition(suffix, 13)
         val sequence = uniqueSequence(suffix) * 10 + 1
@@ -43,8 +43,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
         val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword)
         val persistence = PostgresRuntimePersistence(
-            dataSource = dataSource,
-            bootstrapMode = PostgresBootstrapMode.Validate
+            dataSource = dataSource
         )
         val suffix = UUID.randomUUID().toString()
         val batch = venueEventBatch(suffix)
@@ -86,8 +85,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         val projectionDataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword)
         val persistence = PostgresRuntimePersistence(
             dataSource = dataSource,
-            projectionDataSource = projectionDataSource,
-            bootstrapMode = PostgresBootstrapMode.Validate
+            projectionDataSource = projectionDataSource
         )
         val suffix = UUID.randomUUID().toString()
         val projectionName = "runtime-normalized-venue-outcomes-$suffix"
@@ -136,7 +134,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
             "crash test requires the disposable PostgreSQL connection"
         }
         val dataSource = migratedDataSource()
-        val persistence = PostgresRuntimePersistence(dataSource = dataSource, bootstrapMode = PostgresBootstrapMode.Validate)
+        val persistence = PostgresRuntimePersistence(dataSource = dataSource)
         val suffix = UUID.randomUUID().toString()
         val projectionName = "runtime-normalized-f02-$suffix"
         val marketName = "market-f02-$suffix"
@@ -165,8 +163,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
             "f02-restarted-$suffix"
         )
         val restarted = PostgresRuntimePersistence(
-            dataSource = restartedDataSource,
-            bootstrapMode = PostgresBootstrapMode.Validate
+            dataSource = restartedDataSource
         )
         assertNotNull(restarted.canonicalCommandOutcome(second.outcomes.single().commandId))
         assertEquals(0, restarted.projectionStatus(projectionName, listOf(first.partition, second.partition), "venue-event-batch").lag)
@@ -184,8 +181,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
             "f02-final-$suffix"
         )
         val finalPersistence = PostgresRuntimePersistence(
-            dataSource = finalDataSource,
-            bootstrapMode = PostgresBootstrapMode.Validate
+            dataSource = finalDataSource
         )
         assertEquals(1, countRows(finalDataSource, "runtime.market_data_snapshot_dirty", "AAPL", "instrument_id"))
         assertEquals(1, finalPersistence.projectMarketDataSnapshots(marketName, projectionName, 10, false))
@@ -253,8 +249,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
         val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword)
         val persistence = PostgresRuntimePersistence(
-            dataSource = dataSource,
-            bootstrapMode = PostgresBootstrapMode.Validate
+            dataSource = dataSource
         )
         val suffix = UUID.randomUUID().toString()
         val projectionName = "runtime-normalized-venue-fills-$suffix"
@@ -314,24 +309,10 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
     }
 
     @Test
-    fun compatBootstrapPreservesMigratedSameStoreClaimWrapperWhenPostgresIsAvailable() {
-        val dataSource = migratedDataSource()
-        assertTrue(projectCommandOutcomesFunctionDefinition(dataSource).contains("runtime_claim_projection_batch_v1"))
-
-        PostgresRuntimePersistence(
-            dataSource = dataSource,
-            bootstrapMode = PostgresBootstrapMode.Compat
-        )
-
-        assertTrue(projectCommandOutcomesFunctionDefinition(dataSource).contains("runtime_claim_projection_batch_v1"))
-    }
-
-    @Test
     fun sameStoreProjectionAppliesTheMembershipClaimedBeforeConcurrentMaterialization() {
         val dataSource = migratedDataSource()
         val persistence = PostgresRuntimePersistence(
-            dataSource = dataSource,
-            bootstrapMode = PostgresBootstrapMode.Validate
+            dataSource = dataSource
         )
         val suffix = UUID.randomUUID().toString()
         val projectionName = "runtime-claimed-membership-$suffix"
@@ -428,7 +409,6 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         val horizonMs = 1_234L
         val persistence = PostgresRuntimePersistence(
             dataSource = dataSource,
-            bootstrapMode = PostgresBootstrapMode.Validate,
             envLookup = projectionRetryEnv(horizonMs = horizonMs)
         )
         val suffix = UUID.randomUUID().toString()
@@ -462,8 +442,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
     fun sameStoreExactDuplicateClaimSkipsEffectsAfterWatermarkRewind() {
         val dataSource = migratedDataSource()
         val persistence = PostgresRuntimePersistence(
-            dataSource = dataSource,
-            bootstrapMode = PostgresBootstrapMode.Validate
+            dataSource = dataSource
         )
         val suffix = UUID.randomUUID().toString()
         val projectionName = "runtime-same-store-duplicate-$suffix"
@@ -508,7 +487,6 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         val persistence = PostgresRuntimePersistence(
             dataSource = dataSource,
             projectionDataSource = projectionDataSource,
-            bootstrapMode = PostgresBootstrapMode.Validate,
             envLookup = projectionRetryEnv()
         )
         val projectionName = "runtime-ambiguous-commit-$suffix"
@@ -542,7 +520,6 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         val persistence = PostgresRuntimePersistence(
             dataSource = dataSource,
             projectionDataSource = projectionDataSource,
-            bootstrapMode = PostgresBootstrapMode.Validate,
             envLookup = projectionRetryEnv(horizonMs = 1_000)
         )
         val suffix = UUID.randomUUID().toString()
@@ -572,13 +549,11 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         val pausedPersistence = PostgresRuntimePersistence(
             dataSource = pausingCanonicalDataSource,
             projectionDataSource = projectionDataSource,
-            bootstrapMode = PostgresBootstrapMode.Validate,
             envLookup = env
         )
         val advancingPersistence = PostgresRuntimePersistence(
             dataSource = dataSource,
             projectionDataSource = projectionDataSource,
-            bootstrapMode = PostgresBootstrapMode.Validate,
             envLookup = env
         )
         val suffix = UUID.randomUUID().toString()

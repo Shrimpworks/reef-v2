@@ -1,6 +1,5 @@
 package com.reef.platform.api
 
-import com.reef.platform.infrastructure.persistence.PostgresBootstrapMode
 import com.reef.platform.infrastructure.persistence.PostgresSchemaRequirements
 import com.reef.platform.infrastructure.persistence.PostgresSchemaValidator
 import java.math.BigDecimal
@@ -10,7 +9,6 @@ import javax.sql.DataSource
 class PostgresAccountRiskCheck(
     private val dataSource: DataSource,
     private val names: PostgresBoundarySqlNames = PostgresBoundarySqlNames(),
-    private val bootstrapMode: PostgresBootstrapMode = PostgresBootstrapMode.fromEnv(),
     private val cacheTtlMillis: Long = 1_000L,
     private val nowMillis: () -> Long = { System.currentTimeMillis() }
 ) : AccountRiskCheck, AccountRiskControlStore, AccountRiskDecisionLog {
@@ -23,77 +21,13 @@ class PostgresAccountRiskCheck(
 
     init {
         connection().use { conn ->
-            if (bootstrapMode == PostgresBootstrapMode.Validate) {
-                PostgresSchemaValidator.validate(
-                    conn,
-                    PostgresSchemaRequirements.boundaryAccountRisk(
-                        names.accountRiskControls,
-                        names.accountRiskDecisions
-                    )
+            PostgresSchemaValidator.validate(
+                conn,
+                PostgresSchemaRequirements.boundaryAccountRisk(
+                    names.accountRiskControls,
+                    names.accountRiskDecisions
                 )
-                return@use
-            }
-            conn.createStatement().use { stmt ->
-                stmt.execute("CREATE SCHEMA IF NOT EXISTS ${names.schemaName}")
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.accountRiskControls} (
-                      scope_type TEXT NOT NULL,
-                      scope_id TEXT NOT NULL,
-                      decision TEXT NOT NULL,
-                      reason TEXT NOT NULL DEFAULT '',
-                      max_quantity_units TEXT NOT NULL DEFAULT '',
-                      max_notional TEXT NOT NULL DEFAULT '',
-                      currency TEXT NOT NULL DEFAULT '',
-                      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                      PRIMARY KEY (scope_type, scope_id),
-                      CHECK (scope_type = 'ACCOUNT'),
-                      CHECK (decision IN ('ALLOW', 'REJECT', 'BACKPRESSURE'))
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.accountRiskDecisions} (
-                      decision_id TEXT NOT NULL PRIMARY KEY,
-                      decided_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                      decision TEXT NOT NULL,
-                      code TEXT NOT NULL,
-                      message TEXT NOT NULL,
-                      client_id TEXT NOT NULL,
-                      route TEXT NOT NULL,
-                      command_type TEXT NOT NULL,
-                      command_id TEXT NOT NULL,
-                      idempotency_key TEXT NOT NULL,
-                      correlation_id TEXT NOT NULL,
-                      actor_id TEXT NOT NULL,
-                      participant_id TEXT NOT NULL,
-                      account_id TEXT NOT NULL,
-                      run_id TEXT NOT NULL,
-                      venue_session_id TEXT NOT NULL,
-                      instrument_id TEXT NOT NULL,
-                      order_id TEXT NOT NULL,
-                      quantity_units TEXT NOT NULL DEFAULT '',
-                      limit_price TEXT NOT NULL DEFAULT '',
-                      currency TEXT NOT NULL DEFAULT '',
-                      payload_hash TEXT NOT NULL,
-                      CHECK (decision IN ('REJECT', 'BACKPRESSURE'))
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute("ALTER TABLE ${names.accountRiskControls} ADD COLUMN IF NOT EXISTS max_quantity_units TEXT NOT NULL DEFAULT ''")
-                stmt.execute("ALTER TABLE ${names.accountRiskControls} ADD COLUMN IF NOT EXISTS max_notional TEXT NOT NULL DEFAULT ''")
-                stmt.execute("ALTER TABLE ${names.accountRiskControls} ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT ''")
-                stmt.execute("ALTER TABLE ${names.accountRiskDecisions} ADD COLUMN IF NOT EXISTS quantity_units TEXT NOT NULL DEFAULT ''")
-                stmt.execute("ALTER TABLE ${names.accountRiskDecisions} ADD COLUMN IF NOT EXISTS limit_price TEXT NOT NULL DEFAULT ''")
-                stmt.execute("ALTER TABLE ${names.accountRiskDecisions} ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT ''")
-                stmt.execute(
-                    """
-                    CREATE INDEX IF NOT EXISTS idx_account_risk_decisions_scope_time
-                      ON ${names.accountRiskDecisions}(account_id, decided_at DESC)
-                    """.trimIndent()
-                )
-            }
+            )
         }
     }
 

@@ -42,7 +42,6 @@ const runtime = (role, more = {}) => ({
     EXTERNAL_API_ABUSE_BREAKER_MODE: 'off',
     MATCHING_ENGINE_GRPC_TARGET: `127.0.0.1:${ports.grpc}`,
     RUNTIME_PERSISTENCE: 'postgres',
-    RUNTIME_DB_BOOTSTRAP_MODE: 'validate',
     RUNTIME_POSTGRES_JDBC_URL: jdbc('runtime'),
     RUNTIME_PROJECTION_POSTGRES_JDBC_URL: jdbc('runtime'),
     RUNTIME_DB_URL: jdbc('boundary'),
