@@ -94,7 +94,6 @@ class PlatformHttpLegacyMutationGateBoundaryTest : PlatformHttpBoundaryTestSuppo
         }
     }
 
-    /** The fast web server has one list of routes for all roles, and the projector's reads are in use. */
     @Test
     fun onlyTheApiRoleTakesOrdersOnTheFastServer() {
         for (role in PlatformRuntimeRole.entries) for (mode in CommandProcessingMode.entries) {

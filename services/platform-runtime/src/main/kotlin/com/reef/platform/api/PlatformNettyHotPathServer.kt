@@ -1,7 +1,6 @@
 package com.reef.platform.api
 
 import com.reef.platform.infrastructure.config.RuntimeEnv
-import com.reef.platform.infrastructure.json.JsonCodec
 import com.sun.net.httpserver.Headers
 import io.grpc.netty.shaded.io.netty.bootstrap.ServerBootstrap
 import io.grpc.netty.shaded.io.netty.buffer.Unpooled
@@ -68,7 +67,7 @@ class PlatformNettyHotPathServer(
                         ch.pipeline()
                             .addLast(HttpServerCodec())
                             .addLast(HttpObjectAggregator(maxRequestBodyBytes))
-                            .addLast(applicationGroup, HotPathHandler(delegate))
+                            .addLast(applicationGroup, HotPathHandler(delegate, maxRequestBodyBytes))
                     }
                 })
                 .bind(port)
@@ -91,7 +90,8 @@ class PlatformNettyHotPathServer(
     }
 
     private class HotPathHandler(
-        private val delegate: PlatformHttpServer
+        private val delegate: PlatformHttpServer,
+        private val maxRequestBodyBytes: Int
     ) : SimpleChannelInboundHandler<FullHttpRequest>() {
         override fun channelRead0(ctx: ChannelHandlerContext, request: FullHttpRequest) {
             val keepAlive = HttpUtil.isKeepAlive(request)
@@ -107,20 +107,13 @@ class PlatformNettyHotPathServer(
                 )
                 delegate.handleHotPathRequestAsync(hotPathRequest)
             } catch (ex: Exception) {
-                System.err.println("platform-runtime hot-path request failed: ${ex.javaClass.name}: ${ex.message}")
-                ex.printStackTrace()
-                java.util.concurrent.CompletableFuture.completedFuture(
-                    PlatformHotPathResponse(500, JsonCodec.writeObject("error" to "runtime unavailable", "message" to (ex.message ?: "unknown")))
-                )
+                java.util.concurrent.CompletableFuture.completedFuture(requestFailedResponse(ex))
             }
             future.whenComplete { response, failure ->
                 val finalResponse = when {
-                    failure != null -> PlatformHotPathResponse(
-                        500,
-                        JsonCodec.writeObject("error" to "runtime unavailable", "message" to (failure.message ?: "unknown"))
-                    )
+                    failure != null -> requestFailedResponse(rootCause(failure))
                     response != null -> response
-                    else -> PlatformHotPathResponse(404, JsonCodec.writeObject("error" to "not found"))
+                    else -> notFoundResponse()
                 }
                 ctx.executor().execute {
                     writeResponse(ctx, keepAlive, finalResponse)
@@ -133,22 +126,9 @@ class PlatformNettyHotPathServer(
                 ctx.close()
                 return
             }
-            System.err.println("platform-runtime hot-path channel error: ${cause.javaClass.name}: ${cause.message}")
-            cause.printStackTrace()
-            val response = if (cause is TooLongFrameException) {
-                PlatformHotPathResponse(413, JsonCodec.writeObject("error" to "request body too large"))
-            } else {
-                PlatformHotPathResponse(500, JsonCodec.writeObject("error" to "runtime unavailable", "message" to (cause.message ?: "unknown")))
-            }
-            val bytes = response.body.toByteArray(StandardCharsets.UTF_8)
-            val nettyResponse = DefaultFullHttpResponse(
-                HttpVersion.HTTP_1_1,
-                HttpResponseStatus.valueOf(response.status),
-                Unpooled.wrappedBuffer(bytes)
-            )
-            response.contentType?.let { nettyResponse.headers().set(HttpHeaderNames.CONTENT_TYPE, it) }
-            nettyResponse.headers().setInt(HttpHeaderNames.CONTENT_LENGTH, bytes.size)
-            ctx.writeAndFlush(nettyResponse).addListener(ChannelFutureListener.CLOSE)
+            val response =
+                if (cause is TooLongFrameException) requestTooLargeResponse(maxRequestBodyBytes) else requestFailedResponse(cause)
+            writeResponse(ctx, keepAlive = false, response)
         }
 
         private fun writeResponse(
@@ -162,6 +142,7 @@ class PlatformNettyHotPathServer(
                 HttpResponseStatus.valueOf(response.status),
                 Unpooled.wrappedBuffer(bytes)
             )
+            response.headers.forEach { (name, value) -> nettyResponse.headers().set(name, value) }
             response.contentType?.let { nettyResponse.headers().set(HttpHeaderNames.CONTENT_TYPE, it) }
             nettyResponse.headers().setInt(HttpHeaderNames.CONTENT_LENGTH, bytes.size)
             if (keepAlive) {

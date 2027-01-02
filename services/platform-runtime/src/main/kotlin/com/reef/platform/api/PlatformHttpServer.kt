@@ -3,168 +3,19 @@ package com.reef.platform.api
 import com.reef.platform.application.admin.AdminAuthService
 import com.reef.platform.application.admin.AdminGitHubOAuthClient
 import com.reef.platform.application.admin.AdminIdentityService
-import com.reef.platform.application.admin.AdminServiceTokenFamily
 import com.reef.platform.infrastructure.config.RuntimeEnv
 import com.reef.platform.infrastructure.diagnostics.HotPathMetrics
 import com.reef.platform.infrastructure.json.JsonCodec
 import com.reef.platform.infrastructure.json.JsonDocument
-import com.reef.platform.infrastructure.persistence.ProjectionLag
 import com.reef.platform.infrastructure.persistence.ProjectionStage
 import com.reef.platform.infrastructure.persistence.RuntimeDataSources
 import com.sun.net.httpserver.Headers
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
-import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
-import java.security.MessageDigest
 import java.time.Duration
-import java.time.Instant
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledThreadPoolExecutor
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
-import kotlin.concurrent.thread
-
-private class StreamHealthSampling(val startedAtMs: Long) {
-    val result = CompletableFuture<StreamCommandHealthSnapshot>()
-}
-
-private data class CachedStreamCommandHealthSnapshot(
-    val sampledAtMs: Long,
-    val snapshot: StreamCommandHealthSnapshot
-)
-
-private data class CachedStreamCommandDrainBackpressureSnapshot(
-    val sampledAtMs: Long,
-    val snapshot: StreamCommandDrainBackpressureSnapshot
-)
-
-internal data class AdminGatewayRoute(
-    val internalPath: String,
-    val fallbackTokenFamily: String,
-    val serviceTokenFamilies: Set<AdminServiceTokenFamily>,
-    val sessionRoles: Set<String>
-)
-
-private val adminGatewayPlatformAdminRoles = setOf(AdminIdentityService.RolePlatformAdmin)
-private val adminGatewayOperatorRoles = setOf(
-    AdminIdentityService.RoleOperator,
-    AdminIdentityService.RolePlatformAdmin
-)
-
-internal fun adminGatewayRouteFor(path: String, method: String = "POST"): AdminGatewayRoute? {
-    return when (path) {
-    "/admin/v1/reference/instruments" -> if (method in setOf("GET", "POST")) {
-        AdminGatewayRoute("/reference/instruments", "admin", setOf(AdminServiceTokenFamily.Admin), adminGatewayOperatorRoles)
-    } else {
-        null
-    }
-    "/admin/v1/reference/participants" -> if (method in setOf("GET", "POST")) {
-        AdminGatewayRoute("/reference/participants", "admin", setOf(AdminServiceTokenFamily.Admin), adminGatewayOperatorRoles)
-    } else {
-        null
-    }
-    "/admin/v1/reference/accounts" -> if (method in setOf("GET", "POST")) {
-        AdminGatewayRoute("/reference/accounts", "admin", setOf(AdminServiceTokenFamily.Admin), adminGatewayOperatorRoles)
-    } else {
-        null
-    }
-    "/admin/v1/auth/roles" -> if (method in setOf("GET", "POST")) {
-        AdminGatewayRoute("/auth/roles", "admin", setOf(AdminServiceTokenFamily.Admin), adminGatewayPlatformAdminRoles)
-    } else {
-        null
-    }
-    "/admin/v1/auth/actor-roles" -> if (method in setOf("GET", "POST")) {
-        AdminGatewayRoute("/auth/actor-roles", "admin", setOf(AdminServiceTokenFamily.Admin), adminGatewayPlatformAdminRoles)
-    } else {
-        null
-    }
-    "/admin/v1/access/users" -> if (method == "GET") {
-        AdminGatewayRoute(
-            "/internal/admin/access/users",
-            "admin",
-            setOf(AdminServiceTokenFamily.Admin),
-            adminGatewayOperatorRoles
-        )
-    } else {
-        null
-    }
-    "/admin/v1/access/roles" -> if (method == "GET") {
-        AdminGatewayRoute(
-            "/internal/admin/access/roles",
-            "admin",
-            setOf(AdminServiceTokenFamily.Admin),
-            adminGatewayOperatorRoles
-        )
-    } else {
-        null
-    }
-    "/admin/v1/access/users/trust-state" -> if (method == "POST") {
-        AdminGatewayRoute(
-            "/internal/admin/access/users/trust-state",
-            "admin",
-            setOf(AdminServiceTokenFamily.Admin),
-            adminGatewayOperatorRoles
-        )
-    } else {
-        null
-    }
-    "/admin/v1/access/users/roles" -> if (method == "POST") {
-        AdminGatewayRoute(
-            "/internal/admin/access/users/roles",
-            "admin",
-            setOf(AdminServiceTokenFamily.Admin),
-            adminGatewayOperatorRoles
-        )
-    } else {
-        null
-    }
-    "/admin/v1/access/users/roles/revoke" -> if (method == "POST") {
-        AdminGatewayRoute(
-            "/internal/admin/access/users/roles/revoke",
-            "admin",
-            setOf(AdminServiceTokenFamily.Admin),
-            adminGatewayOperatorRoles
-        )
-    } else {
-        null
-    }
-    // GET reads the boundary's read-only mirror; POST writes through the admin
-    // mutation path. Same public path, two different internal targets.
-    "/admin/v1/risk/account-controls" -> AdminGatewayRoute(
-        if (method == "GET") "/internal/boundary/account-risk/controls" else "/internal/admin/account-risk/controls",
-        "admin",
-        setOf(AdminServiceTokenFamily.Admin),
-        adminGatewayPlatformAdminRoles
-    )
-    "/admin/v1/risk/circuit-breakers" -> AdminGatewayRoute(
-        if (method == "GET") "/internal/boundary/circuit-breakers" else "/internal/admin/circuit-breakers",
-        "admin",
-        setOf(AdminServiceTokenFamily.Admin),
-        adminGatewayPlatformAdminRoles
-    )
-    "/admin/v1/risk/price-collars" -> AdminGatewayRoute(
-        if (method == "GET") "/internal/boundary/price-collars" else "/internal/admin/price-collars",
-        "admin",
-        setOf(AdminServiceTokenFamily.Admin),
-        adminGatewayPlatformAdminRoles
-    )
-    "/admin/v1/projections/order-lifecycle/rebuild", "/admin/v1/projections/market-data/rebuild" -> if (method == "POST") {
-        AdminGatewayRoute(
-            path.replace("/admin/v1/", "/internal/admin/"),
-            "admin",
-            setOf(AdminServiceTokenFamily.Admin),
-            adminGatewayOperatorRoles
-        )
-    } else {
-        null
-    }
-    else -> null
-    }
-}
 
 private data class PreparedApiV1Mutation(
     val route: String,
@@ -185,26 +36,11 @@ private sealed class PreparedApiV1MutationResult {
 // handling live in AdminSessionAuth.kt (see adminSessionAuth field below).
 private val localDeploymentProfiles = setOf("", "local", "dev", "development", "test", "ci")
 
-
-
 internal val apiV1OrderMutationRoutes = setOf(
     "/api/v1/orders/submit",
     "/api/v1/orders/modify",
     "/api/v1/orders/cancel"
 )
-
-private fun streamCommandPublicationMarker(
-    store: StreamCommandIntakeStore?,
-    mode: String,
-    runtimeRole: PlatformRuntimeRole
-): StreamCommandPublicationMarker? {
-    val marker = store ?: return null
-    return when (mode.trim().lowercase()) {
-        "async" -> if (runtimeRole == PlatformRuntimeRole.Api) AsyncStreamCommandPublicationMarker(marker) else marker
-        "none", "disabled" -> null
-        else -> marker
-    }
-}
 
 class PlatformHttpServer(
     private val port: Int = RuntimeEnv.int("PLATFORM_RUNTIME_PORT", 8080),
@@ -238,7 +74,7 @@ class PlatformHttpServer(
         RuntimeEnv.long("STREAM_ACK_BACKPRESSURE_SAMPLE_MS", 100L, min = 0L),
     private val streamCommandMaxEngineLag: Long =
         RuntimeEnv.long("STREAM_ACK_MAX_ENGINE_LAG", 0L, min = 0L),
-    private val streamCommandEngineDurablePrefix: String =
+    streamCommandEngineDurablePrefix: String =
         RuntimeEnv.string("MATCHING_ENGINE_DIRECT_STREAM_DURABLE_PREFIX", "reef-engine-direct"),
     private val streamCommandMaxProjectorLag: Long =
         RuntimeEnv.long("STREAM_ACK_MAX_PROJECTOR_LAG", 0L, min = 0L),
@@ -251,7 +87,7 @@ class PlatformHttpServer(
         ),
     private val streamCommandDrainBackpressureSampleMs: Long =
         RuntimeEnv.long("STREAM_ACK_DRAIN_BACKPRESSURE_SAMPLE_MS", 500L, min = 0L),
-    private val streamCommandPublishResponseTimeoutMs: Long =
+    streamCommandPublishResponseTimeoutMs: Long =
         RuntimeEnv.long(
             "STREAM_ACK_PUBLISH_RESPONSE_TIMEOUT_MS",
             RuntimeEnv.long("STREAM_ACK_PUBLISH_ACK_TIMEOUT_MS", 2_000L, min = 1L),
@@ -263,52 +99,37 @@ class PlatformHttpServer(
     private val streamAckProjectionStage: ProjectionStage =
         ProjectionStage.fromConfig(RuntimeEnv.string("STREAM_ACK_PROJECTION_STAGE", ProjectionStage.Full.configValue)),
     private val streamAckProjectorPartitions: String = RuntimeEnv.string("STREAM_ACK_PROJECTOR_PARTITIONS", "all"),
-    private val streamAckProjectorBatchSize: Int = RuntimeEnv.int("STREAM_ACK_PROJECTOR_BATCH_SIZE", 250, min = 1),
-    private val streamAckProjectorPollMs: Long = RuntimeEnv.long("STREAM_ACK_PROJECTOR_POLL_MS", 50L, min = 1L),
+    streamAckProjectorBatchSize: Int = RuntimeEnv.int("STREAM_ACK_PROJECTOR_BATCH_SIZE", 250, min = 1),
+    streamAckProjectorPollMs: Long = RuntimeEnv.long("STREAM_ACK_PROJECTOR_POLL_MS", 50L, min = 1L),
     private val venueEventMaterializerEnabled: Boolean = RuntimeEnv.bool("VENUE_EVENT_MATERIALIZER_ENABLED", false),
     private val venueEventMaterializerBatchSize: Int = RuntimeEnv.int("VENUE_EVENT_MATERIALIZER_BATCH_SIZE", 100, min = 1),
-    private val venueEventMaterializerPollMs: Long = RuntimeEnv.long("VENUE_EVENT_MATERIALIZER_POLL_MS", 25L, min = 1L),
-    private val venueEventMaterializerFetchTimeoutMs: Long =
+    venueEventMaterializerPollMs: Long = RuntimeEnv.long("VENUE_EVENT_MATERIALIZER_POLL_MS", 25L, min = 1L),
+    venueEventMaterializerFetchTimeoutMs: Long =
         RuntimeEnv.long("VENUE_EVENT_MATERIALIZER_FETCH_TIMEOUT_MS", 200L, min = 1L),
     private val marketDataProjectorEnabled: Boolean = RuntimeEnv.bool("MARKET_DATA_PROJECTOR_ENABLED", false),
-    private val marketDataProjectorProjectionName: String =
+    marketDataProjectorProjectionName: String =
         RuntimeEnv.string("MARKET_DATA_PROJECTOR_PROJECTION_NAME", "market-data-top-of-book"),
-    private val marketDataProjectorSourceProjectionName: String =
+    marketDataProjectorSourceProjectionName: String =
         RuntimeEnv.string("MARKET_DATA_PROJECTOR_SOURCE_PROJECTION_NAME", "runtime-normalized-venue-outcomes"),
-    private val marketDataProjectorPollMs: Long =
+    marketDataProjectorPollMs: Long =
         RuntimeEnv.long("MARKET_DATA_PROJECTOR_POLL_MS", 250L, min = 1L),
-    private val marketDataProjectorBatchSize: Int =
+    marketDataProjectorBatchSize: Int =
         RuntimeEnv.int("MARKET_DATA_PROJECTOR_BATCH_SIZE", 500, min = 1),
     private val orderLifecycleProjectorEnabled: Boolean = RuntimeEnv.bool("ORDER_LIFECYCLE_PROJECTOR_ENABLED", false),
-    private val downstreamProjectionInstrumentationEnabled: Boolean =
+    downstreamProjectionInstrumentationEnabled: Boolean =
         RuntimeEnv.bool("PROJECTION_DOWNSTREAM_INSTRUMENTATION_ENABLED", false),
-    private val orderLifecycleProjectorPollMs: Long =
+    orderLifecycleProjectorPollMs: Long =
         RuntimeEnv.long("ORDER_LIFECYCLE_PROJECTOR_POLL_MS", 250L, min = 1L),
-    private val orderLifecycleProjectorBatchSize: Int =
+    orderLifecycleProjectorBatchSize: Int =
         RuntimeEnv.int("ORDER_LIFECYCLE_PROJECTOR_BATCH_SIZE", 500, min = 1),
-    private val orderLifecycleProjectorWorkers: Int =
+    orderLifecycleProjectorWorkers: Int =
         RuntimeEnv.int("ORDER_LIFECYCLE_PROJECTOR_WORKERS", 1, min = 1),
     private val commandProcessingMode: CommandProcessingMode = CommandProcessingMode.SyncResult,
     private val legacyMutationRoutesEnabled: Boolean = RuntimeEnv.bool("PLATFORM_LEGACY_MUTATION_ROUTES_ENABLED", false),
-    private val localDevAdminAuthBypass: Boolean = localDevAdminAuthBypassEnabled(),
+    localDevAdminAuthBypass: Boolean = localDevAdminAuthBypassEnabled(),
     private val internalHttpExposureMode: InternalHttpExposureMode = InternalHttpExposureMode.fromEnv(),
-    private val localDevAdminUiBaseUrl: String? = localDevAdminUiBaseUrl()
+    localDevAdminUiBaseUrl: String? = localDevAdminUiBaseUrl()
 ) {
-    companion object {
-        private val streamPublishTimeoutExecutor = ScheduledThreadPoolExecutor(1) { runnable ->
-            Thread(runnable, "reef-stream-publish-timeout").apply { isDaemon = true }
-        }.apply {
-            removeOnCancelPolicy = true
-        }
-        private val streamHealthExecutor = Executors.newCachedThreadPool { runnable ->
-            Thread(runnable, "reef-stream-health").apply { isDaemon = true }
-        }
-        private const val STREAM_HEALTH_GRACE_MS = 1_000L
-        private const val STREAM_HEALTH_PATIENCE_MS = 2_000L
-        private val streamPublishFailureLogCount = AtomicLong(0L)
-        private val streamPublishFailureLastLogMs = AtomicLong(0L)
-    }
-
     private val maxRequestBodyBytes: Int =
         RuntimeEnv.int("PLATFORM_HTTP_MAX_REQUEST_BYTES", 1024 * 1024, min = 1024)
     private val adminSessionCookieName: String =
@@ -337,14 +158,39 @@ class PlatformHttpServer(
         instrumentPriceCollarStore = instrumentPriceCollarStore,
         adminSessionAuth = adminSessionAuth
     )
-    @Volatile
-    private var streamBackpressureSnapshot: CachedStreamCommandHealthSnapshot? = null
-    private val streamHealthSampling = AtomicReference<StreamHealthSampling?>()
-    @Volatile
-    private var streamDrainBackpressureSnapshot: CachedStreamCommandDrainBackpressureSnapshot? = null
-    private val streamDrainBackpressureSamplerStarted = AtomicBoolean(false)
-    private val streamCommandPublicationMarker: StreamCommandPublicationMarker? =
+    private val streamCommandPublicationMarker =
         streamCommandPublicationMarker(streamCommandIntakeStore, streamCommandMarkPublishedMode, runtimeRole)
+    private val guardrails =
+        OrderGuardrails(accountRiskCheck, commandCircuitBreakerCheck, instrumentPriceCollarCheck, boundaryRejectionLog)
+    private val intakePressure = StreamIntakePressure(
+        api = api,
+        streamCommandHealthCheck = streamCommandHealthCheck,
+        streamCommandConfig = streamCommandConfig,
+        streamCommandMaxStorageUtilization = streamCommandMaxStorageUtilization,
+        streamCommandBackpressureSampleMs = streamCommandBackpressureSampleMs,
+        streamCommandMaxEngineLag = streamCommandMaxEngineLag,
+        streamCommandEngineDurablePrefix = streamCommandEngineDurablePrefix,
+        streamCommandMaxProjectorLag = streamCommandMaxProjectorLag,
+        streamCommandDrainBackpressurePolicy = streamCommandDrainBackpressurePolicy,
+        streamCommandDrainBackpressureSampleMs = streamCommandDrainBackpressureSampleMs,
+        streamAckProjectionName = streamAckProjectionName
+    )
+    private val streamAckIntake = StreamAckIntake(
+        api = api,
+        boundary = boundary,
+        guardrails = guardrails,
+        abuseProtectionHook = abuseProtectionHook,
+        pressure = intakePressure,
+        streamCommandIntakeStore = streamCommandIntakeStore,
+        streamCommandPublisher = streamCommandPublisher,
+        streamCommandConfig = streamCommandConfig,
+        streamCommandPublicationMarker = streamCommandPublicationMarker,
+        streamCommandMarkPublishedMode = streamCommandMarkPublishedMode,
+        streamCommandPublishResponseTimeoutMs = streamCommandPublishResponseTimeoutMs
+    )
+    private val commandStatuses = CommandStatusReads(
+        api, boundary, commandProcessingMode, commandStatusLookup, streamCommandIntakeStore, streamCommandPublicationMarker
+    )
     private val runtimeLoopStarter = RuntimeLoopStarter(
         api = api,
         runtimeRole = runtimeRole,
@@ -404,12 +250,8 @@ class PlatformHttpServer(
         api = api,
         runtimeLoopStarter = runtimeLoopStarter
     )
-    private val streamCommandDrainBackpressureSampler: StreamCommandDrainBackpressureSampler? by lazy {
-        buildStreamCommandDrainBackpressureSampler()
-    }
     private val legacySetupRoutes: PlatformLegacySetupRoutes by lazy {
         PlatformLegacySetupRoutes(
-            maxRequestBodyBytes = maxRequestBodyBytes,
             legacyMutationRoutesEnabled = legacyMutationRoutesEnabled,
             createInstrument = { body -> api.createInstrument(body) },
             instruments = { api.instruments() },
@@ -433,6 +275,9 @@ class PlatformHttpServer(
             readiness = ::readiness,
             abuseStatsJson = { riskGuardrailGateway.abuseStatsJson(abuseProtectionHook.stats()) }
         )
+    }
+    private val adminGateway: AdminGateway by lazy {
+        AdminGateway(api, adminSessionAuth, adminAccessGateway, adminDataRoutes)
     }
 
     constructor(
@@ -498,375 +343,7 @@ class PlatformHttpServer(
         val workerThreads = RuntimeEnv.int("PLATFORM_HTTP_THREADS", 32, min = 4)
         server.executor = Executors.newFixedThreadPool(workerThreads)
 
-        registerDiagnosticRoutes(server)
-        registerAdminAuthRoutes(server)
-
-        val adminGatewayPaths = listOf(
-            "/admin/v1/reference/instruments",
-            "/admin/v1/reference/participants",
-            "/admin/v1/reference/accounts",
-            "/admin/v1/auth/roles",
-            "/admin/v1/auth/actor-roles",
-            "/admin/v1/access/users",
-            "/admin/v1/access/roles",
-            "/admin/v1/access/users/trust-state",
-            "/admin/v1/access/users/roles",
-            "/admin/v1/access/users/roles/revoke",
-            "/admin/v1/risk/account-controls",
-            "/admin/v1/risk/circuit-breakers",
-            "/admin/v1/risk/price-collars",
-            "/admin/v1/projections/order-lifecycle/rebuild",
-            "/admin/v1/projections/market-data/rebuild"
-        )
-        for (path in adminGatewayPaths.distinct()) {
-            server.createContext(path) { exchange ->
-                if (adminSessionAuth.handleLocalDevAdminUiCorsPreflight(exchange)) return@createContext
-                handleAdminGatewayRoute(exchange)
-            }
-        }
-
-        if (runtimeRole.publicHttpEnabled) {
-        server.createContext("/api/v1/commands/") { exchange ->
-            handleCommandStatusLookup(exchange)
-        }
-
-        server.createContext("/orders/submit") { exchange ->
-            if (exchange.requestMethod != "POST") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowDirectOrderRoute(exchange)) return@createContext
-            try {
-                val body = readRequestBody(exchange) ?: return@createContext
-                adminSessionAuth.writeJson(exchange, 200, api.submitOrder(body))
-            } catch (ex: Exception) {
-                adminSessionAuth.writeJson(exchange, 503, runtimeUnavailableJson(ex))
-            }
-        }
-
-        server.createContext("/api/v1/orders/submit") { exchange ->
-            handleApiV1Mutation(exchange, "/api/v1/orders/submit") { body ->
-                api.submitOrder(body)
-            }
-        }
-
-        server.createContext("/reference/instruments") { exchange ->
-            when (exchange.requestMethod) {
-                "POST" -> {
-                    if (!allowLegacyRoute(exchange)) return@createContext
-                    val body = readRequestBody(exchange) ?: return@createContext
-                    adminSessionAuth.writeJson(exchange, 200, api.createInstrument(body))
-                }
-                "GET" -> {
-                    if (!allowLegacyRoute(exchange)) return@createContext
-                    adminSessionAuth.writeJson(exchange, 200, api.instruments())
-                }
-                else -> adminSessionAuth.methodNotAllowed(exchange)
-            }
-        }
-
-        server.createContext("/reference/participants") { exchange ->
-            when (exchange.requestMethod) {
-                "POST" -> {
-                    if (!allowLegacyRoute(exchange)) return@createContext
-                    val body = readRequestBody(exchange) ?: return@createContext
-                    adminSessionAuth.writeJson(exchange, 200, api.createParticipant(body))
-                }
-                "GET" -> {
-                    if (!allowLegacyRoute(exchange)) return@createContext
-                    adminSessionAuth.writeJson(exchange, 200, api.participants())
-                }
-                else -> adminSessionAuth.methodNotAllowed(exchange)
-            }
-        }
-
-        server.createContext("/reference/accounts") { exchange ->
-            when (exchange.requestMethod) {
-                "POST" -> {
-                    if (!allowLegacyRoute(exchange)) return@createContext
-                    val body = readRequestBody(exchange) ?: return@createContext
-                    adminSessionAuth.writeJson(exchange, 200, api.createAccount(body))
-                }
-                "GET" -> {
-                    if (!allowLegacyRoute(exchange)) return@createContext
-                    adminSessionAuth.writeJson(exchange, 200, api.accounts())
-                }
-                else -> adminSessionAuth.methodNotAllowed(exchange)
-            }
-        }
-
-        server.createContext("/auth/roles") { exchange ->
-            when (exchange.requestMethod) {
-                "POST" -> {
-                    if (!allowLegacyRoute(exchange)) return@createContext
-                    val body = readRequestBody(exchange) ?: return@createContext
-                    adminSessionAuth.writeJson(exchange, 200, api.createRole(body))
-                }
-                "GET" -> {
-                    if (!allowLegacyRoute(exchange)) return@createContext
-                    adminSessionAuth.writeJson(exchange, 200, api.roles())
-                }
-                else -> adminSessionAuth.methodNotAllowed(exchange)
-            }
-        }
-
-        server.createContext("/auth/actor-roles") { exchange ->
-            when (exchange.requestMethod) {
-                "POST" -> {
-                    if (!allowLegacyRoute(exchange)) return@createContext
-                    val body = readRequestBody(exchange) ?: return@createContext
-                    adminSessionAuth.writeJson(exchange, 200, api.assignRole(body))
-                }
-                "GET" -> {
-                    if (!allowLegacyRoute(exchange)) return@createContext
-                    val actorId = exchange.queryValue("actorId")
-                    adminSessionAuth.writeJson(exchange, 200, api.actorRoles(actorId))
-                }
-                else -> adminSessionAuth.methodNotAllowed(exchange)
-            }
-        }
-
-        server.createContext("/orders/cancel") { exchange ->
-            if (exchange.requestMethod != "POST") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowDirectOrderRoute(exchange)) return@createContext
-            try {
-                val body = readRequestBody(exchange) ?: return@createContext
-                adminSessionAuth.writeJson(exchange, 200, api.cancelOrder(body))
-            } catch (ex: Exception) {
-                adminSessionAuth.writeJson(exchange, 503, runtimeUnavailableJson(ex))
-            }
-        }
-
-        server.createContext("/api/v1/orders/cancel") { exchange ->
-            handleApiV1Mutation(exchange, "/api/v1/orders/cancel") { body ->
-                api.cancelOrder(body)
-            }
-        }
-
-        server.createContext("/api/v1/orders/cancel-by-client-order") { exchange ->
-            handleCancelByClientOrder(exchange)
-        }
-
-        server.createContext("/orders/modify") { exchange ->
-            if (exchange.requestMethod != "POST") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowDirectOrderRoute(exchange)) return@createContext
-            try {
-                val body = readRequestBody(exchange) ?: return@createContext
-                adminSessionAuth.writeJson(exchange, 200, api.modifyOrder(body))
-            } catch (ex: Exception) {
-                adminSessionAuth.writeJson(exchange, 503, runtimeUnavailableJson(ex))
-            }
-        }
-
-        server.createContext("/api/v1/orders/modify") { exchange ->
-            handleApiV1Mutation(exchange, "/api/v1/orders/modify") { body ->
-                api.modifyOrder(body)
-            }
-        }
-
-        server.createContext("/orders/") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowLegacyRoute(exchange) || !allowApiV1Read(exchange, "/orders/{orderId}")) {
-                return@createContext
-            }
-
-            val path = exchange.requestURI.path.removePrefix("/orders/")
-            if (path.endsWith("/events")) {
-                val orderId = path.removeSuffix("/events").trimEnd('/')
-                adminSessionAuth.writeJson(exchange, 200, api.orderEvents(orderId, exchange.queryValue("runId").ifBlank { null }))
-                return@createContext
-            }
-
-            val orderId = path.trimEnd('/')
-            val result = api.orderWithStatus(orderId, exchange.queryValue("runId").ifBlank { null })
-            adminSessionAuth.writeJson(exchange, if (result.found) 200 else 404, result.body)
-        }
-
-        server.createContext("/orders") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowLegacyRoute(exchange) || !allowApiV1Read(exchange, "/orders")) {
-                return@createContext
-            }
-            adminSessionAuth.writeJson(exchange, 200, api.orders())
-        }
-
-        server.createContext("/api/v1/market-data/snapshots/") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowApiV1Read(exchange, "/api/v1/market-data/snapshots/{instrumentId}")) {
-                return@createContext
-            }
-            val instrumentId = exchange.requestURI.path.removePrefix("/api/v1/market-data/snapshots/").trimEnd('/')
-            val projectionName = exchange.queryValue("projectionName").ifBlank { "market-data-top-of-book" }
-            val result = api.marketDataSnapshotWithStatus(instrumentId, projectionName)
-            adminSessionAuth.writeJson(exchange, if (result.found) 200 else 404, result.body)
-        }
-
-        server.createContext("/api/v1/data/availability") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowApiV1Read(exchange, "/api/v1/data/availability")) {
-                return@createContext
-            }
-            val venueProjectionName = exchange.queryValue("venueProjectionName").ifBlank { "runtime-normalized-venue-outcomes" }
-            val marketDataProjectionName = exchange.queryValue("marketDataProjectionName").ifBlank { "market-data-top-of-book" }
-            adminSessionAuth.writeJson(exchange, 200, api.dataAvailability(venueProjectionName, marketDataProjectionName))
-        }
-
-        server.createContext("/api/v1/market-data/depth/") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowApiV1Read(exchange, "/api/v1/market-data/depth/{instrumentId}")) {
-                return@createContext
-            }
-            val instrumentId = exchange.requestURI.path.removePrefix("/api/v1/market-data/depth/").trimEnd('/')
-            val levels = exchange.queryValue("levels").toIntOrNull() ?: 5
-            val projectionName = exchange.queryValue("projectionName").ifBlank { "market-data-depth" }
-            val sourceProjectionName = exchange.queryValue("sourceProjectionName").ifBlank { "runtime-normalized-venue-outcomes" }
-            val result = api.marketDataDepthSnapshotWithStatus(instrumentId, levels, projectionName, sourceProjectionName)
-            adminSessionAuth.writeJson(exchange, if (result.found) 200 else 404, result.body)
-        }
-
-        server.createContext("/api/v1/market-data/trades/") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowApiV1Read(exchange, "/api/v1/market-data/trades/{instrumentId}")) {
-                return@createContext
-            }
-            val instrumentId = exchange.requestURI.path.removePrefix("/api/v1/market-data/trades/").trimEnd('/')
-            val limit = exchange.queryValue("limit").toIntOrNull() ?: 50
-            val beforeSequence = exchange.queryValue("before").toLongOrNull()
-            adminSessionAuth.writeJson(exchange, 200, api.tradeTape(instrumentId, limit, beforeSequence))
-        }
-
-        server.createContext("/api/v1/market-data/bars/") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowApiV1Read(exchange, "/api/v1/market-data/bars/{instrumentId}")) {
-                return@createContext
-            }
-            val instrumentId = exchange.requestURI.path.removePrefix("/api/v1/market-data/bars/").trimEnd('/')
-            val interval = exchange.queryValue("interval")
-            val start = exchange.queryValue("start")
-            val end = exchange.queryValue("end")
-            val result = api.intradayBarsWithStatus(instrumentId, interval, start, end)
-            adminSessionAuth.writeJson(exchange, if (result.found) 200 else 400, result.body)
-        }
-
-        server.createContext("/api/v1/orders/current") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            val participantId = exchange.queryValue("participantId")
-            val boundaryError = boundary.checkParticipantRead(exchange.requestHeaders, "/api/v1/orders/current", participantId)
-            if (boundaryError != null) {
-                adminSessionAuth.writeJson(exchange, boundaryError.status, boundary.toErrorJson(boundaryError, correlationId(exchange.requestHeaders)))
-                return@createContext
-            }
-            val instrumentId = exchange.queryValue("instrumentId")
-            val limit = boundedQueryLimit(exchange.queryValue("limit"), defaultValue = 50)
-            adminSessionAuth.writeJson(exchange, 200, api.ownOrders(participantId, openOnly = true, instrumentId = instrumentId, limit = limit))
-        }
-
-        server.createContext("/api/v1/orders/history") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            val participantId = exchange.queryValue("participantId")
-            val boundaryError = boundary.checkParticipantRead(exchange.requestHeaders, "/api/v1/orders/history", participantId)
-            if (boundaryError != null) {
-                adminSessionAuth.writeJson(exchange, boundaryError.status, boundary.toErrorJson(boundaryError, correlationId(exchange.requestHeaders)))
-                return@createContext
-            }
-            val instrumentId = exchange.queryValue("instrumentId")
-            val limit = boundedQueryLimit(exchange.queryValue("limit"), defaultValue = 50)
-            adminSessionAuth.writeJson(exchange, 200, api.ownOrders(participantId, openOnly = false, instrumentId = instrumentId, limit = limit))
-        }
-
-        server.createContext("/api/v1/orders/fills") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            val participantId = exchange.queryValue("participantId")
-            val boundaryError = boundary.checkParticipantRead(exchange.requestHeaders, "/api/v1/orders/fills", participantId)
-            if (boundaryError != null) {
-                adminSessionAuth.writeJson(exchange, boundaryError.status, boundary.toErrorJson(boundaryError, correlationId(exchange.requestHeaders)))
-                return@createContext
-            }
-            val instrumentId = exchange.queryValue("instrumentId")
-            val runId = exchange.queryValue("runId")
-            val limit = boundedQueryLimit(exchange.queryValue("limit"), defaultValue = 50)
-            adminSessionAuth.writeJson(exchange, 200, api.ownExecutions(participantId, instrumentId = instrumentId, runId = runId, limit = limit))
-        }
-
-        server.createContext("/trades") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowLegacyRoute(exchange) || !allowApiV1Read(exchange, "/trades")) {
-                return@createContext
-            }
-            val limit = boundedQueryLimit(exchange.queryValue("limit"), defaultValue = 50)
-            adminSessionAuth.writeJson(exchange, 200, api.recentTrades(limit))
-        }
-
-        server.createContext("/events") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowLegacyRoute(exchange) || !allowApiV1Read(exchange, "/events")) {
-                return@createContext
-            }
-            val limit = boundedQueryLimit(exchange.queryValue("limit"), defaultValue = 50)
-            adminSessionAuth.writeJson(exchange, 200, api.recentEvents(limit))
-        }
-
-        server.createContext("/traces/") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowLegacyRoute(exchange)) return@createContext
-
-            val path = exchange.requestURI.path.removePrefix("/traces/")
-            if (!path.endsWith("/events")) {
-                exchange.sendResponseHeaders(404, -1)
-                exchange.close()
-                return@createContext
-            }
-
-            val traceId = path.removeSuffix("/events").trimEnd('/')
-            adminSessionAuth.writeJson(exchange, 200, api.traceEvents(traceId))
-        }
-        }
-
+        server.createContext("/", ::serve)
         server.start()
         startRuntimeLoops()
         println("platform-runtime role=${runtimeRole.configValue} listening on :$port")
@@ -887,23 +364,44 @@ class PlatformHttpServer(
             runtimeLoopStarter.startOrderLifecycleProjector()
         }
         if (runtimeRole == PlatformRuntimeRole.Api && commandProcessingMode == CommandProcessingMode.StreamAck) {
-            startStreamCommandDrainBackpressureSampler()
+            intakePressure.startStreamCommandDrainBackpressureSampler()
         }
     }
 
-    private fun writeHotPathResponse(exchange: HttpExchange, response: PlatformHotPathResponse) {
-        adminSessionAuth.applyLocalDevAdminUiCors(exchange)
-        if (response.body.isEmpty() && response.contentType == null) {
+    private fun serve(exchange: HttpExchange) {
+        val response = try {
+            val body = HotPathMetrics.time("api.readRequestBody") { readRequestBody(exchange) }
+            if (body == null) {
+                requestTooLargeResponse(maxRequestBodyBytes)
+            } else {
+                handleHotPathRequest(
+                    PlatformHotPathRequest(
+                        method = exchange.requestMethod,
+                        path = exchange.requestURI.path,
+                        query = exchange.requestURI.rawQuery,
+                        headers = exchange.requestHeaders,
+                        remoteAddress = exchange.remoteAddress.address?.hostAddress,
+                        body = body
+                    )
+                ) ?: notFoundResponse()
+            }
+        } catch (ex: Exception) {
+            requestFailedResponse(ex)
+        }
+        HotPathMetrics.time("api.writeResponse") { writeResponse(exchange, response) }
+    }
+
+    private fun writeResponse(exchange: HttpExchange, response: PlatformHotPathResponse) {
+        response.headers.forEach { (name, value) -> exchange.responseHeaders.add(name, value) }
+        response.contentType?.let { exchange.responseHeaders.add("Content-Type", it) }
+        val bytes = response.body.toByteArray()
+        if (bytes.isEmpty()) {
             exchange.sendResponseHeaders(response.status, -1)
             exchange.close()
             return
         }
-        val bytes = response.body.toByteArray()
-        response.contentType?.let { exchange.responseHeaders.add("Content-Type", it) }
         exchange.sendResponseHeaders(response.status, bytes.size.toLong())
-        exchange.responseBody.use { output ->
-            output.write(bytes)
-        }
+        exchange.responseBody.use { output -> output.write(bytes) }
     }
 
     private fun readiness(): PlatformHotPathResponse {
@@ -1007,296 +505,158 @@ class PlatformHttpServer(
         return PlatformHotPathResponse(if (enabledDependenciesReady) 200 else 503, report)
     }
 
-    private fun registerDiagnosticRoutes(server: HttpServer) {
-        adminDataRoutes.paths.forEach { path ->
-            server.createContext(path) { exchange ->
-                if (exchange.requestURI.path.startsWith("/internal/") && !allowInternalHttpRoute(exchange)) {
-                    return@createContext
-                }
-                val body = if (exchange.requestMethod == "POST") {
-                    readRequestBody(exchange) ?: return@createContext
-                } else {
-                    ""
-                }
-                withAdminRequestPrincipal(exchange) {
-                    val response = adminDataRoutes.handle(
-                        method = exchange.requestMethod,
-                        path = exchange.requestURI.path,
-                        query = exchange.requestURI.query,
-                        body = body
-                    )
-                    if (response == null) {
-                        exchange.sendResponseHeaders(404, -1)
-                        exchange.close()
-                    } else {
-                        writeHotPathResponse(exchange, response)
-                    }
-                }
-            }
-        }
-    }
-
-    // Delegates to AdminSessionAuth (see field above); kept as same-named forwarding
-    // wrappers so the ~15 call sites elsewhere in this class stay untouched.
-    private fun registerAdminAuthRoutes(server: HttpServer) = adminSessionAuth.register(server)
-
-    private fun allowInternalHttpRoute(exchange: HttpExchange): Boolean = adminSessionAuth.allowInternalHttpRoute(exchange)
-
     private fun isLoopback(address: String?): Boolean = adminSessionAuth.isLoopback(address)
-
-    private fun withAdminRequestPrincipal(exchange: HttpExchange, block: () -> Unit) {
-        adminSessionAuth.withPrincipal(exchange, block)
-    }
-
-    private fun <T> withAdminRequestPrincipal(principal: AdminRequestPrincipal, block: () -> T): T {
-        return adminSessionAuth.withPrincipal(principal, block)
-    }
 
     private fun adminPrincipal(headers: Headers): AdminRequestPrincipal = adminSessionAuth.principal(headers)
 
-    private fun handleAdminGatewayRoute(exchange: HttpExchange) {
-        if (adminSessionAuth.handleLocalDevAdminUiCorsPreflight(exchange)) return
-        val route = adminGatewayRouteFor(exchange.requestURI.path, exchange.requestMethod)
-        if (route == null) {
-            exchange.sendResponseHeaders(404, -1)
-            exchange.close()
-            return
+    /** What this process answers, whichever web server is in front of it. */
+    private val routes: PlatformRouteTable by lazy {
+        PlatformRouteTable {
+            adminDataRoutes.paths.forEach { path ->
+                admin(path) { request -> internalRouteRefusal(request) ?: adminDataResponse(request) }
+            }
+            admin("/admin/auth/", adminSessionAuth::handle)
+            admin("/admin/v1/", adminGateway::handleAdminGatewayRequest)
+            readRoutes() // every role can see the views; orders only come in at the API
+            if (runtimeRole.publicHttpEnabled) {
+                orderRoutes()
+                legacyRoutes()
+            }
         }
-        val principal = authorizeAdminGateway(exchange, route) ?: return
-        val body = if (exchange.requestMethod in setOf("POST", "PUT", "PATCH")) {
-            readRequestBody(exchange) ?: return
-        } else {
-            ""
-        }
-        withAdminRequestPrincipal(principal) {
-            val response = adminSetupGatewayResponse(exchange.requestMethod, route.internalPath, exchange.requestURI.query, body)
-                ?: adminAccessGatewayResponse(exchange.requestMethod, route.internalPath, exchange.requestURI.query, body)
-                ?: adminDataRoutes.handle(
-                    method = exchange.requestMethod,
-                    path = route.internalPath,
-                    query = exchange.requestURI.query,
-                    body = body
+    }
+
+    private fun PlatformRouteTable.orderRoutes() {
+        mutation("/api/v1/orders/submit") { body -> api.submitOrder(body) }
+        mutation("/api/v1/orders/modify") { body -> api.modifyOrder(body) }
+        mutation("/api/v1/orders/cancel") { body -> api.cancelOrder(body) }
+        post("/api/v1/orders/cancel-by-client-order", ::cancelByClientOrderResponse)
+    }
+
+    private fun PlatformRouteTable.readRoutes() {
+        get("/api/v1/commands/", commandStatuses::commandStatusLookupResponse)
+        get("/api/v1/orders/current") { request -> readOrdersResponse(request, request.path, openOnly = true) }
+        get("/api/v1/orders/history") { request -> readOrdersResponse(request, request.path, openOnly = false) }
+        get("/api/v1/orders/fills") { request -> readOrderFillsResponse(request, request.path) }
+        read("/api/v1/data/availability") { request ->
+            PlatformHotPathResponse(
+                200,
+                api.dataAvailability(
+                    venueProjectionName = request.parameter("venueProjectionName").ifBlank { "runtime-normalized-venue-outcomes" },
+                    marketDataProjectionName = request.parameter("marketDataProjectionName").ifBlank { "market-data-top-of-book" }
                 )
-                ?: PlatformHotPathResponse(404, JsonCodec.writeObject("error" to "admin route not found"))
-            writeHotPathResponse(exchange, response)
-        }
-    }
-
-    private fun handleAdminGatewayRequest(request: PlatformHotPathRequest): PlatformHotPathResponse {
-        val route = adminGatewayRouteFor(request.path, request.method)
-            ?: return PlatformHotPathResponse(404, JsonCodec.writeObject("error" to "admin route not found"))
-        val principal = authorizeAdminGateway(request, route)
-            ?: return unauthorizedAdminGatewayResponse(route)
-        val body = if (request.method in setOf("POST", "PUT", "PATCH")) request.body else ""
-        return withAdminRequestPrincipal(principal) {
-            adminSetupGatewayResponse(request.method, route.internalPath, request.query, body)
-                ?: adminAccessGatewayResponse(request.method, route.internalPath, request.query, body)
-                ?: adminDataRoutes.handle(
-                    method = request.method,
-                    path = route.internalPath,
-                    query = request.query,
-                    body = body
-                )
-                ?: PlatformHotPathResponse(404, JsonCodec.writeObject("error" to "admin route not found"))
-        }
-    }
-
-    private fun adminAccessGatewayResponse(
-        method: String,
-        path: String,
-        query: String?,
-        body: String
-    ): PlatformHotPathResponse? {
-        if (!path.startsWith("/internal/admin/access/")) return null
-        return when (path) {
-            "/internal/admin/access/users" -> if (method == "GET") {
-                adminAccessGateway.usersResponse(query)
-            } else {
-                methodNotAllowedResponse()
-            }
-            "/internal/admin/access/roles" -> if (method == "GET") {
-                adminAccessGateway.rolesResponse()
-            } else {
-                methodNotAllowedResponse()
-            }
-            "/internal/admin/access/users/trust-state" -> if (method == "POST") {
-                adminAccessGateway.updateTrustStateResponse(body)
-            } else {
-                methodNotAllowedResponse()
-            }
-            "/internal/admin/access/users/roles" -> if (method == "POST") {
-                adminAccessGateway.assignRoleResponse(body)
-            } else {
-                methodNotAllowedResponse()
-            }
-            "/internal/admin/access/users/roles/revoke" -> if (method == "POST") {
-                adminAccessGateway.revokeRoleResponse(body)
-            } else {
-                methodNotAllowedResponse()
-            }
-            else -> null
-        }
-    }
-
-    private fun adminSetupGatewayResponse(
-        method: String,
-        path: String,
-        query: String?,
-        body: String
-    ): PlatformHotPathResponse? {
-        return when (path) {
-            "/reference/instruments" -> getOrPostSetupGateway(method, { api.instruments() }, { api.createInstrument(body) })
-            "/reference/participants" -> getOrPostSetupGateway(method, { api.participants() }, { api.createParticipant(body) })
-            "/reference/accounts" -> getOrPostSetupGateway(method, { api.accounts() }, { api.createAccount(body) })
-            "/auth/roles" -> getOrPostSetupGateway(method, { api.roles() }, { api.createRole(body) })
-            "/auth/actor-roles" -> getOrPostSetupGateway(
-                method,
-                { api.actorRoles(queryValue(query, "actorId")) },
-                { api.assignRole(body) }
             )
-            "/internal/admin/projections/order-lifecycle/rebuild" -> adminSetupGatewayOperation { api.rebuildOrderLifecycleState() }
-            "/internal/admin/projections/market-data/rebuild" -> adminSetupGatewayOperation {
-                api.refreshMarketDataSnapshots(
-                    queryValue(query, "projectionName").ifBlank { "market-data-top-of-book" },
-                    queryValue(query, "sourceProjectionName").ifBlank { "runtime-normalized-venue-outcomes" }
+        }
+        read("/api/v1/market-data/snapshots/", "{instrumentId}") { request ->
+            val result = api.marketDataSnapshotWithStatus(
+                request.pathBelow("/api/v1/market-data/snapshots/"),
+                request.parameter("projectionName").ifBlank { "market-data-top-of-book" }
+            )
+            PlatformHotPathResponse(if (result.found) 200 else 404, result.body)
+        }
+        read("/api/v1/market-data/depth/", "{instrumentId}") { request ->
+            val result = api.marketDataDepthSnapshotWithStatus(
+                instrumentId = request.pathBelow("/api/v1/market-data/depth/"),
+                levels = request.parameter("levels").toIntOrNull() ?: 5,
+                projectionName = request.parameter("projectionName").ifBlank { "market-data-depth" },
+                sourceProjectionName = request.parameter("sourceProjectionName").ifBlank { "runtime-normalized-venue-outcomes" }
+            )
+            PlatformHotPathResponse(if (result.found) 200 else 404, result.body)
+        }
+        read("/api/v1/market-data/trades/", "{instrumentId}") { request ->
+            PlatformHotPathResponse(
+                200,
+                api.tradeTape(
+                    instrumentId = request.pathBelow("/api/v1/market-data/trades/"),
+                    limit = request.parameter("limit").toIntOrNull() ?: 50,
+                    beforeSequence = request.parameter("before").toLongOrNull()
                 )
-            }
-            else -> null
+            )
+        }
+        read("/api/v1/market-data/bars/", "{instrumentId}") { request ->
+            val result = api.intradayBarsWithStatus(
+                instrumentId = request.pathBelow("/api/v1/market-data/bars/"),
+                interval = request.parameter("interval"),
+                start = request.parameter("start"),
+                end = request.parameter("end")
+            )
+            PlatformHotPathResponse(if (result.found) 200 else 400, result.body)
         }
     }
 
-    private fun getOrPostSetupGateway(
-        method: String,
-        getOperation: () -> String,
-        postOperation: () -> String
-    ): PlatformHotPathResponse {
-        return when (method) {
-            "GET" -> adminSetupGatewayOperation(getOperation)
-            "POST" -> adminSetupGatewayOperation(postOperation)
-            else -> methodNotAllowedResponse()
+    /** For set-up and debugging on the machine itself. They refuse unless PLATFORM_LEGACY_MUTATION_ROUTES_ENABLED is set. */
+    private fun PlatformRouteTable.legacyRoutes() {
+        legacySetupRoutes.paths.forEach { path -> any(path, legacySetupRoutes::handle) }
+        post("/orders/submit") { request -> directOrderResponse(request) { body -> api.submitOrder(body) } }
+        post("/orders/modify") { request -> directOrderResponse(request) { body -> api.modifyOrder(body) } }
+        post("/orders/cancel") { request -> directOrderResponse(request) { body -> api.cancelOrder(body) } }
+        legacyRead("/orders") { PlatformHotPathResponse(200, api.orders()) }
+        legacyRead("/orders/", "{orderId}") { request ->
+            val path = request.pathBelow("/orders/")
+            val runId = request.parameter("runId").ifBlank { null }
+            if (path.endsWith("/events")) {
+                PlatformHotPathResponse(200, api.orderEvents(path.removeSuffix("/events").trimEnd('/'), runId))
+            } else {
+                val result = api.orderWithStatus(path, runId)
+                PlatformHotPathResponse(if (result.found) 200 else 404, result.body)
+            }
+        }
+        legacyRead("/trades") { request ->
+            PlatformHotPathResponse(200, api.recentTrades(boundedQueryLimit(request.parameter("limit"), defaultValue = 50)))
+        }
+        legacyRead("/events") { request ->
+            PlatformHotPathResponse(200, api.recentEvents(boundedQueryLimit(request.parameter("limit"), defaultValue = 50)))
+        }
+        get("/traces/") { request ->
+            val path = request.pathBelow("/traces/")
+            legacySetupRoutes.refusal(request) ?: if (path.endsWith("/events")) {
+                PlatformHotPathResponse(200, api.traceEvents(path.removeSuffix("/events").trimEnd('/')))
+            } else {
+                notFoundResponse()
+            }
         }
     }
 
-    private fun adminSetupGatewayOperation(operation: () -> String): PlatformHotPathResponse {
-        return try {
-            PlatformHotPathResponse(200, operation())
-        } catch (ex: Exception) {
-            PlatformHotPathResponse(503, runtimeUnavailableJson(ex))
+    private fun PlatformRouteTable.admin(path: String, answer: PlatformHandler) =
+        any(path) { request -> adminSessionAuth.withLocalDevAdminUiCors(request) { answer(request) } }
+
+    private fun PlatformRouteTable.mutation(path: String, operation: (String) -> String) =
+        any(path) { request -> handleApiV1MutationResponse(request, path, operation = operation) }
+
+    private fun PlatformRouteTable.read(path: String, below: String = "", answer: PlatformHandler) =
+        get(path) { request -> boundary.apiV1ReadErrorResponse(request, path + below) ?: answer(request) }
+
+    private fun PlatformRouteTable.legacyRead(path: String, below: String = "", answer: PlatformHandler) =
+        get(path) { request ->
+            legacySetupRoutes.refusal(request) ?: boundary.apiV1ReadErrorResponse(request, path + below) ?: answer(request)
         }
+
+    /**
+     * These routes call the engine directly. When the engine gets its orders from the log, an order that came in
+     * beside the log would be gone after a restart.
+     */
+    private fun directOrderResponse(request: PlatformHotPathRequest, operation: (String) -> String): PlatformHotPathResponse {
+        if (commandProcessingMode == CommandProcessingMode.StreamAck) {
+            return PlatformHotPathResponse(403, simpleErrorJson("orders go through the log; use /api/v1${request.path}"))
+        }
+        return legacySetupRoutes.post(request, operation)
     }
 
-    private fun authorizeAdminGateway(exchange: HttpExchange, route: AdminGatewayRoute): AdminRequestPrincipal? =
-        adminSessionAuth.authorizeGateway(exchange, route)
-
-    private fun authorizeAdminGateway(request: PlatformHotPathRequest, route: AdminGatewayRoute): AdminRequestPrincipal? =
-        adminSessionAuth.authorizeGateway(request, route)
-
-    private fun unauthorizedAdminGatewayResponse(route: AdminGatewayRoute): PlatformHotPathResponse =
-        adminSessionAuth.unauthorizedGatewayResponse(route)
-
-    internal fun handleHotPathRequest(request: PlatformHotPathRequest): PlatformHotPathResponse? {
-        if (request.path.startsWith("/admin/v1/")) {
-            return handleAdminGatewayRequest(request)
-        }
-        if (request.path.startsWith("/internal/")) {
-            when (internalHttpExposureMode) {
-                InternalHttpExposureMode.Disabled -> return PlatformHotPathResponse(404, "")
-                InternalHttpExposureMode.LocalOnly -> if (!isLoopback(request.remoteAddress)) {
-                    return PlatformHotPathResponse(
-                        403,
-                        JsonCodec.writeObject(
-                            "error" to "internal HTTP route requires loopback access",
-                            "mode" to "local"
-                        )
-                    )
-                }
-                InternalHttpExposureMode.Enabled -> Unit
-            }
-        }
-        val diagnosticResponse = withAdminRequestPrincipal(adminPrincipal(request.headers)) {
-            adminDataRoutes.handle(request.method, request.path, request.query, request.body)
-        }
-        return diagnosticResponse ?: when {
-            !runtimeRole.publicHttpEnabled && request.path in apiV1OrderMutationRoutes -> PlatformHotPathResponse(404, "")
-            request.path.startsWith("/api/v1/commands/") -> commandStatusLookupResponse(request)
-            request.path == "/api/v1/orders/submit" ->
-                handleApiV1MutationResponse(request, "/api/v1/orders/submit") { body -> api.submitOrder(body) }
-            request.path == "/api/v1/orders/modify" ->
-                handleApiV1MutationResponse(request, "/api/v1/orders/modify") { body -> api.modifyOrder(body) }
-            request.path == "/api/v1/orders/cancel" ->
-                handleApiV1MutationResponse(request, "/api/v1/orders/cancel") { body -> api.cancelOrder(body) }
-            request.path == "/api/v1/data/availability" && request.method == "GET" -> {
-                val readError = apiV1ReadErrorResponse(request, "/api/v1/data/availability")
-                if (readError != null) readError else PlatformHotPathResponse(
-                    status = 200,
-                    body = api.dataAvailability(
-                        venueProjectionName = queryValue(request.query, "venueProjectionName").ifBlank { "runtime-normalized-venue-outcomes" },
-                        marketDataProjectionName = queryValue(request.query, "marketDataProjectionName").ifBlank { "market-data-top-of-book" }
-                    )
-                )
-            }
-            request.path.startsWith("/api/v1/market-data/snapshots/") && request.method == "GET" -> {
-                val readError = apiV1ReadErrorResponse(request, "/api/v1/market-data/snapshots/{instrumentId}")
-                if (readError != null) {
-                    return readError
-                }
-                val instrumentId = request.path.removePrefix("/api/v1/market-data/snapshots/").trimEnd('/')
-                val result = api.marketDataSnapshotWithStatus(
-                    instrumentId,
-                    queryValue(request.query, "projectionName").ifBlank { "market-data-top-of-book" }
-                )
-                PlatformHotPathResponse(status = if (result.found) 200 else 404, body = result.body)
-            }
-            request.path.startsWith("/api/v1/market-data/depth/") && request.method == "GET" -> {
-                val readError = apiV1ReadErrorResponse(request, "/api/v1/market-data/depth/{instrumentId}")
-                if (readError != null) {
-                    return readError
-                }
-                val instrumentId = request.path.removePrefix("/api/v1/market-data/depth/").trimEnd('/')
-                val result = api.marketDataDepthSnapshotWithStatus(
-                    instrumentId = instrumentId,
-                    levels = queryValue(request.query, "levels").toIntOrNull() ?: 5,
-                    projectionName = queryValue(request.query, "projectionName").ifBlank { "market-data-depth" },
-                    sourceProjectionName = queryValue(request.query, "sourceProjectionName").ifBlank { "runtime-normalized-venue-outcomes" }
-                )
-                PlatformHotPathResponse(status = if (result.found) 200 else 404, body = result.body)
-            }
-            request.path.startsWith("/api/v1/market-data/trades/") && request.method == "GET" -> {
-                val readError = apiV1ReadErrorResponse(request, "/api/v1/market-data/trades/{instrumentId}")
-                if (readError != null) {
-                    return readError
-                }
-                val instrumentId = request.path.removePrefix("/api/v1/market-data/trades/").trimEnd('/')
-                val response = api.tradeTape(
-                    instrumentId = instrumentId,
-                    limit = queryValue(request.query, "limit").toIntOrNull() ?: 50,
-                    beforeSequence = queryValue(request.query, "before").toLongOrNull()
-                )
-                PlatformHotPathResponse(status = 200, body = response)
-            }
-            request.path.startsWith("/api/v1/market-data/bars/") && request.method == "GET" -> {
-                val readError = apiV1ReadErrorResponse(request, "/api/v1/market-data/bars/{instrumentId}")
-                if (readError != null) {
-                    return readError
-                }
-                val instrumentId = request.path.removePrefix("/api/v1/market-data/bars/").trimEnd('/')
-                val result = api.intradayBarsWithStatus(
-                    instrumentId = instrumentId,
-                    interval = queryValue(request.query, "interval"),
-                    start = queryValue(request.query, "start"),
-                    end = queryValue(request.query, "end")
-                )
-                PlatformHotPathResponse(status = if (result.found) 200 else 400, body = result.body)
-            }
-            request.path == "/api/v1/orders/current" && request.method == "GET" ->
-                readOrdersResponse(request, "/api/v1/orders/current", openOnly = true)
-            request.path == "/api/v1/orders/history" && request.method == "GET" ->
-                readOrdersResponse(request, "/api/v1/orders/history", openOnly = false)
-            request.path == "/api/v1/orders/fills" && request.method == "GET" ->
-                readOrderFillsResponse(request, "/api/v1/orders/fills")
-            else -> legacySetupRoutes.handle(request)
-        }
+    private fun internalRouteRefusal(request: PlatformHotPathRequest): PlatformHotPathResponse? = when {
+        !request.path.startsWith("/internal/") || internalHttpExposureMode == InternalHttpExposureMode.Enabled -> null
+        internalHttpExposureMode == InternalHttpExposureMode.Disabled -> PlatformHotPathResponse(404)
+        isLoopback(request.remoteAddress) -> null
+        else -> PlatformHotPathResponse(
+            403,
+            JsonCodec.writeObject("error" to "internal HTTP route requires loopback access", "mode" to "local")
+        )
     }
+
+    private fun adminDataResponse(request: PlatformHotPathRequest): PlatformHotPathResponse =
+        adminSessionAuth.withPrincipal(adminPrincipal(request.headers)) {
+            adminDataRoutes.handle(request.method, request.path, request.query, request.body) ?: notFoundResponse()
+        }
+
+    internal fun handleHotPathRequest(request: PlatformHotPathRequest): PlatformHotPathResponse? = routes.handle(request)
 
     private fun readOrdersResponse(request: PlatformHotPathRequest, route: String, openOnly: Boolean): PlatformHotPathResponse {
         val participantId = queryValue(request.query, "participantId")
@@ -1351,314 +711,21 @@ class PlatformHttpServer(
         return CompletableFuture.completedFuture(handleHotPathRequest(request))
     }
 
-    private fun simpleErrorJson(error: String, message: String? = null): String {
-        return if (message == null) {
-            JsonCodec.writeObject("error" to error)
-        } else {
-            JsonCodec.writeObject("error" to error, "message" to message)
-        }
-    }
-
-
-    private fun runtimeUnavailableJson(ex: Exception): String {
-        return simpleErrorJson("runtime unavailable", ex.message ?: "unknown")
-    }
-
+    /** Null when it is larger than this process takes. */
     private fun readRequestBody(exchange: HttpExchange): String? {
-        val buffer = ByteArray(DEFAULT_BODY_BUFFER_BYTES)
-        val out = ByteArrayOutputStream()
-        var total = 0
-        while (true) {
-            val read = exchange.requestBody.read(buffer)
-            if (read < 0) {
-                return out.toString(Charsets.UTF_8.name())
-            }
-            total += read
-            if (total > maxRequestBodyBytes) {
-                adminSessionAuth.writeJson(exchange, 413, JsonCodec.writeObject("error" to "request body too large", "maxBytes" to maxRequestBodyBytes))
-                return null
-            }
-            out.write(buffer, 0, read)
-        }
-    }
-
-    private fun correlationId(exchange: HttpExchange): String {
-        return exchange.requestHeaders["X-Correlation-Id"]?.firstOrNull() ?: ""
-    }
-
-    private fun correlationId(headers: Headers): String {
-        return headers["X-Correlation-Id"]?.firstOrNull() ?: ""
-    }
-
-    private fun participantId(headers: Headers): String {
-        return headers["X-Participant-Id"]?.firstOrNull() ?: ""
-    }
-
-    private fun allowApiV1Read(exchange: HttpExchange, route: String): Boolean {
-        val boundaryError = boundary.checkRead(exchange.requestHeaders, route)
-        if (boundaryError != null) {
-            adminSessionAuth.writeJson(exchange, boundaryError.status, boundary.toErrorJson(boundaryError, correlationId(exchange.requestHeaders)))
-            return false
-        }
-        return true
-    }
-
-    private fun apiV1ReadErrorResponse(request: PlatformHotPathRequest, route: String): PlatformHotPathResponse? {
-        val boundaryError = boundary.checkRead(request.headers, route) ?: return null
-        return PlatformHotPathResponse(
-            boundaryError.status,
-            boundary.toErrorJson(boundaryError, correlationId(request.headers))
-        )
-    }
-
-    private fun commandStatusReadScopeError(headers: Headers, status: CommandStatusView): BoundaryError? {
-        val clientId = boundary.clientId(headers).orEmpty()
-        if (status.clientId.isBlank() && status.participantId.isBlank()) {
-            return BoundaryError(403, "OBJECT_AUTH_REQUIRED", "command status scope is unavailable")
-        }
-        if (status.clientId.isNotBlank() && status.clientId != clientId) {
-            return BoundaryError(403, "OBJECT_AUTH_DENIED", "command scope does not match authenticated client")
-        }
-        if (status.participantId.isBlank()) {
-            return null
-        }
-        return boundary.checkParticipantScope(headers, status.participantId)
-    }
-
-    /**
-     * These routes call the engine directly. When the engine gets its orders from the log, an order that came in
-     * beside the log would be gone after a restart.
-     */
-    private fun allowDirectOrderRoute(exchange: HttpExchange): Boolean {
-        if (commandProcessingMode == CommandProcessingMode.StreamAck) {
-            adminSessionAuth.writeJson(exchange, 403, simpleErrorJson("orders go through the log; use /api/v1${exchange.requestURI.path}"))
-            return false
-        }
-        return allowLegacyRoute(exchange)
-    }
-
-    private fun allowLegacyRoute(exchange: HttpExchange): Boolean {
-        if (!legacyMutationRoutesEnabled) {
-            adminSessionAuth.writeJson(exchange, 403, simpleErrorJson("legacy route disabled"))
-            return false
-        }
-        when (internalHttpExposureMode) {
-            InternalHttpExposureMode.Disabled -> {
-                exchange.sendResponseHeaders(404, -1)
-                exchange.close()
-                return false
-            }
-            InternalHttpExposureMode.LocalOnly -> {
-                if (!isLoopback(exchange.remoteAddress.address?.hostAddress)) {
-                    adminSessionAuth.writeJson(
-                        exchange,
-                        403,
-                        JsonCodec.writeObject(
-                            "error" to "legacy route requires loopback access",
-                            "mode" to "local"
-                        )
-                    )
-                    return false
-                }
-            }
-            InternalHttpExposureMode.Enabled -> Unit
-        }
-        val internalMarker = exchange.requestHeaders[LEGACY_INTERNAL_ROUTE_HEADER]?.firstOrNull()
-        if (internalMarker != "true") {
-            adminSessionAuth.writeJson(
-                exchange,
-                403,
-                JsonCodec.writeObject(
-                    "error" to "legacy route requires internal marker",
-                    "header" to LEGACY_INTERNAL_ROUTE_HEADER
-                )
-            )
-            return false
-        }
-        return true
-    }
-
-    private fun handleApiV1Mutation(
-        exchange: HttpExchange,
-        route: String,
-        presetBody: String? = null,
-        boundaryPrechecked: Boolean = false,
-        operation: (String) -> String
-    ) {
-        val started = System.nanoTime()
-        try {
-            handleApiV1MutationMeasured(exchange, route, presetBody, boundaryPrechecked, operation)
-        } finally {
-            HotPathMetrics.record("api.mutation.total", System.nanoTime() - started)
-        }
-    }
-
-    private fun handleApiV1MutationMeasured(
-        exchange: HttpExchange,
-        route: String,
-        presetBody: String? = null,
-        boundaryPrechecked: Boolean = false,
-        operation: (String) -> String
-    ) {
-        if (exchange.requestMethod != "POST") {
-            adminSessionAuth.methodNotAllowed(exchange)
-            return
-        }
-
-        val violation = if (boundaryPrechecked) {
-            null
-        } else {
-            HotPathMetrics.time("api.boundary.checkWrite") {
-                boundary.checkWrite(exchange.requestHeaders, route)
-            }
-        }
-        if (violation != null) {
-            adminSessionAuth.writeJson(exchange, violation.status, boundary.toErrorJson(violation, correlationId(exchange)))
-            return
-        }
-
-        val clientId = boundary.clientId(exchange.requestHeaders).orEmpty()
-        val idempotencyKey = boundary.idempotencyKey(exchange.requestHeaders).orEmpty()
-        val correlationId = correlationId(exchange)
-        val body = presetBody ?: (HotPathMetrics.time("api.readRequestBody") {
-            readRequestBody(exchange)
-        } ?: return)
-        val validation = HotPathMetrics.time("api.command.validate") {
-            PlatformCommandParsers.parseAndValidateApiV1Command(route, body)
-        }
-        val parsedBody = when (validation) {
-            is ApiV1CommandValidation.Invalid -> {
-                adminSessionAuth.writeJson(exchange, 400, boundary.toErrorJson(BoundaryError(400, "VALIDATION_ERROR", validation.error), correlationId))
-                return
-            }
-            is ApiV1CommandValidation.Valid -> validation.json
-        }
-        val identityViolation = HotPathMetrics.time("api.boundary.checkOrderMutationIdentity") {
-            boundary.checkOrderMutationIdentity(exchange.requestHeaders, parsedBody)
-        }
-        if (identityViolation != null) {
-            adminSessionAuth.writeJson(exchange, identityViolation.status, boundary.toErrorJson(identityViolation, correlationId))
-            return
-        }
-
-        if (commandProcessingMode == CommandProcessingMode.StreamAck) {
-            handleStreamAckMutation(exchange, route, clientId, participantId(exchange.requestHeaders), idempotencyKey, correlationId, body)
-            return
-        }
-
-        if (route == "/api/v1/orders/submit" && !api.instrumentCurrencyMatches(body)) {
-            adminSessionAuth.writeJson(exchange, 400, boundary.toErrorJson(BoundaryError(400, "CURRENCY_MISMATCH", "currency differs from instrument quote currency"), correlationId))
-            return
-        }
-
-        val riskRequest = accountRiskRequest(clientId, route, idempotencyKey, correlationId, body, null, parsedBody)
-        val breakerViolation = HotPathMetrics.time("api.commandCircuitBreaker.check") {
-            commandCircuitBreakerViolation(riskRequest)
-        }
-        if (breakerViolation != null) {
-            recordGuardrailRejection("command-circuit-breaker", riskRequest, breakerViolation)
-            adminSessionAuth.writeJson(exchange, breakerViolation.status, boundary.toErrorJson(breakerViolation, correlationId))
-            return
-        }
-
-        val collarViolation = HotPathMetrics.time("api.instrumentPriceCollar.check") {
-            instrumentPriceCollarViolation(riskRequest)
-        }
-        if (collarViolation != null) {
-            recordGuardrailRejection("instrument-price-collar", riskRequest, collarViolation)
-            adminSessionAuth.writeJson(exchange, collarViolation.status, boundary.toErrorJson(collarViolation, correlationId))
-            return
-        }
-
-        val riskViolation = HotPathMetrics.time("api.accountRisk.check") {
-            accountRiskViolation(riskRequest)
-        }
-        if (riskViolation != null) {
-            adminSessionAuth.writeJson(exchange, riskViolation.status, boundary.toErrorJson(riskViolation, correlationId))
-            return
-        }
-
-        val reservation = try {
-            HotPathMetrics.time("api.commandCapture.reserve") {
-                commandCaptureStore.reserveReceived(clientId, route, idempotencyKey, correlationId, body)
-            }
-        } catch (ex: Exception) {
-            val errorClass = ex::class.simpleName ?: "Exception"
-            val errorMessage = ex.message ?: "unknown"
-            System.err.println(
-                "command_capture_unavailable route=$route clientId=$clientId idempotencyKey=$idempotencyKey correlationId=$correlationId errorClass=$errorClass message=${JsonCodec.escapeString(errorMessage)}"
-            )
-            adminSessionAuth.writeJson(
-                exchange,
-                503,
-                simpleErrorJson("command capture unavailable", errorMessage)
-            )
-            return
-        }
-        if (!reservation.accepted) {
-            writeDuplicateCommandReservation(exchange, clientId, route, idempotencyKey, reservation.existingCommandStatus, correlationId)
-            return
-        }
-
-        val abuseViolation = HotPathMetrics.time("api.abuse.allow") {
-            abuseProtectionHook.allow(clientId, route)
-        }
-        if (abuseViolation != null) {
-            HotPathMetrics.time("api.commandCapture.markFailed") {
-                commandCaptureStore.markFailed(clientId, route, idempotencyKey, abuseViolation.status, abuseViolation.code, abuseViolation.message)
-            }
-            adminSessionAuth.writeJson(exchange, abuseViolation.status, boundary.toErrorJson(abuseViolation, correlationId))
-            return
-        }
-
-        val cached = HotPathMetrics.time("api.idempotency.find") {
-            idempotencyStore.find(clientId, route, idempotencyKey)
-        }
-        if (cached != null) {
-            HotPathMetrics.time("api.commandCapture.markCompleted") {
-                commandCaptureStore.markCompleted(clientId, route, idempotencyKey, cached.status, cached.payload)
-            }
-            HotPathMetrics.time("api.writeResponse") {
-                adminSessionAuth.writeJson(exchange, cached.status, cached.payload)
-            }
-            return
-        }
-
-        try {
-            val payload = HotPathMetrics.time("api.operation") {
-                operation(body)
-            }
-            abuseProtectionHook.observe(clientId, route, 200, rejectCode(payload))
-            HotPathMetrics.time("api.idempotency.save") {
-                rememberIdempotentResult(exchange, route, 200, payload)
-            }
-            HotPathMetrics.time("api.commandCapture.markCompleted") {
-                commandCaptureStore.markCompleted(clientId, route, idempotencyKey, 200, payload)
-            }
-            HotPathMetrics.time("api.writeResponse") {
-                adminSessionAuth.writeJson(exchange, 200, payload)
-            }
-        } catch (ex: Exception) {
-            val errorClass = ex::class.simpleName ?: "Exception"
-            val errorMessage = ex.message ?: "unknown"
-            System.err.println(
-                "runtime_unavailable route=$route clientId=$clientId idempotencyKey=$idempotencyKey correlationId=$correlationId errorClass=$errorClass message=${JsonCodec.escapeString(errorMessage)}"
-            )
-            HotPathMetrics.time("api.commandCapture.markFailed") {
-                commandCaptureStore.markFailed(clientId, route, idempotencyKey, 503, errorClass, errorMessage)
-            }
-            adminSessionAuth.writeJson(exchange, 503, simpleErrorJson("runtime unavailable", errorMessage))
-        }
+        val bytes = exchange.requestBody.readNBytes(maxRequestBodyBytes + 1)
+        return if (bytes.size > maxRequestBodyBytes) null else bytes.toString(Charsets.UTF_8)
     }
 
     private fun handleApiV1MutationResponse(
         request: PlatformHotPathRequest,
         route: String,
+        boundaryPrechecked: Boolean = false,
         operation: (String) -> String
     ): PlatformHotPathResponse {
         val started = System.nanoTime()
         try {
-            return handleApiV1MutationMeasuredResponse(request, route, operation)
+            return handleApiV1MutationMeasuredResponse(request, route, boundaryPrechecked, operation)
         } finally {
             HotPathMetrics.record("api.mutation.total", System.nanoTime() - started)
         }
@@ -1667,9 +734,10 @@ class PlatformHttpServer(
     private fun handleApiV1MutationMeasuredResponse(
         request: PlatformHotPathRequest,
         route: String,
+        boundaryPrechecked: Boolean = false,
         operation: (String) -> String
     ): PlatformHotPathResponse {
-        val prepared = when (val result = prepareApiV1MutationRequest(request, route)) {
+        val prepared = when (val result = prepareApiV1MutationRequest(request, route, boundaryPrechecked)) {
             is PreparedApiV1MutationResult.Prepared -> result.request
             is PreparedApiV1MutationResult.Rejected -> return result.response
         }
@@ -1680,7 +748,7 @@ class PlatformHttpServer(
         val body = prepared.body
 
         if (commandProcessingMode == CommandProcessingMode.StreamAck) {
-            return handleStreamAckMutationResponse(route, clientId, participantId, idempotencyKey, correlationId, body)
+            return streamAckIntake.handleStreamAckMutationResponse(route, clientId, participantId, idempotencyKey, correlationId, body)
                 .get()
         }
 
@@ -1690,25 +758,25 @@ class PlatformHttpServer(
             )
         }
 
-        val riskRequest = accountRiskRequest(clientId, route, idempotencyKey, correlationId, body, null, prepared.parsedBody)
+        val riskRequest = guardrails.accountRiskRequest(clientId, route, idempotencyKey, correlationId, body, null, prepared.parsedBody)
         val breakerViolation = HotPathMetrics.time("api.commandCircuitBreaker.check") {
-            commandCircuitBreakerViolation(riskRequest)
+            guardrails.commandCircuitBreakerViolation(riskRequest)
         }
         if (breakerViolation != null) {
-            recordGuardrailRejection("command-circuit-breaker", riskRequest, breakerViolation)
+            guardrails.recordGuardrailRejection("command-circuit-breaker", riskRequest, breakerViolation)
             return PlatformHotPathResponse(breakerViolation.status, boundary.toErrorJson(breakerViolation, correlationId))
         }
 
         val collarViolation = HotPathMetrics.time("api.instrumentPriceCollar.check") {
-            instrumentPriceCollarViolation(riskRequest)
+            guardrails.instrumentPriceCollarViolation(riskRequest)
         }
         if (collarViolation != null) {
-            recordGuardrailRejection("instrument-price-collar", riskRequest, collarViolation)
+            guardrails.recordGuardrailRejection("instrument-price-collar", riskRequest, collarViolation)
             return PlatformHotPathResponse(collarViolation.status, boundary.toErrorJson(collarViolation, correlationId))
         }
 
         val riskViolation = HotPathMetrics.time("api.accountRisk.check") {
-            accountRiskViolation(riskRequest)
+            guardrails.accountRiskViolation(riskRequest)
         }
         if (riskViolation != null) {
             return PlatformHotPathResponse(riskViolation.status, boundary.toErrorJson(riskViolation, correlationId))
@@ -1803,7 +871,7 @@ class PlatformHttpServer(
             is PreparedApiV1MutationResult.Prepared -> result.request
             is PreparedApiV1MutationResult.Rejected -> return CompletableFuture.completedFuture(result.response)
         }
-        return handleStreamAckMutationResponse(
+        return streamAckIntake.handleStreamAckMutationResponse(
             prepared.route,
             prepared.clientId,
             prepared.participantId,
@@ -1815,22 +883,17 @@ class PlatformHttpServer(
 
     private fun prepareApiV1MutationRequest(
         request: PlatformHotPathRequest,
-        route: String
+        route: String,
+        boundaryPrechecked: Boolean = false
     ): PreparedApiV1MutationResult {
         if (request.method != "POST") {
             return PreparedApiV1MutationResult.Rejected(methodNotAllowedResponse())
         }
-        if (request.body.toByteArray().size > maxRequestBodyBytes) {
-            return PreparedApiV1MutationResult.Rejected(
-                PlatformHotPathResponse(
-                    413,
-                    JsonCodec.writeObject("error" to "request body too large", "maxBytes" to maxRequestBodyBytes)
-                )
-            )
-        }
 
-        val violation = HotPathMetrics.time("api.boundary.checkWrite") {
-            boundary.checkWrite(request.headers, route)
+        val violation = if (boundaryPrechecked) {
+            null
+        } else {
+            HotPathMetrics.time("api.boundary.checkWrite") { boundary.checkWrite(request.headers, route) }
         }
         val correlationId = correlationId(request.headers)
         if (violation != null) {
@@ -1878,480 +941,6 @@ class PlatformHttpServer(
         )
     }
 
-    private fun handleStreamAckMutation(
-        exchange: HttpExchange,
-        route: String,
-        clientId: String,
-        participantId: String,
-        idempotencyKey: String,
-        correlationId: String,
-        body: String
-    ) {
-        try {
-            val response = handleStreamAckMutationResponse(route, clientId, participantId, idempotencyKey, correlationId, body).get()
-            HotPathMetrics.time("api.streamAck.writeResponse") {
-                adminSessionAuth.writeJson(exchange, response.status, response.body)
-            }
-        } catch (ex: Exception) {
-            adminSessionAuth.writeJson(exchange, 503, simpleErrorJson("stream command publish unavailable", rootMessage(ex)))
-        }
-    }
-
-    private fun handleStreamAckMutationResponse(
-        route: String,
-        clientId: String,
-        participantId: String,
-        idempotencyKey: String,
-        correlationId: String,
-        body: String
-    ): CompletableFuture<PlatformHotPathResponse> {
-        val started = System.nanoTime()
-        val intakeStore = streamCommandIntakeStore
-        val publisher = streamCommandPublisher
-        if (intakeStore == null || publisher == null) {
-            return completedStreamAckResponse(started, PlatformHotPathResponse(503, simpleErrorJson("stream command intake unavailable")))
-        }
-
-        val envelopeResult = HotPathMetrics.time("api.streamAck.envelope") {
-            StreamCommandEnvelopeBuilder.fromRequest(
-                clientId = clientId,
-                participantId = participantId,
-                route = route,
-                idempotencyKey = idempotencyKey,
-                body = body,
-                config = streamCommandConfig
-            )
-        }
-        val envelope = when (envelopeResult) {
-            is EitherBoundaryError.Error -> {
-                return completedStreamAckResponse(
-                    started,
-                    PlatformHotPathResponse(envelopeResult.error.status, boundary.toErrorJson(envelopeResult.error, correlationId))
-                )
-            }
-            is EitherBoundaryError.Envelope -> envelopeResult.envelope
-        }
-
-        val initialReference = envelope.reference(streamCommandConfig.streamName)
-        fun refused(violation: BoundaryError): CompletableFuture<PlatformHotPathResponse> {
-            // To a client, a refusal says that the command was not placed. One that came in before, under whatever key, may
-            // be in the log.
-            val response = try {
-                if (intakeStore.findByCommandId(envelope.commandId) != null) {
-                    outcomeUnknownResponse(envelope.commandId, correlationId)
-                } else {
-                    PlatformHotPathResponse(violation.status, boundary.toErrorJson(violation, correlationId))
-                }
-            } catch (ex: Exception) {
-                intakeUnavailableResponse(ex, route, clientId, idempotencyKey, correlationId)
-            }
-            return completedStreamAckResponse(started, response)
-        }
-
-        val json = JsonCodec.parseObject(body)
-        val riskRequest = accountRiskRequest(clientId, route, idempotencyKey, correlationId, body, envelope, json)
-        val breakerViolation = HotPathMetrics.time("api.streamAck.commandCircuitBreaker") {
-            commandCircuitBreakerViolation(riskRequest)
-        }
-        if (breakerViolation != null) {
-            recordGuardrailRejection("command-circuit-breaker", riskRequest, breakerViolation)
-            return refused(breakerViolation)
-        }
-
-        val collarViolation = HotPathMetrics.time("api.streamAck.instrumentPriceCollar") {
-            instrumentPriceCollarViolation(riskRequest)
-        }
-        if (collarViolation != null) {
-            recordGuardrailRejection("instrument-price-collar", riskRequest, collarViolation)
-            return refused(collarViolation)
-        }
-
-        val riskViolation = HotPathMetrics.time("api.streamAck.accountRisk") {
-            accountRiskViolation(riskRequest)
-        }
-        if (riskViolation != null) return refused(riskViolation)
-
-        val abuseViolation = HotPathMetrics.time("api.streamAck.abuse") {
-            abuseProtectionHook.allow(clientId, route)
-        }
-        if (abuseViolation != null) return refused(abuseViolation)
-
-        val streamBackpressure = HotPathMetrics.time("api.streamAck.backpressure") {
-            streamCommandBackpressure()
-        }
-        if (streamBackpressure != null) return refused(streamBackpressure)
-
-        val reservation = try {
-            val refusal = HotPathMetrics.time("api.streamAck.refusal") {
-                api.refusal(route, json)
-            }
-            // A repeat was allowed the first time and may be in the log, so it gets the first answer.
-            if (refusal != null && !isReserved(intakeStore, initialReference)) {
-                val unauthorized = refusal.code == "AUTHORIZATION_ERROR"
-                val violation = BoundaryError(if (unauthorized) 403 else 400, refusal.code, refusal.reason)
-                recordGuardrailRejection(if (unauthorized) "authorization" else "reference-data", riskRequest, violation)
-                return refused(violation)
-            }
-            HotPathMetrics.time("api.streamAck.reserve") {
-                intakeStore.reserve(envelope, initialReference)
-            }
-        } catch (ex: Exception) {
-            return completedStreamAckResponse(
-                started, intakeUnavailableResponse(ex, route, clientId, idempotencyKey, correlationId)
-            )
-        }
-
-        when (reservation) {
-            is StreamCommandReservation.Conflict -> {
-                return completedStreamAckResponse(
-                    started,
-                    PlatformHotPathResponse(
-                        409,
-                        boundary.toErrorJson(
-                            BoundaryError(
-                                409,
-                                "IDEMPOTENCY_PAYLOAD_CONFLICT",
-                                "idempotency key was already used with a different command payload"
-                            ),
-                            correlationId
-                        )
-                    )
-                )
-            }
-            is StreamCommandReservation.Replay -> {
-                if (reservation.reference.streamSequence > 0L) {
-                    return completedStreamAckResponse(
-                        started,
-                        PlatformHotPathResponse(202, StreamCommandResponse.acceptedJson(reservation.reference))
-                    )
-                }
-            }
-            is StreamCommandReservation.Reserved -> {
-            }
-        }
-
-        val publishStarted = System.nanoTime()
-        val publishFuture = publishStreamCommand(publisher, envelope)
-        val responseTimedOut = AtomicBoolean(false)
-        val responseFuture = publishResponseFuture(publishFuture, responseTimedOut)
-        publishFuture.whenComplete { ack, failure ->
-            if (failure == null && responseTimedOut.get()) {
-                markStreamCommandPublished(envelope.commandId, ack.streamSequence)
-            }
-        }
-        return responseFuture.handle { ack, failure ->
-            HotPathMetrics.record("api.streamAck.publishAck", System.nanoTime() - publishStarted)
-            if (failure != null) {
-                val cause = rootCause(failure)
-                val errorMessage = cause.message ?: "unknown"
-                logStreamCommandPublishFailure(route, clientId, idempotencyKey, correlationId, envelope.subject, errorMessage)
-                // An earlier copy may have reached the log, whatever became of this one.
-                val neverSent = cause is StreamCommandPublishBackpressureException || cause is StreamCommandNotSentException
-                if (neverSent && reservation is StreamCommandReservation.Reserved) {
-                    notPlacedResponse(if (cause is StreamCommandPublishBackpressureException) 429 else 503, envelope.commandId, correlationId)
-                } else {
-                    outcomeUnknownResponse(envelope.commandId, correlationId)
-                }
-            } else {
-                markStreamCommandPublished(envelope.commandId, ack.streamSequence)
-                val publishedReference = envelope.reference(ack.streamName, ack.streamSequence)
-                PlatformHotPathResponse(202, StreamCommandResponse.acceptedJson(publishedReference))
-            }
-        }.whenComplete { _, _ ->
-            HotPathMetrics.record("api.streamAck.total", System.nanoTime() - started)
-        }
-    }
-
-    private fun notPlacedResponse(status: Int, commandId: String, correlationId: String) = unconfirmedResponse(
-        status, "COMMAND_NOT_PLACED", "the command log did not take the command; it was not placed", commandId, correlationId
-    )
-
-    private fun outcomeUnknownResponse(commandId: String, correlationId: String) = unconfirmedResponse(
-        503, "COMMAND_OUTCOME_UNKNOWN",
-        "the command may have been placed; ask for its status, or send it again with the same idempotency key",
-        commandId, correlationId
-    )
-
-    private fun unconfirmedResponse(status: Int, code: String, message: String, commandId: String, correlationId: String) =
-        PlatformHotPathResponse(
-            status,
-            JsonCodec.writeObject(
-                "code" to code,
-                "message" to message,
-                "correlationId" to correlationId,
-                "commandId" to commandId,
-                "statusUrl" to "/api/v1/commands/$commandId"
-            )
-        )
-
-    private fun intakeUnavailableResponse(
-        failure: Exception,
-        route: String,
-        clientId: String,
-        idempotencyKey: String,
-        correlationId: String
-    ): PlatformHotPathResponse {
-        val errorMessage = failure.message ?: "unknown"
-        System.err.println(
-            "stream_command_intake_unavailable route=$route clientId=$clientId idempotencyKey=$idempotencyKey correlationId=$correlationId message=${JsonCodec.escapeString(errorMessage)}"
-        )
-        return PlatformHotPathResponse(503, simpleErrorJson("stream command intake unavailable", errorMessage))
-    }
-
-    private fun isReserved(store: StreamCommandIntakeStore, request: StreamCommandReference): Boolean {
-        val reserved = store.findByCommandId(request.commandId) ?: return false
-        return reserved.clientId == request.clientId && reserved.route == request.route &&
-            reserved.idempotencyKey == request.idempotencyKey
-    }
-
-    private fun publishResponseFuture(
-        publishFuture: CompletableFuture<StreamPublishAck>,
-        responseTimedOut: AtomicBoolean
-    ): CompletableFuture<StreamPublishAck> {
-        if (streamCommandPublishResponseTimeoutMs <= 0L) return publishFuture
-        val bounded = CompletableFuture<StreamPublishAck>()
-        val timeoutTask = streamPublishTimeoutExecutor.schedule({
-            responseTimedOut.set(true)
-            bounded.completeExceptionally(
-                StreamCommandPublishTimeoutException("timed out waiting ${streamCommandPublishResponseTimeoutMs}ms for stream command publish ack")
-            )
-        }, streamCommandPublishResponseTimeoutMs, TimeUnit.MILLISECONDS)
-        publishFuture.whenComplete { ack, failure ->
-            timeoutTask.cancel(false)
-            if (failure != null) {
-                bounded.completeExceptionally(failure)
-            } else {
-                bounded.complete(ack)
-            }
-        }
-        return bounded
-    }
-
-    private fun logStreamCommandPublishFailure(
-        route: String,
-        clientId: String,
-        idempotencyKey: String,
-        correlationId: String,
-        subject: String,
-        errorMessage: String
-    ) {
-        val count = streamPublishFailureLogCount.incrementAndGet()
-        val now = System.currentTimeMillis()
-        val previous = streamPublishFailureLastLogMs.get()
-        val shouldLog = count <= 10L ||
-            count % 1_000L == 0L ||
-            (now - previous >= 1_000L && streamPublishFailureLastLogMs.compareAndSet(previous, now))
-        if (!shouldLog) return
-        System.err.println(
-            "stream_command_publish_failed count=$count route=$route clientId=$clientId idempotencyKey=$idempotencyKey correlationId=$correlationId subject=$subject message=${JsonCodec.escapeString(errorMessage)}"
-        )
-    }
-
-    private fun publishStreamCommand(
-        publisher: StreamCommandPublisher,
-        envelope: StreamCommandEnvelope
-    ): CompletableFuture<StreamPublishAck> {
-        return if (publisher is AsyncStreamCommandPublisher) {
-            publisher.publishAsync(envelope)
-        } else {
-            try {
-                CompletableFuture.completedFuture(publisher.publish(envelope))
-            } catch (ex: Exception) {
-                CompletableFuture.failedFuture(ex)
-            }
-        }
-    }
-
-    private fun completedStreamAckResponse(
-        started: Long,
-        response: PlatformHotPathResponse
-    ): CompletableFuture<PlatformHotPathResponse> {
-        HotPathMetrics.record("api.streamAck.total", System.nanoTime() - started)
-        return CompletableFuture.completedFuture(response)
-    }
-
-    private fun accountRiskViolation(request: AccountRiskCheckRequest): BoundaryError? {
-        return accountRiskCheck.evaluate(request).toBoundaryError()
-    }
-
-    private fun commandCircuitBreakerViolation(request: AccountRiskCheckRequest): BoundaryError? {
-        return commandCircuitBreakerCheck.evaluate(
-            CommandCircuitBreakerRequest(
-                clientId = request.clientId,
-                route = request.route,
-                commandType = request.commandType,
-                commandId = request.commandId,
-                correlationId = request.correlationId,
-                venueSessionId = request.venueSessionId,
-                instrumentId = request.instrumentId
-            )
-        )
-    }
-
-    private fun instrumentPriceCollarViolation(request: AccountRiskCheckRequest): BoundaryError? {
-        return instrumentPriceCollarCheck.evaluate(
-            InstrumentPriceCollarRequest(
-                clientId = request.clientId,
-                route = request.route,
-                commandType = request.commandType,
-                commandId = request.commandId,
-                correlationId = request.correlationId,
-                instrumentId = request.instrumentId,
-                limitPrice = request.limitPrice,
-                currency = request.currency
-            )
-        )
-    }
-
-    private fun recordGuardrailRejection(
-        guardrailType: String,
-        request: AccountRiskCheckRequest,
-        error: BoundaryError
-    ) {
-        try {
-            val scope = rejectionScope(guardrailType, request, error)
-            boundaryRejectionLog.recordRejection(
-                guardrailType = guardrailType,
-                scopeType = scope.first,
-                scopeId = scope.second,
-                request = request,
-                error = error
-            )
-        } catch (ex: Exception) {
-            System.err.println(
-                "boundary_rejection_audit_failed guardrailType=$guardrailType route=${request.route} clientId=${request.clientId} commandId=${JsonCodec.escapeString(request.commandId)} message=${JsonCodec.escapeString(ex.message ?: "unknown")}"
-            )
-        }
-    }
-
-    private fun rejectionScope(
-        guardrailType: String,
-        request: AccountRiskCheckRequest,
-        error: BoundaryError
-    ): Pair<String, String> {
-        if (guardrailType == "instrument-price-collar") {
-            return "INSTRUMENT" to request.instrumentId
-        }
-        if (guardrailType == "authorization") {
-            return "ACTOR" to request.actorId
-        }
-        val match = Regex("for ([A-Z_]+):([^:]+)(:|$)").find(error.message)
-        if (match != null) {
-            return match.groupValues[1] to match.groupValues[2]
-        }
-        return when {
-            request.instrumentId.isNotBlank() -> "INSTRUMENT" to request.instrumentId
-            request.venueSessionId.isNotBlank() -> "VENUE_SESSION" to request.venueSessionId
-            else -> "GLOBAL" to "*"
-        }
-    }
-
-    private fun accountRiskRequest(
-        clientId: String,
-        route: String,
-        idempotencyKey: String,
-        correlationId: String,
-        body: String,
-        envelope: StreamCommandEnvelope?,
-        preParsedJson: JsonDocument? = null
-    ): AccountRiskCheckRequest {
-        val json = preParsedJson ?: JsonCodec.parseObject(body)
-        val commandType = envelope?.commandType ?: commandType(route)
-        return AccountRiskCheckRequest(
-            clientId = clientId,
-            route = route,
-            commandType = commandType,
-            commandId = envelope?.commandId ?: json.string("commandId"),
-            idempotencyKey = idempotencyKey,
-            correlationId = correlationId,
-            actorId = envelope?.actorId ?: json.string("actorId"),
-            participantId = json.string("participantId"),
-            accountId = json.string("accountId"),
-            runId = envelope?.runId ?: json.string("runId").ifBlank { json.string("scenarioRunId") },
-            venueSessionId = envelope?.venueSessionId ?: json.string("venueSessionId"),
-            instrumentId = envelope?.instrumentId ?: json.string("instrumentId"),
-            orderId = envelope?.orderId ?: json.string("orderId"),
-            quantityUnits = json.string("quantityUnits"),
-            limitPrice = json.string("limitPrice"),
-            currency = json.string("currency"),
-            payloadHash = envelope?.payloadHash ?: sha256Hex(body)
-        )
-    }
-
-    private fun commandType(route: String): String {
-        return when {
-            route.endsWith("/orders/submit") -> "SubmitOrder"
-            route.endsWith("/orders/cancel") -> "CancelOrder"
-            route.endsWith("/orders/modify") -> "ModifyOrder"
-            else -> "UnknownCommand"
-        }
-    }
-
-    private fun sha256Hex(value: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
-    }
-
-    /** The log has the command. If that cannot be noted, a repeat is sent on, and matching recognises it. */
-    private fun markStreamCommandPublished(commandId: String, streamSequence: Long) {
-        try {
-            notePublished(commandId, streamSequence)
-        } catch (ex: Exception) {
-            System.err.println("stream_command_mark_published_failed commandId=$commandId message=${JsonCodec.escapeString(ex.message ?: "unknown")}")
-        }
-    }
-
-    private fun notePublished(commandId: String, streamSequence: Long) {
-        val marker = streamCommandPublicationMarker ?: return
-        if (streamCommandMarkPublishedMode.trim().lowercase() == "async") {
-            HotPathMetrics.time("api.streamAck.enqueuePublished") {
-                marker.markPublishedByCommandId(commandId, streamSequence)
-            }
-            return
-        }
-        HotPathMetrics.time("api.streamAck.markPublished") {
-            marker.markPublishedByCommandId(commandId, streamSequence)
-        }
-    }
-
-    private fun writeDuplicateCommandReservation(
-        exchange: HttpExchange,
-        clientId: String,
-        route: String,
-        idempotencyKey: String,
-        status: CommandStatusView?,
-        correlationId: String
-    ) {
-        if (status?.status == CommandLogStatus.COMPLETED && status.responseStatus > 0) {
-            idempotencyStore.save(
-                clientId,
-                route,
-                idempotencyKey,
-                IdempotencyResult(status.responseStatus, status.responsePayloadJson),
-                idempotencyRetentionPolicy.ttlFor(route)
-            )
-            adminSessionAuth.writeJson(exchange, status.responseStatus, status.responsePayloadJson)
-            return
-        }
-        val cached = idempotencyStore.find(clientId, route, idempotencyKey)
-        if (cached != null) {
-            adminSessionAuth.writeJson(exchange, cached.status, cached.payload)
-            return
-        }
-        adminSessionAuth.writeJson(
-            exchange,
-            409,
-            boundary.toErrorJson(
-                BoundaryError(
-                    409,
-                    "COMMAND_ALREADY_IN_PROGRESS",
-                    "command is already received or processing"
-                ),
-                correlationId
-            )
-        )
-    }
-
     private fun duplicateCommandReservationResponse(
         clientId: String,
         route: String,
@@ -2386,61 +975,35 @@ class PlatformHttpServer(
         )
     }
 
-    private fun handleCancelByClientOrder(exchange: HttpExchange) {
-        if (exchange.requestMethod != "POST") {
-            adminSessionAuth.methodNotAllowed(exchange)
-            return
-        }
+    private fun cancelByClientOrderResponse(request: PlatformHotPathRequest): PlatformHotPathResponse {
+        fun refused(error: BoundaryError) =
+            PlatformHotPathResponse(error.status, boundary.toErrorJson(error, correlationId(request.headers)))
+
         val boundaryViolation = HotPathMetrics.time("api.boundary.checkWrite") {
-            boundary.checkWrite(exchange.requestHeaders, "/api/v1/orders/cancel")
+            boundary.checkWrite(request.headers, "/api/v1/orders/cancel")
         }
-        if (boundaryViolation != null) {
-            adminSessionAuth.writeJson(exchange, boundaryViolation.status, boundary.toErrorJson(boundaryViolation, correlationId(exchange)))
-            return
-        }
-        val requestBody = readRequestBody(exchange) ?: return
-        val request = try {
-            JsonCodec.parseObject(requestBody)
-        } catch (_: IllegalArgumentException) {
-            adminSessionAuth.writeJson(
-                exchange,
-                400,
-                boundary.toErrorJson(
-                    BoundaryError(400, "VALIDATION_ERROR", "invalid json payload"),
-                    correlationId(exchange)
-                )
-            )
-            return
-        }
-        val correlationId = correlationId(exchange)
-        val participantId = request.string("participantId")
-        val clientOrderId = request.string("clientOrderId")
+        if (boundaryViolation != null) return refused(boundaryViolation)
+        val command = parseGatewayJson(request.body)
+            ?: return refused(BoundaryError(400, "VALIDATION_ERROR", "invalid json payload"))
+        val participantId = command.string("participantId")
+        val clientOrderId = command.string("clientOrderId")
         if (participantId.isBlank() || clientOrderId.isBlank()) {
             val missing = if (participantId.isBlank()) "participantId" else "clientOrderId"
-            adminSessionAuth.writeJson(
-                exchange,
-                400,
-                boundary.toErrorJson(
-                    BoundaryError(400, "VALIDATION_ERROR", "missing required field: $missing"),
-                    correlationId
-                )
-            )
-            return
+            return refused(BoundaryError(400, "VALIDATION_ERROR", "missing required field: $missing"))
         }
-        val resolved = api.findOrderByClientOrderId(participantId, clientOrderId, request.string("runId").ifBlank { null })
+        val resolved = api.findOrderByClientOrderId(participantId, clientOrderId, command.string("runId").ifBlank { null })
         if (resolved == null || resolved.runId.isBlank() || resolved.venueSessionId.isBlank()) {
-            adminSessionAuth.writeJson(exchange, 404, simpleErrorJson("client order not found"))
-            return
+            return PlatformHotPathResponse(404, simpleErrorJson("client order not found"))
         }
         val synthesizedCancelBody = JsonCodec.writeObject(
-            "commandId" to request.string("commandId"),
-            "traceId" to request.string("traceId"),
-            "causationId" to request.string("causationId"),
-            "correlationId" to request.string("correlationId"),
-            "actorId" to request.string("actorId"),
-            "occurredAt" to request.string("occurredAt").ifBlank { java.time.Instant.now().toString() },
+            "commandId" to command.string("commandId"),
+            "traceId" to command.string("traceId"),
+            "causationId" to command.string("causationId"),
+            "correlationId" to command.string("correlationId"),
+            "actorId" to command.string("actorId"),
+            "occurredAt" to command.string("occurredAt").ifBlank { java.time.Instant.now().toString() },
             "orderId" to resolved.orderId,
-            "reason" to request.string("reason"),
+            "reason" to command.string("reason"),
             "runId" to resolved.runId,
             "venueSessionId" to resolved.venueSessionId,
             "instrumentId" to resolved.instrumentId,
@@ -2448,258 +1011,15 @@ class PlatformHttpServer(
             "accountId" to resolved.accountId,
             "clientOrderId" to clientOrderId
         )
-        handleApiV1Mutation(exchange, "/api/v1/orders/cancel", presetBody = synthesizedCancelBody, boundaryPrechecked = true) { body ->
-            api.cancelOrder(body)
-        }
-    }
-
-    private fun handleCommandStatusLookup(exchange: HttpExchange) {
-        if (exchange.requestMethod != "GET") {
-            adminSessionAuth.methodNotAllowed(exchange)
-            return
-        }
-        if (!allowApiV1Read(exchange, "/api/v1/commands/{commandId}")) {
-            return
-        }
-        val commandId = exchange.requestURI.path.removePrefix("/api/v1/commands/").trim('/')
-        if (commandId.isBlank()) {
-            adminSessionAuth.writeJson(exchange, 404, simpleErrorJson("command not found"))
-            return
-        }
-        val status = commandStatus(commandId)
-        if (status == null) {
-            adminSessionAuth.writeJson(exchange, 404, simpleErrorJson("command not found"))
-            return
-        }
-        val scopeError = commandStatusReadScopeError(exchange.requestHeaders, status)
-        if (scopeError != null) {
-            adminSessionAuth.writeJson(exchange, scopeError.status, boundary.toErrorJson(scopeError, correlationId(exchange.requestHeaders)))
-            return
-        }
-        adminSessionAuth.writeJson(exchange, 200, CommandStatusResponse.statusJson(status))
-    }
-
-    private fun commandStatusLookupResponse(request: PlatformHotPathRequest): PlatformHotPathResponse {
-        if (request.method != "GET") {
-            return methodNotAllowedResponse()
-        }
-        val readError = apiV1ReadErrorResponse(request, "/api/v1/commands/{commandId}")
-        if (readError != null) {
-            return readError
-        }
-        val commandId = request.path.removePrefix("/api/v1/commands/").trim('/')
-        if (commandId.isBlank()) {
-            return PlatformHotPathResponse(404, simpleErrorJson("command not found"))
-        }
-        val status = commandStatus(commandId)
-            ?: return PlatformHotPathResponse(404, simpleErrorJson("command not found"))
-        val scopeError = commandStatusReadScopeError(request.headers, status)
-        if (scopeError != null) {
-            return PlatformHotPathResponse(
-                scopeError.status,
-                boundary.toErrorJson(scopeError, correlationId(request.headers))
-            )
-        }
-        return PlatformHotPathResponse(200, CommandStatusResponse.statusJson(status))
-    }
-
-    private fun commandStatus(commandId: String): CommandStatusView? {
-        val streamReferenceStatus = streamCommandReferenceStatus(commandId)
-        val capturedStatus = commandStatusLookup
-            ?.findCommandStatus(commandId)
-            ?.withReadScopeFrom(streamReferenceStatus)
-            ?: streamReferenceStatus
-        try {
-            api.canonicalCommandOutcome(commandId)?.let { outcome ->
-                return outcome.toStatusView().withReadScopeFrom(capturedStatus)
-            }
-            api.venueEventBatchCommandReference(commandId)?.let { reference ->
-                return reference.toStatusView().withReadScopeFrom(capturedStatus)
-            }
-        } catch (ex: Exception) {
-            System.err.println("canonical_command_status_lookup_failed commandId=$commandId message=${ex.message ?: "unknown"}")
-        }
-        capturedStatus?.let { return it }
-        return null
-    }
-
-    private fun streamCommandReferenceStatus(commandId: String): CommandStatusView? {
-        if (commandProcessingMode != CommandProcessingMode.StreamAck) return null
-        val reference = streamCommandIntakeStore?.findByCommandId(commandId) ?: return null
-        // Without a marker, intake never notes that the log took a command, and has nothing to say about it.
-        if (reference.streamSequence <= 0L && streamCommandPublicationMarker == null) return null
-        return reference.toStatusView()
-    }
-
-    private fun CommandStatusView.withReadScopeFrom(fallback: CommandStatusView?): CommandStatusView {
-        if (fallback == null) return this
-        return copy(
-            clientId = clientId.ifBlank { fallback.clientId },
-            route = route.ifBlank { fallback.route },
-            idempotencyKey = idempotencyKey.ifBlank { fallback.idempotencyKey },
-            participantId = participantId.ifBlank { fallback.participantId }
-        )
-    }
-
-    private fun rememberIdempotentResult(exchange: HttpExchange, route: String, status: Int, payload: String) {
-        val clientId = boundary.clientId(exchange.requestHeaders) ?: return
-        val idempotencyKey = boundary.idempotencyKey(exchange.requestHeaders) ?: return
-        idempotencyStore.save(
-            clientId,
-            route,
-            idempotencyKey,
-            IdempotencyResult(status, payload),
-            idempotencyRetentionPolicy.ttlFor(route)
-        )
+        val cancel = request.copy(path = "/api/v1/orders/cancel", body = synthesizedCancelBody)
+        return handleApiV1MutationResponse(cancel, cancel.path, boundaryPrechecked = true) { body -> api.cancelOrder(body) }
     }
 
     private fun rejectCode(payload: String): String? {
         if (!payload.contains("\"rejected\"")) return null
         return JsonCodec.parseLegacyObjectOrEmpty(payload).obj("rejected").string("code").ifBlank { null }
     }
-
-    // Account-risk/circuit-breaker/price-collar admin routes and protective-control
-    // audit logging live in RiskGuardrailGateway.kt (see field above). The inline
-    // hot-path violation checks stay here — they move with OrderCommandDispatcher.
-
-
-    private fun streamCommandBackpressure(): BoundaryError? {
-        val health = streamCommandBackpressureSnapshot() ?: return null
-        if (!health.available) {
-            return BoundaryError(
-                503,
-                "STREAM_COMMAND_STREAM_UNAVAILABLE",
-                "stream command intake rejected because ${health.streamName} is unavailable"
-            )
-        }
-        if (
-            streamCommandMaxStorageUtilization > 0.0 &&
-            health.maxBytes > 0L &&
-            health.storageUtilization >= streamCommandMaxStorageUtilization
-        ) {
-            return BoundaryError(
-                429,
-                "STREAM_COMMAND_BACKPRESSURE",
-                "stream command intake rejected because storage utilization is ${health.storageUtilization}"
-            )
-        }
-        val drainBackpressure = streamCommandDrainBackpressure()
-        if (drainBackpressure != null) {
-            return drainBackpressure
-        }
-        return null
-    }
-
-    private fun streamCommandDrainBackpressure(): BoundaryError? {
-        val projectorLagCanGate =
-            streamCommandDrainBackpressurePolicy == StreamCommandDrainBackpressurePolicy.ControlRoomFresh
-        if (streamCommandMaxEngineLag <= 0L && (!projectorLagCanGate || streamCommandMaxProjectorLag <= 0L)) {
-            return null
-        }
-        val snapshot = streamCommandDrainBackpressureSnapshot() ?: return null
-        return snapshot.backpressure(
-            maxEngineLag = streamCommandMaxEngineLag,
-            maxProjectorLag = streamCommandMaxProjectorLag,
-            policy = streamCommandDrainBackpressurePolicy
-        )
-    }
-
-    private fun streamCommandDrainBackpressureSnapshot(): StreamCommandDrainBackpressureSnapshot? {
-        return streamDrainBackpressureSnapshot?.snapshot
-    }
-
-    /**
-     * The log is asked in the background, because it takes long to find out that it does not answer. Orders go by what it
-     * said last, and only wait when that is old. If nothing new comes within two seconds, the log counts as away.
-     */
-    private fun streamCommandBackpressureSnapshot(): StreamCommandHealthSnapshot? {
-        val healthCheck = streamCommandHealthCheck ?: return null
-        val last = streamBackpressureSnapshot
-        val ageMs = if (last == null) Long.MAX_VALUE else System.currentTimeMillis() - last.sampledAtMs
-        if (last != null && ageMs < streamCommandBackpressureSampleMs) return last.snapshot
-        val sampling = sampleStreamHealth(healthCheck)
-        if (last != null && ageMs < streamCommandBackpressureSampleMs + STREAM_HEALTH_GRACE_MS) return last.snapshot
-        return try {
-            val patienceMs = sampling.startedAtMs + STREAM_HEALTH_PATIENCE_MS - System.currentTimeMillis()
-            sampling.result.get(patienceMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
-        } catch (ex: Exception) {
-            if (ex is InterruptedException) Thread.currentThread().interrupt()
-            StreamCommandHealthSnapshot(
-                available = false,
-                streamName = streamCommandConfig.streamName,
-                error = rootCause(ex).message ?: "no answer"
-            )
-        }
-    }
-
-    /** Starts asking the log, unless that is already under way. */
-    private fun sampleStreamHealth(healthCheck: StreamCommandHealthCheck): StreamHealthSampling {
-        val sampling = StreamHealthSampling(System.currentTimeMillis())
-        streamHealthSampling.compareAndExchange(null, sampling)?.let { return it }
-        streamHealthExecutor.execute {
-            try {
-                val snapshot = HotPathMetrics.time("api.streamAck.backpressureSnapshot") { healthCheck.snapshot() }
-                streamBackpressureSnapshot = CachedStreamCommandHealthSnapshot(System.currentTimeMillis(), snapshot)
-                sampling.result.complete(snapshot)
-            } catch (ex: Throwable) {
-                sampling.result.completeExceptionally(ex)
-            } finally {
-                streamHealthSampling.set(null)
-            }
-        }
-        return sampling
-    }
-
-    private fun buildStreamCommandDrainBackpressureSampler(): StreamCommandDrainBackpressureSampler? {
-        val projectorLagCanGate =
-            streamCommandDrainBackpressurePolicy == StreamCommandDrainBackpressurePolicy.ControlRoomFresh
-        if (streamCommandMaxEngineLag <= 0L && (!projectorLagCanGate || streamCommandMaxProjectorLag <= 0L)) {
-            return null
-        }
-        val engineSources = if (streamCommandMaxEngineLag > 0L) {
-            engineDurableNames(streamCommandConfig, streamCommandEngineDurablePrefix).mapIndexed { partition, name ->
-                KafkaCommandLagSource(config = streamCommandConfig, partition = partition, durableName = name)
-            }
-        } else {
-            emptyList()
-        }
-        val projectionLagProvider: (() -> ProjectionLag?)? = if (projectorLagCanGate && streamCommandMaxProjectorLag > 0L) {
-            { api.projectionLagUpTo(streamAckProjectionName, emptyList(), streamCommandMaxProjectorLag) }
-        } else {
-            null
-        }
-        if (engineSources.isEmpty() && projectionLagProvider == null) {
-            return null
-        }
-        return StreamCommandDrainBackpressureSampler(engineSources, projectionLagProvider)
-    }
-
-    private fun startStreamCommandDrainBackpressureSampler() {
-        val sampler = streamCommandDrainBackpressureSampler ?: return
-        if (!streamDrainBackpressureSamplerStarted.compareAndSet(false, true)) return
-        thread(name = "reef-stream-drain-backpressure-sampler", isDaemon = true) {
-            while (true) {
-                try {
-                    val sampled = HotPathMetrics.time("streamDrainBackpressure.sample") {
-                        sampler.snapshot()
-                    }
-                    streamDrainBackpressureSnapshot = CachedStreamCommandDrainBackpressureSnapshot(
-                        sampledAtMs = System.currentTimeMillis(),
-                        snapshot = sampled
-                    )
-                } catch (ex: Exception) {
-                    System.err.println(
-                        "stream_drain_backpressure_sample_failed message=${ex.message ?: "unknown"}"
-                    )
-                }
-                Thread.sleep(streamCommandDrainBackpressureSampleMs.coerceAtLeast(50L))
-            }
-        }
-    }
-
 }
-
-private const val DEFAULT_BODY_BUFFER_BYTES = 8192
 
 internal fun rootCause(failure: Throwable): Throwable {
     var current = failure
@@ -2710,10 +1030,6 @@ internal fun rootCause(failure: Throwable): Throwable {
         current = current.cause ?: return current
     }
     return current
-}
-
-internal fun rootMessage(failure: Throwable): String {
-    return rootCause(failure).message ?: "unknown"
 }
 
 // Unlike queryLimit, this never lets an absent, non-positive, or

@@ -10,6 +10,7 @@ import com.sun.net.httpserver.Headers
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -163,6 +164,13 @@ class PlatformHttpAdminGatewayBoundaryTest : PlatformHttpBoundaryTestSupport() {
                 headers = mapOf("Origin" to "https://reef.example")
             )
             assertEquals("", responseHeader(deniedOrigin, "Access-Control-Allow-Origin"))
+
+            val order = options(
+                port = server.address.port,
+                path = "/api/v1/orders/submit",
+                headers = mapOf("Origin" to "http://localhost:5174", "Access-Control-Request-Method" to "POST")
+            )
+            assertEquals("", responseHeader(order, "Access-Control-Allow-Origin"), "only the admin routes are open to the admin pages")
         } finally {
             server.stop(0)
         }
@@ -512,7 +520,7 @@ class PlatformHttpAdminGatewayBoundaryTest : PlatformHttpBoundaryTestSupport() {
             add("X-Correlation-Id", "corr-static-token")
         }
 
-        val principal = auth.authorizeGateway(
+        val access = auth.authorizeGateway(
             PlatformHotPathRequest(
                 method = "POST",
                 path = "/admin/v1/reference/instruments",
@@ -524,8 +532,9 @@ class PlatformHttpAdminGatewayBoundaryTest : PlatformHttpBoundaryTestSupport() {
             route
         )
 
-        assertEquals("setup-admin", principal?.actorId)
-        assertEquals("corr-static-token", principal?.correlationId)
+        val principal = assertIs<AdminGatewayAccess.Granted>(access).principal
+        assertEquals("setup-admin", principal.actorId)
+        assertEquals("corr-static-token", principal.correlationId)
     }
 
     @Test

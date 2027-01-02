@@ -38,7 +38,7 @@ What an answer to an order, a cancel or a change means when commands go through 
 | Answer | Meaning | What to do |
 |---|---|---|
 | 202 | The log has the command. It will be carried out once, whatever fails next. | Ask for the result at `statusUrl`. |
-| `COMMAND_OUTCOME_UNKNOWN`, or no answer | It may have been placed. | Ask at `statusUrl`, or send it again with the same `Idempotency-Key`. |
+| `COMMAND_OUTCOME_UNKNOWN`, an error 5xx without a `code`, or no answer | It may have been placed. | Ask at `statusUrl`, or send it again with the same `Idempotency-Key`. |
 | `COMMAND_NOT_PLACED`, or any refusal that names a reason | It was not placed. | Send it again if you still want it. |
 
 Sending the same command again is always safe: a second copy is recognised by intake, and if not there,
@@ -76,7 +76,7 @@ own, and is skipped when there is none.
 
 Transport config:
 
-- `PLATFORM_HTTP_SERVER=jdk|netty` selects the runtime HTTP adapter (default `jdk`). The `netty` adapter is currently a measured hot-path adapter for submit/status/internal stats during no-DB ceiling tests.
+- `PLATFORM_HTTP_SERVER=jdk|netty` selects the web server (default `jdk`; `netty` is the faster one). Both answer the same routes, from one table in `PlatformHttpServer.kt`. Orders only come in at the `api` role; every role answers reads.
 - `PLATFORM_NETTY_BOSS_THREADS=1`, `PLATFORM_NETTY_WORKER_THREADS=0`, `PLATFORM_NETTY_APPLICATION_THREADS`, and `PLATFORM_NETTY_APPLICATION_MAX_PENDING_TASKS=2048` tune the Netty adapter. `0` worker threads uses Netty's default event-loop sizing; blank application threads use a CPU-aware runtime default.
 - `MATCHING_ENGINE_GRPC_TARGET`: where matching is, for orders sent to it directly over gRPC (default `localhost:9081`)
 - `ENGINE_GRPC_DEADLINE_MS` for runtime-to-engine gRPC command deadlines (default `2000`)

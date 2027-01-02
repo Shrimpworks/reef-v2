@@ -5,7 +5,6 @@ import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 
 import com.reef.platform.infrastructure.diagnostics.HotPathMetrics
-import com.sun.net.httpserver.HttpExchange
 
 /**
  * Routes for the "admin/data" surface:
@@ -128,11 +127,6 @@ fun queryValue(query: String?, key: String): String {
         }
     }
     return ""
-}
-
-fun HttpExchange.queryValue(key: String): String {
-    val query = requestURI.query ?: return ""
-    return queryValue(query, key)
 }
 
 private fun urlDecode(value: String): String {

@@ -1,12 +1,10 @@
 package com.reef.platform.api
 
 import com.reef.platform.infrastructure.json.JsonCodec
-import com.sun.net.httpserver.Headers
 
 internal const val LEGACY_INTERNAL_ROUTE_HEADER = "X-Reef-Internal-Route"
 
 internal class PlatformLegacySetupRoutes(
-    private val maxRequestBodyBytes: Int,
     private val legacyMutationRoutesEnabled: Boolean,
     private val createInstrument: (String) -> String,
     private val instruments: () -> String,
@@ -21,7 +19,9 @@ internal class PlatformLegacySetupRoutes(
     private val isLoopback: (String?) -> Boolean,
     private val internalHttpExposureMode: InternalHttpExposureMode
 ) {
-    fun handle(request: PlatformHotPathRequest): PlatformHotPathResponse? {
+    val paths = listOf("/reference/instruments", "/reference/participants", "/reference/accounts", "/auth/roles", "/auth/actor-roles")
+
+    fun handle(request: PlatformHotPathRequest): PlatformHotPathResponse {
         return when (request.path) {
             "/reference/instruments" -> handleSetupRequest(request, createInstrument, instruments)
             "/reference/participants" -> handleSetupRequest(request, createParticipant, participants)
@@ -32,7 +32,7 @@ internal class PlatformLegacySetupRoutes(
                 assignRole,
                 getOperation = { actorRoles(queryValue(request.query, "actorId")) }
             )
-            else -> null
+            else -> notFoundResponse()
         }
     }
 
@@ -42,23 +42,17 @@ internal class PlatformLegacySetupRoutes(
         getOperation: (() -> String)? = null
     ): PlatformHotPathResponse {
         return when (request.method) {
-            "POST" -> handlePost(request, postOperation)
-            "GET" -> handleGet(request.headers, request.remoteAddress, getOperation)
+            "POST" -> post(request, postOperation)
+            "GET" -> handleGet(request, getOperation)
             else -> methodNotAllowedResponse()
         }
     }
 
-    private fun handlePost(
+    fun post(
         request: PlatformHotPathRequest,
         postOperation: (String) -> String
     ): PlatformHotPathResponse {
-        allowLegacyRoute(request.headers, request.remoteAddress)?.let { return it }
-        if (request.body.toByteArray().size > maxRequestBodyBytes) {
-            return PlatformHotPathResponse(
-                413,
-                JsonCodec.writeObject("error" to "request body too large", "maxBytes" to maxRequestBodyBytes)
-            )
-        }
+        refusal(request)?.let { return it }
         return try {
             PlatformHotPathResponse(200, postOperation(request.body))
         } catch (ex: Exception) {
@@ -67,12 +61,11 @@ internal class PlatformLegacySetupRoutes(
     }
 
     private fun handleGet(
-        headers: Headers,
-        remoteAddress: String?,
+        request: PlatformHotPathRequest,
         getOperation: (() -> String)?
     ): PlatformHotPathResponse {
         val operation = getOperation ?: return methodNotAllowedResponse()
-        allowLegacyRoute(headers, remoteAddress)?.let { return it }
+        refusal(request)?.let { return it }
         return try {
             PlatformHotPathResponse(200, operation())
         } catch (ex: Exception) {
@@ -80,14 +73,15 @@ internal class PlatformLegacySetupRoutes(
         }
     }
 
-    private fun allowLegacyRoute(headers: Headers, remoteAddress: String?): PlatformHotPathResponse? {
+    /** Why this request may not use such a route, or null. */
+    fun refusal(request: PlatformHotPathRequest): PlatformHotPathResponse? {
         if (!legacyMutationRoutesEnabled) {
             return PlatformHotPathResponse(403, simpleErrorJson("legacy route disabled"))
         }
         when (internalHttpExposureMode) {
             InternalHttpExposureMode.Disabled -> return PlatformHotPathResponse(404, "")
             InternalHttpExposureMode.LocalOnly -> {
-                if (!isLoopback(remoteAddress)) {
+                if (!isLoopback(request.remoteAddress)) {
                     return PlatformHotPathResponse(
                         403,
                         JsonCodec.writeObject(
@@ -99,7 +93,7 @@ internal class PlatformLegacySetupRoutes(
             }
             InternalHttpExposureMode.Enabled -> Unit
         }
-        val internalMarker = headers[LEGACY_INTERNAL_ROUTE_HEADER]?.firstOrNull()
+        val internalMarker = request.headers[LEGACY_INTERNAL_ROUTE_HEADER]?.firstOrNull()
         if (internalMarker != "true") {
             return PlatformHotPathResponse(
                 403,
@@ -110,17 +104,5 @@ internal class PlatformLegacySetupRoutes(
             )
         }
         return null
-    }
-
-    private fun runtimeUnavailableJson(ex: Exception): String {
-        return simpleErrorJson("runtime unavailable", ex.message ?: "unknown")
-    }
-
-    private fun simpleErrorJson(error: String, message: String? = null): String {
-        return if (message == null) {
-            JsonCodec.writeObject("error" to error)
-        } else {
-            JsonCodec.writeObject("error" to error, "message" to message)
-        }
     }
 }

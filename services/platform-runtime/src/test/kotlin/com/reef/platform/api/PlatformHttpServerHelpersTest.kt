@@ -30,18 +30,6 @@ class PlatformHttpServerHelpersTest {
     }
 
     @Test
-    fun rootMessageReturnsRootCauseMessage() {
-        val wrapped = CompletionException(ExecutionException(IllegalStateException("root failure")))
-        assertEquals("root failure", rootMessage(wrapped))
-    }
-
-    @Test
-    fun rootMessageFallsBackToUnknownWhenMessageIsNull() {
-        val wrapped = CompletionException(ExecutionException(IllegalStateException()))
-        assertEquals("unknown", rootMessage(wrapped))
-    }
-
-    @Test
     fun booleanParsesCaseInsensitiveTrueAndFalse() {
         val doc = JsonCodec.parseObject("""{"a":"true","b":"TRUE","c":"false","d":"anything"}""")
         assertEquals(true, doc.boolean("a"))
