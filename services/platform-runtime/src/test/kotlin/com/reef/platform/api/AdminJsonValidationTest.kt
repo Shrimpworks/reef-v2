@@ -1,7 +1,5 @@
 package com.reef.platform.api
 
-import com.reef.platform.application.settlement.InMemorySettlementFactStore
-import com.reef.platform.application.settlement.PostTradeProfileResolver
 import com.reef.platform.infrastructure.persistence.InMemoryRuntimePersistence
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -27,23 +25,6 @@ class AdminJsonValidationTest {
             assertEquals(400, response.status)
             assertContains(response.body, """"error":"invalid json payload"""")
         }
-    }
-
-    @Test
-    fun settlementAdminWritesRejectMalformedJsonBeforeSemanticValidation() {
-        val gateway = SettlementAdminGateway(
-            settlementFactStore = InMemorySettlementFactStore(),
-            settlementObligationMaterializer = null,
-            postTradeProfileResolver = PostTradeProfileResolver(),
-            scenarioRunPostTradeProfileLookup = { null },
-            venueSessionPostTradeProfileLookup = { null },
-            adminSessionAuth = testAdminSessionAuth()
-        )
-
-        val response = gateway.appendSettlementFactsResponse("""{"scenarioRunId":""")
-
-        assertEquals(400, response.status)
-        assertContains(response.body, """"error":"invalid json payload"""")
     }
 }
 

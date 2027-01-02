@@ -9,13 +9,11 @@ import com.sun.net.httpserver.HttpExchange
 /**
  * Routes for the "admin/data" surface:
  * operator-approved administration plus intraday/historical data access. Spans
- * health/readiness, risk guardrail admin, settlement fact ingestion (via SettlementAdminGateway),
- * and runtime diagnostics/stats — not a single bounded context, but one route
- * table because they're all internal-only admin/data routes dispatched the
- * same way.
+ * health/readiness, risk guardrail admin, and runtime diagnostics/stats — not a
+ * single bounded context, but one route table because they're all internal-only
+ * admin/data routes dispatched the same way.
  */
 internal class PlatformAdminDataRoutes(
-    private val settlementAdminGateway: SettlementAdminGateway,
     private val riskGuardrailGateway: RiskGuardrailGateway,
     private val diagnosticsGateway: DiagnosticsGateway,
     private val healthJson: () -> String,
@@ -60,9 +58,6 @@ internal class PlatformAdminDataRoutes(
             "/internal/admin/account-risk/controls" -> postOnly(method) { riskGuardrailGateway.setAccountRiskControlResponse(body) }
             "/internal/admin/circuit-breakers" -> postOnly(method) { riskGuardrailGateway.setCommandCircuitBreakerResponse(body) }
             "/internal/admin/price-collars" -> postOnly(method) { riskGuardrailGateway.setInstrumentPriceCollarResponse(body) }
-            "/internal/admin/settlement/facts" -> postOnly(method) {
-                settlementAdminGateway.appendSettlementFactsResponse(body)
-            }
             "/internal/perf/hot-path" -> hotPathMetrics(method)
             "/internal/perf/db-pools" -> getOnly(method) { diagnosticsGateway.dbPoolStatsJson() }
             "/internal/stream-ack/health" -> getOnly(method) { diagnosticsGateway.streamCommandHealthJson() }

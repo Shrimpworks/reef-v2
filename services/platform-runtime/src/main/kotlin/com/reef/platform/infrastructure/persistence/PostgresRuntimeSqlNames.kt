@@ -12,8 +12,6 @@ data class PostgresRuntimeSqlNames(
     val referenceInstruments = qualify(runtimeSchemaName, "reference_instruments")
     val referenceParticipants = qualify(runtimeSchemaName, "reference_participants")
     val referenceAccounts = qualify(runtimeSchemaName, "reference_accounts")
-    val referenceScenarioRuns = qualify(runtimeSchemaName, "reference_scenario_runs")
-    val referenceVenueSessions = qualify(runtimeSchemaName, "reference_venue_sessions")
     val orders = qualify(runtimeSchemaName, "orders")
     val executions = qualify(runtimeSchemaName, "executions")
     val trades = qualify(runtimeSchemaName, "trades")
@@ -60,7 +58,6 @@ data class PostgresRuntimeSqlNames(
 
     val authRoles = qualify(authSchemaName, "auth_roles")
     val authActorRoles = qualify(authSchemaName, "auth_actor_roles")
-    val adminPostTradeProfiles = qualify(adminSchemaName, "post_trade_profiles")
 
     private fun schemaOrDefault(schema: String, defaultSchema: String): String {
         val candidate = schema.trim().ifBlank { defaultSchema }

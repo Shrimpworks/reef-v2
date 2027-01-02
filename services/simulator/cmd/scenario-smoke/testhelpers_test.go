@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -143,97 +142,6 @@ func p1AssertionServer(t *testing.T, options p1AssertionServerOptions) *httptest
 			http.NotFound(w, r)
 		}
 	}))
-}
-
-func p2SettlementServer(t *testing.T, settlementFacts string) *httptest.Server {
-	return p2SettlementServerWithExceptionQueue(
-		t,
-		settlementFacts,
-		p2ResolvedSettlementExceptionQueueJSON("CASH_LEG_FAILED", "POST_CASH_LEG_REPAIR"),
-	)
-}
-
-func p2SettlementServerWithExceptionQueue(t *testing.T, settlementFacts string, exceptionQueue string) *httptest.Server {
-	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/readyz":
-			writeReadyzOK(w)
-		case r.Method == http.MethodPost:
-			w.WriteHeader(http.StatusAccepted)
-			_, _ = w.Write([]byte(`{"status":"accepted"}`))
-		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/commands/"):
-			commandID := strings.TrimPrefix(r.URL.Path, "/api/v1/commands/")
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(`{"commandId":"` + commandID + `","status":"COMPLETED","resultStatus":"accepted","source":"canonical_outcome"}`))
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/settlement/facts/p2-settlement-live" && settlementFacts != "":
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(settlementFacts))
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/settlement/exceptions/p2-settlement-live" && settlementFacts != "":
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(exceptionQueue))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-}
-
-func p2ResolvedSettlementExceptionQueueJSON(reason string, repairAction string) string {
-	return fmt.Sprintf(`{
-		"scenarioRunId":"p2-settlement-live",
-		"exceptionsCount":1,
-		"openCount":0,
-		"repairPostedCount":0,
-		"resolvedCount":1,
-		"clearingRejectedCount":0,
-		"settlementBreakCount":1,
-		"exceptions":[{
-			"settlementExceptionId":"break-1",
-			"exceptionType":"SETTLEMENT_BREAK",
-			"exceptionState":"RESOLVED",
-			"state":"RESOLVED",
-			"severity":"MEDIUM",
-			"ownerRole":"SETTLEMENT_OPS",
-			"actionRequired":"NONE",
-			"reason":"%s",
-			"settlementObligationId":"obl-1",
-			"tradeId":"trade-1",
-			"buyerParticipantId":"buyer-1",
-			"sellerParticipantId":"seller-1",
-			"instrumentId":"XYZ",
-			"quantity":"100",
-			"cashAmount":"10000.00",
-			"currency":"USD",
-			"settlementClearingSubmissionId":"",
-			"settlementClearingRejectionId":"",
-			"settlementBreakId":"break-1",
-			"settlementRepairId":"repair-1",
-			"settlementResolutionId":"resolution-1",
-			"repairAction":"%s",
-			"actorId":"ops-1",
-			"correlationId":"corr-1",
-			"postTradeProfileId":"ops-realistic-v1",
-			"postTradePolicyVersion":1,
-			"openedAt":"2026-03-14T18:00:05Z",
-			"lastUpdatedAt":"2026-03-14T18:00:07Z",
-			"resolvedAt":"2026-03-14T18:00:07Z",
-			"occurredAt":"2026-03-14T18:00:05Z",
-			"updatedAt":"2026-03-14T18:00:07Z"
-		}]
-	}`, reason, repairAction)
-}
-
-func p2EmptySettlementExceptionQueueJSON() string {
-	return `{
-		"scenarioRunId":"p2-settlement-live",
-		"exceptionsCount":0,
-		"openCount":0,
-		"repairPostedCount":0,
-		"resolvedCount":0,
-		"clearingRejectedCount":0,
-		"settlementBreakCount":0,
-		"exceptions":[]
-	}`
 }
 
 func writeReadyzOK(w http.ResponseWriter) {

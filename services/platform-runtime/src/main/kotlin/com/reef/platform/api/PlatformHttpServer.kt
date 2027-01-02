@@ -4,11 +4,6 @@ import com.reef.platform.application.admin.AdminAuthService
 import com.reef.platform.application.admin.AdminGitHubOAuthClient
 import com.reef.platform.application.admin.AdminIdentityService
 import com.reef.platform.application.admin.AdminServiceTokenFamily
-import com.reef.platform.application.settlement.DefaultPostTradePolicyVersion
-import com.reef.platform.application.settlement.DefaultPostTradeProfileId
-import com.reef.platform.application.settlement.PostTradeProfileResolver
-import com.reef.platform.application.settlement.SettlementFactStore
-import com.reef.platform.application.settlement.TradeSettlementObligationMaterializer
 import com.reef.platform.infrastructure.config.RuntimeEnv
 import com.reef.platform.infrastructure.diagnostics.HotPathMetrics
 import com.reef.platform.infrastructure.persistence.ProjectionLag
@@ -165,42 +160,6 @@ internal fun adminGatewayRouteFor(path: String, method: String = "POST"): AdminG
     } else {
         null
     }
-    "/admin/v1/settlement/facts" -> AdminGatewayRoute(
-        "/internal/admin/settlement/facts",
-        "admin",
-        setOf(AdminServiceTokenFamily.Admin),
-        adminGatewayPlatformAdminRoles
-    )
-    "/admin/v1/settlement/repairs/cash" -> AdminGatewayRoute(
-        "/internal/admin/settlement/repairs/cash",
-        "admin",
-        setOf(AdminServiceTokenFamily.Admin),
-        adminGatewayPlatformAdminRoles
-    )
-    "/admin/v1/settlement/repairs/security" -> AdminGatewayRoute(
-        "/internal/admin/settlement/repairs/security",
-        "admin",
-        setOf(AdminServiceTokenFamily.Admin),
-        adminGatewayPlatformAdminRoles
-    )
-    "/admin/v1/settlement/force-settle" -> AdminGatewayRoute(
-        "/internal/admin/settlement/force-settle",
-        "admin",
-        setOf(AdminServiceTokenFamily.Admin),
-        adminGatewayPlatformAdminRoles
-    )
-    "/admin/v1/settlement/reverse-ledger-entry" -> AdminGatewayRoute(
-        "/internal/admin/settlement/reverse-ledger-entry",
-        "admin",
-        setOf(AdminServiceTokenFamily.Admin),
-        adminGatewayPlatformAdminRoles
-    )
-    "/admin/v1/settlement/obligations/materialize" -> AdminGatewayRoute(
-        "/internal/admin/settlement/obligations/materialize",
-        "admin",
-        setOf(AdminServiceTokenFamily.Admin),
-        adminGatewayPlatformAdminRoles
-    )
     else -> null
     }
 }
@@ -262,16 +221,6 @@ class PlatformHttpServer(
     private val adminAuthService: AdminAuthService? = null,
     private val adminIdentityService: AdminIdentityService? = null,
     private val adminGitHubOAuthClient: AdminGitHubOAuthClient? = null,
-    private val settlementFactStore: SettlementFactStore? = null,
-    private val settlementObligationMaterializer: TradeSettlementObligationMaterializer? = null,
-    private val defaultPostTradeProfileId: String =
-        RuntimeEnv.string("POST_TRADE_PROFILE", DefaultPostTradeProfileId).trim().ifBlank { DefaultPostTradeProfileId },
-    private val defaultPostTradePolicyVersion: Int =
-        RuntimeEnv.int("POST_TRADE_POLICY_VERSION", DefaultPostTradePolicyVersion, min = 1),
-    private val postTradeProfileResolver: PostTradeProfileResolver =
-        PostTradeProfileResolver.envOnly(defaultPostTradeProfileId, defaultPostTradePolicyVersion),
-    private val scenarioRunPostTradeProfileLookup: (String) -> String? = { null },
-    private val venueSessionPostTradeProfileLookup: (String) -> String? = { null },
     private val boundaryRejectionLog: BoundaryRejectionLog = NoopBoundaryRejectionLog(),
     private val idempotencyStore: IdempotencyStore,
     private val idempotencyRetentionPolicy: IdempotencyRetentionPolicy,
@@ -392,14 +341,6 @@ class PlatformHttpServer(
         localDevAdminUiBaseUrl = localDevAdminUiBaseUrl
     )
 
-    private val settlementAdminGateway = SettlementAdminGateway(
-        settlementFactStore = settlementFactStore,
-        settlementObligationMaterializer = settlementObligationMaterializer,
-        postTradeProfileResolver = postTradeProfileResolver,
-        scenarioRunPostTradeProfileLookup = scenarioRunPostTradeProfileLookup,
-        venueSessionPostTradeProfileLookup = venueSessionPostTradeProfileLookup,
-        adminSessionAuth = adminSessionAuth
-    )
     private val adminAccessGateway = AdminAccessGateway(
         adminIdentityService = adminIdentityService,
         adminSessionAuth = adminSessionAuth
@@ -522,7 +463,6 @@ class PlatformHttpServer(
     }
     private val adminDataRoutes: PlatformAdminDataRoutes by lazy {
         PlatformAdminDataRoutes(
-            settlementAdminGateway = settlementAdminGateway,
             riskGuardrailGateway = riskGuardrailGateway,
             diagnosticsGateway = diagnosticsGateway,
             healthJson = { api.health() },
@@ -550,11 +490,6 @@ class PlatformHttpServer(
         adminAuthService = deps.adminAuthService,
         adminIdentityService = deps.adminIdentityService,
         adminGitHubOAuthClient = deps.adminGitHubOAuthClient,
-        settlementFactStore = deps.settlementFactStore,
-        settlementObligationMaterializer = deps.settlementObligationMaterializer,
-        postTradeProfileResolver = deps.postTradeProfileResolver,
-        scenarioRunPostTradeProfileLookup = deps.scenarioRunPostTradeProfileLookup,
-        venueSessionPostTradeProfileLookup = deps.venueSessionPostTradeProfileLookup,
         boundaryRejectionLog = deps.boundaryRejectionLog,
         idempotencyStore = deps.idempotencyStore,
         idempotencyRetentionPolicy = deps.idempotencyRetentionPolicy,
@@ -603,78 +538,6 @@ class PlatformHttpServer(
         registerDiagnosticRoutes(server)
         registerAdminAuthRoutes(server)
 
-        server.createContext("/internal/admin/settlement/facts") { exchange ->
-            if (!allowInternalHttpRoute(exchange)) return@createContext
-            if (exchange.requestMethod != "POST") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            val body = readRequestBody(exchange) ?: return@createContext
-            withAdminRequestPrincipal(exchange) {
-                writeHotPathResponse(exchange, settlementAdminGateway.appendSettlementFactsResponse(body))
-            }
-        }
-
-        server.createContext("/internal/admin/settlement/repairs/cash") { exchange ->
-            if (!allowInternalHttpRoute(exchange)) return@createContext
-            if (exchange.requestMethod != "POST") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            val body = readRequestBody(exchange) ?: return@createContext
-            withAdminRequestPrincipal(exchange) {
-                writeHotPathResponse(exchange, settlementAdminGateway.postCashSettlementRepairResponse(body))
-            }
-        }
-
-        server.createContext("/internal/admin/settlement/repairs/security") { exchange ->
-            if (!allowInternalHttpRoute(exchange)) return@createContext
-            if (exchange.requestMethod != "POST") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            val body = readRequestBody(exchange) ?: return@createContext
-            withAdminRequestPrincipal(exchange) {
-                writeHotPathResponse(exchange, settlementAdminGateway.postSecuritySettlementRepairResponse(body))
-            }
-        }
-
-        server.createContext("/internal/admin/settlement/force-settle") { exchange ->
-            if (!allowInternalHttpRoute(exchange)) return@createContext
-            if (exchange.requestMethod != "POST") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            val body = readRequestBody(exchange) ?: return@createContext
-            withAdminRequestPrincipal(exchange) {
-                writeHotPathResponse(exchange, settlementAdminGateway.forceSettleResponse(body))
-            }
-        }
-
-        server.createContext("/internal/admin/settlement/reverse-ledger-entry") { exchange ->
-            if (!allowInternalHttpRoute(exchange)) return@createContext
-            if (exchange.requestMethod != "POST") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            val body = readRequestBody(exchange) ?: return@createContext
-            withAdminRequestPrincipal(exchange) {
-                writeHotPathResponse(exchange, settlementAdminGateway.reverseSettlementLedgerEntryResponse(body))
-            }
-        }
-
-        server.createContext("/internal/admin/settlement/obligations/materialize") { exchange ->
-            if (!allowInternalHttpRoute(exchange)) return@createContext
-            if (exchange.requestMethod != "POST") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            val body = readRequestBody(exchange) ?: return@createContext
-            withAdminRequestPrincipal(exchange) {
-                writeHotPathResponse(exchange, settlementAdminGateway.materializeSettlementObligationsResponse(body))
-            }
-        }
-
         val adminGatewayPaths = listOf(
             "/admin/v1/reference/instruments",
             "/admin/v1/reference/participants",
@@ -690,13 +553,7 @@ class PlatformHttpServer(
             "/admin/v1/risk/circuit-breakers",
             "/admin/v1/risk/price-collars",
             "/admin/v1/projections/order-lifecycle/rebuild",
-            "/admin/v1/projections/market-data/rebuild",
-            "/admin/v1/settlement/facts",
-            "/admin/v1/settlement/repairs/cash",
-            "/admin/v1/settlement/repairs/security",
-            "/admin/v1/settlement/force-settle",
-            "/admin/v1/settlement/reverse-ledger-entry",
-            "/admin/v1/settlement/obligations/materialize"
+            "/admin/v1/projections/market-data/rebuild"
         )
         for (path in adminGatewayPaths.distinct()) {
             server.createContext(path) { exchange ->
@@ -908,78 +765,6 @@ class PlatformHttpServer(
             val marketDataProjectionName = exchange.queryValue("marketDataProjectionName").ifBlank { "market-data-top-of-book" }
             val source = exchange.queryValue("source").ifBlank { "venue-event-batch" }
             adminSessionAuth.writeJson(exchange, 200, api.dataAvailability(venueProjectionName, marketDataProjectionName, source))
-        }
-
-        server.createContext("/api/v1/settlement/facts/") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowApiV1Read(exchange, "/api/v1/settlement/facts/{scenarioRunId}")) {
-                return@createContext
-            }
-            val scenarioRunId = exchange.requestURI.path.removePrefix("/api/v1/settlement/facts/").trimEnd('/')
-            writeHotPathResponse(exchange, settlementAdminGateway.settlementFactsResponse(scenarioRunId))
-        }
-
-        server.createContext("/api/v1/settlement/obligations/") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowApiV1Read(exchange, "/api/v1/settlement/obligations/{scenarioRunId}")) {
-                return@createContext
-            }
-            val scenarioRunId = exchange.requestURI.path.removePrefix("/api/v1/settlement/obligations/").trimEnd('/')
-            writeHotPathResponse(exchange, settlementAdminGateway.settlementObligationsResponse(scenarioRunId))
-        }
-
-        server.createContext("/api/v1/settlement/ledger/") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowApiV1Read(exchange, "/api/v1/settlement/ledger/{scenarioRunId}")) {
-                return@createContext
-            }
-            val scenarioRunId = exchange.requestURI.path.removePrefix("/api/v1/settlement/ledger/").trimEnd('/')
-            writeHotPathResponse(exchange, settlementAdminGateway.settlementLedgerResponse(scenarioRunId))
-        }
-
-        server.createContext("/api/v1/settlement/exceptions/") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowApiV1Read(exchange, "/api/v1/settlement/exceptions/{scenarioRunId}")) {
-                return@createContext
-            }
-            val scenarioRunId = exchange.requestURI.path.removePrefix("/api/v1/settlement/exceptions/").trimEnd('/')
-            writeHotPathResponse(exchange, settlementAdminGateway.settlementExceptionsResponse(scenarioRunId))
-        }
-
-        server.createContext("/api/v1/settlement/proof/") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowApiV1Read(exchange, "/api/v1/settlement/proof/{scenarioRunId}")) {
-                return@createContext
-            }
-            val scenarioRunId = exchange.requestURI.path.removePrefix("/api/v1/settlement/proof/").trimEnd('/')
-            writeHotPathResponse(exchange, settlementAdminGateway.settlementProofResponse(scenarioRunId))
-        }
-
-        server.createContext("/api/v1/settlement/score/") { exchange ->
-            if (exchange.requestMethod != "GET") {
-                adminSessionAuth.methodNotAllowed(exchange)
-                return@createContext
-            }
-            if (!allowApiV1Read(exchange, "/api/v1/settlement/score/{scenarioRunId}")) {
-                return@createContext
-            }
-            val scenarioRunId = exchange.requestURI.path.removePrefix("/api/v1/settlement/score/").trimEnd('/')
-            writeHotPathResponse(exchange, settlementAdminGateway.settlementScoreResponse(exchange, scenarioRunId))
         }
 
         server.createContext("/api/v1/market-data/depth/") { exchange ->
@@ -1206,7 +991,6 @@ class PlatformHttpServer(
         val marketDataProjectorRequired = runtimeLoopStarter.marketDataProjectorShouldStart()
         val orderLifecycleProjectorRequired = runtimeLoopStarter.orderLifecycleProjectorShouldStart()
         val adminStoreRequired = runtimeRole.publicHttpEnabled && (
-                settlementFactStore != null ||
                 accountRiskControlStore != null ||
                 commandCircuitBreakerStore != null ||
                 instrumentPriceCollarStore != null
@@ -1269,7 +1053,6 @@ class PlatformHttpServer(
                 "accountRiskControlStore" to (accountRiskControlStore != null),
                 "commandCircuitBreakerStore" to (commandCircuitBreakerStore != null),
                 "instrumentPriceCollarStore" to (instrumentPriceCollarStore != null),
-                "settlementFactStore" to (settlementFactStore != null),
                 "commandStatusLookup" to (commandStatusLookup != null),
                 "streamCommandIntakeStore" to (streamCommandIntakeStore != null),
                 "streamCommandPublisher" to (streamCommandPublisher != null),
@@ -1343,7 +1126,6 @@ class PlatformHttpServer(
         withAdminRequestPrincipal(principal) {
             val response = adminSetupGatewayResponse(exchange.requestMethod, route.internalPath, exchange.requestURI.query, body)
                 ?: adminAccessGatewayResponse(exchange.requestMethod, route.internalPath, exchange.requestURI.query, body)
-                ?: settlementAdminGatewayResponse(exchange.requestMethod, route.internalPath, body)
                 ?: adminDataRoutes.handle(
                     method = exchange.requestMethod,
                     path = route.internalPath,
@@ -1364,7 +1146,6 @@ class PlatformHttpServer(
         return withAdminRequestPrincipal(principal) {
             adminSetupGatewayResponse(request.method, route.internalPath, request.query, body)
                 ?: adminAccessGatewayResponse(request.method, route.internalPath, request.query, body)
-                ?: settlementAdminGatewayResponse(request.method, route.internalPath, body)
                 ?: adminDataRoutes.handle(
                     method = request.method,
                     path = route.internalPath,
@@ -1408,24 +1189,6 @@ class PlatformHttpServer(
             } else {
                 methodNotAllowedResponse()
             }
-            else -> null
-        }
-    }
-
-    private fun settlementAdminGatewayResponse(
-        method: String,
-        path: String,
-        body: String
-    ): PlatformHotPathResponse? {
-        if (!path.startsWith("/internal/admin/settlement/")) return null
-        if (method != "POST") return methodNotAllowedResponse()
-        return when (path) {
-            "/internal/admin/settlement/facts" -> settlementAdminGateway.appendSettlementFactsResponse(body)
-            "/internal/admin/settlement/repairs/cash" -> settlementAdminGateway.postCashSettlementRepairResponse(body)
-            "/internal/admin/settlement/repairs/security" -> settlementAdminGateway.postSecuritySettlementRepairResponse(body)
-            "/internal/admin/settlement/force-settle" -> settlementAdminGateway.forceSettleResponse(body)
-            "/internal/admin/settlement/reverse-ledger-entry" -> settlementAdminGateway.reverseSettlementLedgerEntryResponse(body)
-            "/internal/admin/settlement/obligations/materialize" -> settlementAdminGateway.materializeSettlementObligationsResponse(body)
             else -> null
         }
     }
@@ -1528,36 +1291,6 @@ class PlatformHttpServer(
                     )
                 )
             }
-            request.path.startsWith("/api/v1/settlement/facts/") && request.method == "GET" -> {
-                settlementReadResponse(request, "/api/v1/settlement/facts/{scenarioRunId}") { scenarioRunId ->
-                    settlementAdminGateway.settlementFactsResponse(scenarioRunId)
-                }
-            }
-            request.path.startsWith("/api/v1/settlement/obligations/") && request.method == "GET" -> {
-                settlementReadResponse(request, "/api/v1/settlement/obligations/{scenarioRunId}") { scenarioRunId ->
-                    settlementAdminGateway.settlementObligationsResponse(scenarioRunId)
-                }
-            }
-            request.path.startsWith("/api/v1/settlement/ledger/") && request.method == "GET" -> {
-                settlementReadResponse(request, "/api/v1/settlement/ledger/{scenarioRunId}") { scenarioRunId ->
-                    settlementAdminGateway.settlementLedgerResponse(scenarioRunId)
-                }
-            }
-            request.path.startsWith("/api/v1/settlement/exceptions/") && request.method == "GET" -> {
-                settlementReadResponse(request, "/api/v1/settlement/exceptions/{scenarioRunId}") { scenarioRunId ->
-                    settlementAdminGateway.settlementExceptionsResponse(scenarioRunId)
-                }
-            }
-            request.path.startsWith("/api/v1/settlement/proof/") && request.method == "GET" -> {
-                settlementReadResponse(request, "/api/v1/settlement/proof/{scenarioRunId}") { scenarioRunId ->
-                    settlementAdminGateway.settlementProofResponse(scenarioRunId)
-                }
-            }
-            request.path.startsWith("/api/v1/settlement/score/") && request.method == "GET" -> {
-                settlementReadResponse(request, "/api/v1/settlement/score/{scenarioRunId}") { scenarioRunId ->
-                    settlementAdminGateway.settlementScoreResponse(scenarioRunId, request.query)
-                }
-            }
             request.path.startsWith("/api/v1/market-data/snapshots/") && request.method == "GET" -> {
                 val readError = apiV1ReadErrorResponse(request, "/api/v1/market-data/snapshots/{instrumentId}")
                 if (readError != null) {
@@ -1619,19 +1352,6 @@ class PlatformHttpServer(
                 readOrderFillsResponse(request, "/api/v1/orders/fills")
             else -> legacySetupRoutes.handle(request)
         }
-    }
-
-    private fun settlementReadResponse(
-        request: PlatformHotPathRequest,
-        route: String,
-        read: (String) -> PlatformHotPathResponse
-    ): PlatformHotPathResponse {
-        val readError = apiV1ReadErrorResponse(request, route)
-        if (readError != null) {
-            return readError
-        }
-        val scenarioRunId = request.path.removePrefix(route.removeSuffix("{scenarioRunId}")).trimEnd('/')
-        return read(scenarioRunId)
     }
 
     private fun readOrdersResponse(request: PlatformHotPathRequest, route: String, openOnly: Boolean): PlatformHotPathResponse {
@@ -3090,7 +2810,7 @@ fun boundedQueryLimit(raw: String, defaultValue: Int, max: Int = 500): Int {
     return parsed.coerceAtMost(max)
 }
 
-// defaultBoundary/defaultAdminHttpAuth/defaultSettlementFactStore (composition-root
+// defaultBoundary/defaultAdminHttpAuth (composition-root
 // wiring) live in PlatformHttpServerBootstrap.kt.
 
 fun JsonDocument.requiredLong(key: String): Long {
@@ -3122,15 +2842,6 @@ data class ServerBoundaryDeps(
     val adminAuthService: AdminAuthService? = null,
     val adminIdentityService: AdminIdentityService? = null,
     val adminGitHubOAuthClient: AdminGitHubOAuthClient? = null,
-    val settlementFactStore: SettlementFactStore? = null,
-    val settlementObligationMaterializer: TradeSettlementObligationMaterializer? = null,
-    val postTradeProfileResolver: PostTradeProfileResolver =
-        PostTradeProfileResolver.envOnly(
-            RuntimeEnv.string("POST_TRADE_PROFILE", DefaultPostTradeProfileId).trim().ifBlank { DefaultPostTradeProfileId },
-            RuntimeEnv.int("POST_TRADE_POLICY_VERSION", DefaultPostTradePolicyVersion, min = 1)
-        ),
-    val scenarioRunPostTradeProfileLookup: (String) -> String? = { null },
-    val venueSessionPostTradeProfileLookup: (String) -> String? = { null },
     val boundaryRejectionLog: BoundaryRejectionLog = NoopBoundaryRejectionLog(),
     val idempotencyStore: IdempotencyStore,
     val idempotencyRetentionPolicy: IdempotencyRetentionPolicy,

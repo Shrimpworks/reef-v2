@@ -17,8 +17,6 @@ class PostgresSchemaRequirementsTest {
                 "runtime.reference_instruments",
                 "runtime.reference_participants",
                 "runtime.reference_accounts",
-                "runtime.reference_scenario_runs",
-                "runtime.reference_venue_sessions",
                 "runtime.orders",
                 "runtime.executions",
                 "runtime.trades",
@@ -42,8 +40,7 @@ class PostgresSchemaRequirementsTest {
                 "runtime.market_data_snapshots",
                 "runtime.market_data_snapshot_dirty",
                 "auth.auth_roles",
-                "auth.auth_actor_roles",
-                "admin.post_trade_profiles"
+                "auth.auth_actor_roles"
             ),
             requirements.tables.map { it.qualifiedName }.toSet()
         )
@@ -327,41 +324,6 @@ class PostgresSchemaRequirementsTest {
                 .map { "${it.qualifiedName}:${it.expectedDataType}" }
                 .toSet()
         )
-        assertEquals(
-            setOf(
-                "admin.post_trade_profiles.profile_id:text",
-                "admin.post_trade_profiles.mode:text",
-                "admin.post_trade_profiles.settlement_cycle:text",
-                "admin.post_trade_profiles.netting_mode:text",
-                "admin.post_trade_profiles.ledger_posting_mode:text",
-                "admin.post_trade_profiles.policy_version:integer",
-                "admin.post_trade_profiles.active:boolean"
-            ),
-            requirements.columns
-                .filter { it.table.qualifiedName == "admin.post_trade_profiles" }
-                .map { "${it.qualifiedName}:${it.expectedDataType}" }
-                .toSet()
-        )
-        assertEquals(
-            setOf(
-                "runtime.reference_scenario_runs.scenario_run_id:text",
-                "runtime.reference_scenario_runs.post_trade_profile_id:text"
-            ),
-            requirements.columns
-                .filter { it.table.qualifiedName == "runtime.reference_scenario_runs" }
-                .map { "${it.qualifiedName}:${it.expectedDataType}" }
-                .toSet()
-        )
-        assertEquals(
-            setOf(
-                "runtime.reference_venue_sessions.venue_session_id:text",
-                "runtime.reference_venue_sessions.post_trade_profile_id:text"
-            ),
-            requirements.columns
-                .filter { it.table.qualifiedName == "runtime.reference_venue_sessions" }
-                .map { "${it.qualifiedName}:${it.expectedDataType}" }
-                .toSet()
-        )
     }
 
     @Test
@@ -563,88 +525,6 @@ class PostgresSchemaRequirementsTest {
         assertTrue(requirements.columns.any { it.qualifiedName == "boundary.boundary_rejections.guardrail_type" })
         assertTrue(requirements.columns.any { it.qualifiedName == "boundary.boundary_rejections.command_id" })
         assertTrue(requirements.columns.any { it.qualifiedName == "boundary.boundary_rejections.payload_hash" })
-    }
-
-    @Test
-    fun settlementFactsRequirementsCoverAllSettlementTables() {
-        val requirements = PostgresSchemaRequirements.settlementFacts(
-            resourcePositions = "settlement.resource_positions",
-            obligations = "settlement.obligations",
-            allocations = "settlement.allocations",
-            confirmations = "settlement.confirmations",
-            affirmations = "settlement.affirmations",
-            clearingSubmissions = "settlement.clearing_submissions",
-            clearingAcceptances = "settlement.clearing_acceptances",
-            clearingRejections = "settlement.clearing_rejections",
-            novations = "settlement.novations",
-            instructions = "settlement.instructions",
-            attempts = "settlement.attempts",
-            legOutcomes = "settlement.leg_outcomes",
-            ledgerEntries = "settlement.ledger_entries",
-            settlements = "settlement.settlements",
-            breaks = "settlement.breaks",
-            repairs = "settlement.repairs",
-            resolutions = "settlement.resolutions",
-            operatorActions = "settlement.operator_actions"
-        )
-
-        assertEquals(
-            setOf(
-                "settlement.resource_positions",
-                "settlement.obligations",
-                "settlement.allocations",
-                "settlement.confirmations",
-                "settlement.affirmations",
-                "settlement.clearing_submissions",
-                "settlement.clearing_acceptances",
-                "settlement.clearing_rejections",
-                "settlement.novations",
-                "settlement.instructions",
-                "settlement.attempts",
-                "settlement.leg_outcomes",
-                "settlement.ledger_entries",
-                "settlement.settlements",
-                "settlement.breaks",
-                "settlement.repairs",
-                "settlement.resolutions",
-                "settlement.operator_actions"
-            ),
-            requirements.tables.map { it.qualifiedName }.toSet()
-        )
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.resource_positions.resource_position_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.resource_positions.quantity" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.obligations.trade_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.obligations.post_trade_profile_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.allocations.settlement_allocation_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.allocations.buy_order_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.confirmations.settlement_confirmation_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.confirmations.settlement_allocation_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.affirmations.settlement_affirmation_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.affirmations.settlement_confirmation_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.clearing_submissions.settlement_clearing_submission_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.clearing_submissions.settlement_affirmation_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.clearing_acceptances.settlement_clearing_acceptance_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.clearing_acceptances.settlement_clearing_submission_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.clearing_rejections.settlement_clearing_rejection_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.clearing_rejections.reason" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.novations.settlement_novation_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.novations.settlement_clearing_acceptance_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.instructions.settlement_instruction_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.instructions.instruction_type" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.attempts.settlement_attempt_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.attempts.settlement_instruction_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.attempts.attempt_number" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.leg_outcomes.leg_type" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.ledger_entries.direction" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.settlements.settlement_state" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.breaks.reason" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.breaks.post_trade_policy_version" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.repairs.actor_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.repairs.post_trade_profile_id" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.resolutions.settlement_state" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.resolutions.post_trade_policy_version" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.operator_actions.action" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "settlement.operator_actions.reason_note" })
     }
 
     @Test

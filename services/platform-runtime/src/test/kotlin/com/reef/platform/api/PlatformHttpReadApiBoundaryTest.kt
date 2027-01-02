@@ -65,18 +65,6 @@ class PlatformHttpReadApiBoundaryTest : PlatformHttpBoundaryTestSupport() {
             assertContains(response.body, "\"freshness\":\"dirty-tracked lifecycle projection\"")
             assertContains(response.body, "\"name\":\"tradeTape\"")
             assertContains(response.body, "\"freshness\":\"durable fact rows\"")
-            assertContains(response.body, "\"name\":\"settlementFacts\"")
-            assertContains(response.body, "\"endpoint\":\"/api/v1/settlement/facts/{scenarioRunId}\"")
-            assertContains(response.body, "\"name\":\"settlementObligations\"")
-            assertContains(response.body, "\"endpoint\":\"/api/v1/settlement/obligations/{scenarioRunId}\"")
-            assertContains(response.body, "\"name\":\"settlementLedger\"")
-            assertContains(response.body, "\"endpoint\":\"/api/v1/settlement/ledger/{scenarioRunId}\"")
-            assertContains(response.body, "\"name\":\"settlementExceptions\"")
-            assertContains(response.body, "\"endpoint\":\"/api/v1/settlement/exceptions/{scenarioRunId}\"")
-            assertContains(response.body, "\"name\":\"settlementProof\"")
-            assertContains(response.body, "\"endpoint\":\"/api/v1/settlement/proof/{scenarioRunId}\"")
-            assertContains(response.body, "\"name\":\"settlementScore\"")
-            assertContains(response.body, "\"endpoint\":\"/api/v1/settlement/score/{scenarioRunId}\"")
         } finally {
             server.stop(0)
         }
@@ -95,12 +83,7 @@ class PlatformHttpReadApiBoundaryTest : PlatformHttpBoundaryTestSupport() {
                 "/api/v1/market-data/bars/AAPL?interval=1m&start=2026-07-16T00:00:00Z&end=2026-07-16T01:00:00Z",
                 "/api/v1/orders/current?participantId=participant-1",
                 "/api/v1/orders/history?participantId=participant-1",
-                "/api/v1/orders/fills?participantId=participant-1",
-                "/api/v1/settlement/facts/run-public-denied",
-                "/api/v1/settlement/obligations/run-public-denied",
-                "/api/v1/settlement/ledger/run-public-denied",
-                "/api/v1/settlement/proof/run-public-denied",
-                "/api/v1/settlement/score/run-public-denied"
+                "/api/v1/orders/fills?participantId=participant-1"
             ).forEach { path ->
                 val response = get(server.address.port, path)
 

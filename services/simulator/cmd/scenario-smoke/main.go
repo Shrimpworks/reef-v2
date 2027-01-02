@@ -23,25 +23,24 @@ const (
 )
 
 type config struct {
-	scenarioPath              string
-	scenarioRunID             string
-	start                     string
-	baseURL                   string
-	statusBaseURL             string
-	readBaseURL               string
-	live                      bool
-	assertions                bool
-	settlementFactsReportPath string
-	replayCheckReportPath     string
-	attachReplayToReportPath  string
-	requireReplayCheck        bool
-	runScopedCommandIDs       bool
-	requireZeroProjectionLag  bool
-	seedReference             bool
-	timeout                   time.Duration
-	statusTimeout             time.Duration
-	reportOut                 string
-	pretty                    bool
+	scenarioPath             string
+	scenarioRunID            string
+	start                    string
+	baseURL                  string
+	statusBaseURL            string
+	readBaseURL              string
+	live                     bool
+	assertions               bool
+	replayCheckReportPath    string
+	attachReplayToReportPath string
+	requireReplayCheck       bool
+	runScopedCommandIDs      bool
+	requireZeroProjectionLag bool
+	seedReference            bool
+	timeout                  time.Duration
+	statusTimeout            time.Duration
+	reportOut                string
+	pretty                   bool
 }
 
 func main() {
@@ -83,14 +82,6 @@ func run(args []string, stdout io.Writer, client *http.Client) error {
 		}
 		if len(report.Errors) == 0 {
 			runLive(cfg, client, &report)
-		}
-		if cfg.assertions && len(report.Errors) == 0 {
-			if cfg.settlementFactsReportPath != "" {
-				attachSettlementFactArtifactAssertions(cfg, &report)
-			} else if report.PathID == "P2_SETTLEMENT_BREAK_REPAIR" {
-				attachSettlementFactAPIAssertions(cfg, client, &report)
-				attachSettlementExceptionAPIAssertions(cfg, client, &report)
-			}
 		}
 		if cfg.replayCheckReportPath != "" {
 			attachReplayChecksumEvidence(cfg, &report)
@@ -144,7 +135,6 @@ func parseConfig(args []string) (config, error) {
 	fs.StringVar(&cfg.readBaseURL, "read-base-url", "", "optional assertion read base URL; defaults to --base-url")
 	fs.BoolVar(&cfg.live, "live", false, "send executable scenario requests to base-url")
 	fs.BoolVar(&cfg.assertions, "assertions", false, "run first-wave live scenario assertions after command submission")
-	fs.StringVar(&cfg.settlementFactsReportPath, "settlement-facts-report", "", "optional P2 settlement assertion JSON artifact")
 	fs.StringVar(&cfg.replayCheckReportPath, "replay-check-report", "", "optional JSON output from dev-venue-event-replay-check to attach to assertion report")
 	fs.StringVar(&cfg.attachReplayToReportPath, "attach-replay-to-report", "", "attach --replay-check-report to an existing scenario-smoke report without resubmitting live commands")
 	fs.BoolVar(&cfg.requireReplayCheck, "require-replay-check", false, "fail assertion report unless --replay-check-report is attached and clean")
@@ -167,9 +157,7 @@ func parseConfig(args []string) (config, error) {
 	if cfg.attachReplayToReportPath == "" && cfg.assertions && !cfg.live {
 		return cfg, errors.New("--assertions requires --live")
 	}
-	if cfg.settlementFactsReportPath != "" && !cfg.assertions {
-		return cfg, errors.New("--settlement-facts-report requires --assertions")
-	}
+
 	if cfg.attachReplayToReportPath == "" && cfg.replayCheckReportPath != "" && !cfg.assertions {
 		return cfg, errors.New("--replay-check-report requires --assertions")
 	}

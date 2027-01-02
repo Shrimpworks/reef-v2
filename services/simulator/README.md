@@ -125,14 +125,6 @@ For the P1 live assertion path, add `--assertions`. The report records command c
 
 For a P1 lock gate, attach replay/checksum evidence and require it so a live report cannot pass without the replay proof. Strict P1 mode also requires `visibilityTimeline.publicDepthHiddenRestingExposed=false` with at least one `visibilityTimeline.publicDepthChecks` row; `scenario-smoke` records this in the live report and folds it into `replayChecksum` when the replay artifact omits it. Use `--attach-replay-to-report` with `--replay-check-report` to attach a replay artifact to an existing smoke report without resubmitting deterministic commands.
 
-For the P2 settlement assertion path, seed the narrow settlement fact bundle before the assertion smoke so the report reads the runtime API rather than an offline artifact:
-
-```bash
-make dev-scenario-smoke SCENARIO=../../packages/scenario-definitions/scenarios/v1/P2_SETTLEMENT_BREAK_REPAIR.yaml SCENARIO_RUN_ID=p2-settlement-live ARGS="--live --base-url http://127.0.0.1:8080"
-make dev-seed-p2-settlement-facts SCENARIO_RUN_ID=p2-settlement-live
-make dev-scenario-smoke SCENARIO=../../packages/scenario-definitions/scenarios/v1/P2_SETTLEMENT_BREAK_REPAIR.yaml SCENARIO_RUN_ID=p2-settlement-live ARGS="--live --base-url http://127.0.0.1:8080 --assertions --seed-reference=false --pretty"
-```
-
 From `services/simulator`:
 
 ```bash

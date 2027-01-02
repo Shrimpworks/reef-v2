@@ -71,16 +71,11 @@ object PostgresSchemaRequirements {
         val tradesArchive = PostgresSchemaObject.parse(names.tradesArchive)
         val submitResults = PostgresSchemaObject.parse(names.submitResults)
         val runtimeEventsArchive = PostgresSchemaObject.parse(names.runtimeEventsArchive)
-        val postTradeProfiles = PostgresSchemaObject.parse(names.adminPostTradeProfiles)
-        val scenarioRuns = PostgresSchemaObject.parse(names.referenceScenarioRuns)
-        val venueSessions = PostgresSchemaObject.parse(names.referenceVenueSessions)
         return PostgresSchemaRequirement(
             tables = listOf(
                 names.referenceInstruments,
                 names.referenceParticipants,
                 names.referenceAccounts,
-                names.referenceScenarioRuns,
-                names.referenceVenueSessions,
                 names.orders,
                 names.executions,
                 names.trades,
@@ -105,7 +100,6 @@ object PostgresSchemaRequirements {
                 names.marketDataSnapshotDirty,
                 names.authRoles,
                 names.authActorRoles,
-                names.adminPostTradeProfiles
             ).map(PostgresSchemaObject::parse),
             functions = listOf(
                 names.validateReferenceDataFunction,
@@ -245,199 +239,13 @@ object PostgresSchemaRequirements {
                 PostgresSchemaColumn(marketDataSnapshots, "best_ask_price_num", "numeric"),
                 PostgresSchemaColumn(marketDataSnapshots, "best_ask_quantity_num", "numeric"),
                 PostgresSchemaColumn(marketDataSnapshots, "last_partition_seq", "bigint"),
-                PostgresSchemaColumn(marketDataSnapshots, "lag", "bigint"),
-                PostgresSchemaColumn(postTradeProfiles, "profile_id", "text"),
-                PostgresSchemaColumn(postTradeProfiles, "mode", "text"),
-                PostgresSchemaColumn(postTradeProfiles, "settlement_cycle", "text"),
-                PostgresSchemaColumn(postTradeProfiles, "netting_mode", "text"),
-                PostgresSchemaColumn(postTradeProfiles, "ledger_posting_mode", "text"),
-                PostgresSchemaColumn(postTradeProfiles, "policy_version", "integer"),
-                PostgresSchemaColumn(postTradeProfiles, "active", "boolean"),
-                PostgresSchemaColumn(scenarioRuns, "scenario_run_id", "text"),
-                PostgresSchemaColumn(scenarioRuns, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(venueSessions, "venue_session_id", "text"),
-                PostgresSchemaColumn(venueSessions, "post_trade_profile_id", "text")
+                PostgresSchemaColumn(marketDataSnapshots, "lag", "bigint")
             )
         )
     }
 
     fun boundaryIdempotency(idempotencyRecords: String): PostgresSchemaRequirement {
         return PostgresSchemaRequirement(tables = listOf(PostgresSchemaObject.parse(idempotencyRecords)))
-    }
-
-    fun settlementFacts(
-        resourcePositions: String,
-        obligations: String,
-        allocations: String,
-        confirmations: String,
-        affirmations: String,
-        clearingSubmissions: String,
-        clearingAcceptances: String,
-        clearingRejections: String,
-        novations: String,
-        instructions: String,
-        attempts: String,
-        legOutcomes: String,
-        ledgerEntries: String,
-        settlements: String,
-        breaks: String,
-        repairs: String,
-        resolutions: String,
-        operatorActions: String
-    ): PostgresSchemaRequirement {
-        val resourcePositionTable = PostgresSchemaObject.parse(resourcePositions)
-        val obligationTable = PostgresSchemaObject.parse(obligations)
-        val allocationTable = PostgresSchemaObject.parse(allocations)
-        val confirmationTable = PostgresSchemaObject.parse(confirmations)
-        val affirmationTable = PostgresSchemaObject.parse(affirmations)
-        val clearingSubmissionTable = PostgresSchemaObject.parse(clearingSubmissions)
-        val clearingAcceptanceTable = PostgresSchemaObject.parse(clearingAcceptances)
-        val clearingRejectionTable = PostgresSchemaObject.parse(clearingRejections)
-        val novationTable = PostgresSchemaObject.parse(novations)
-        val instructionTable = PostgresSchemaObject.parse(instructions)
-        val attemptTable = PostgresSchemaObject.parse(attempts)
-        val legOutcomeTable = PostgresSchemaObject.parse(legOutcomes)
-        val ledgerEntryTable = PostgresSchemaObject.parse(ledgerEntries)
-        val settlementTable = PostgresSchemaObject.parse(settlements)
-        val breakTable = PostgresSchemaObject.parse(breaks)
-        val repairTable = PostgresSchemaObject.parse(repairs)
-        val resolutionTable = PostgresSchemaObject.parse(resolutions)
-        val operatorActionTable = PostgresSchemaObject.parse(operatorActions)
-        return PostgresSchemaRequirement(
-            tables = listOf(
-                resourcePositionTable,
-                obligationTable,
-                allocationTable,
-                confirmationTable,
-                affirmationTable,
-                clearingSubmissionTable,
-                clearingAcceptanceTable,
-                clearingRejectionTable,
-                novationTable,
-                instructionTable,
-                attemptTable,
-                legOutcomeTable,
-                ledgerEntryTable,
-                settlementTable,
-                breakTable,
-                repairTable,
-                resolutionTable,
-                operatorActionTable
-            ),
-            columns = listOf(
-                PostgresSchemaColumn(resourcePositionTable, "resource_position_id", "text"),
-                PostgresSchemaColumn(resourcePositionTable, "scenario_run_id", "text"),
-                PostgresSchemaColumn(resourcePositionTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(resourcePositionTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(resourcePositionTable, "participant_id", "text"),
-                PostgresSchemaColumn(resourcePositionTable, "account_id", "text"),
-                PostgresSchemaColumn(resourcePositionTable, "asset_type", "text"),
-                PostgresSchemaColumn(resourcePositionTable, "asset_id", "text"),
-                PostgresSchemaColumn(resourcePositionTable, "quantity", "text"),
-                PostgresSchemaColumn(obligationTable, "settlement_obligation_id", "text"),
-                PostgresSchemaColumn(obligationTable, "scenario_run_id", "text"),
-                PostgresSchemaColumn(obligationTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(obligationTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(obligationTable, "trade_id", "text"),
-                PostgresSchemaColumn(obligationTable, "occurred_at", "timestamp with time zone"),
-                PostgresSchemaColumn(allocationTable, "settlement_allocation_id", "text"),
-                PostgresSchemaColumn(allocationTable, "settlement_obligation_id", "text"),
-                PostgresSchemaColumn(allocationTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(allocationTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(allocationTable, "trade_id", "text"),
-                PostgresSchemaColumn(allocationTable, "buy_order_id", "text"),
-                PostgresSchemaColumn(allocationTable, "sell_order_id", "text"),
-                PostgresSchemaColumn(allocationTable, "state", "text"),
-                PostgresSchemaColumn(confirmationTable, "settlement_confirmation_id", "text"),
-                PostgresSchemaColumn(confirmationTable, "settlement_allocation_id", "text"),
-                PostgresSchemaColumn(confirmationTable, "settlement_obligation_id", "text"),
-                PostgresSchemaColumn(confirmationTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(confirmationTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(confirmationTable, "state", "text"),
-                PostgresSchemaColumn(affirmationTable, "settlement_affirmation_id", "text"),
-                PostgresSchemaColumn(affirmationTable, "settlement_confirmation_id", "text"),
-                PostgresSchemaColumn(affirmationTable, "settlement_allocation_id", "text"),
-                PostgresSchemaColumn(affirmationTable, "settlement_obligation_id", "text"),
-                PostgresSchemaColumn(affirmationTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(affirmationTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(affirmationTable, "actor_id", "text"),
-                PostgresSchemaColumn(affirmationTable, "state", "text"),
-                PostgresSchemaColumn(clearingSubmissionTable, "settlement_clearing_submission_id", "text"),
-                PostgresSchemaColumn(clearingSubmissionTable, "settlement_obligation_id", "text"),
-                PostgresSchemaColumn(clearingSubmissionTable, "settlement_affirmation_id", "text"),
-                PostgresSchemaColumn(clearingSubmissionTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(clearingSubmissionTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(clearingSubmissionTable, "state", "text"),
-                PostgresSchemaColumn(clearingAcceptanceTable, "settlement_clearing_acceptance_id", "text"),
-                PostgresSchemaColumn(clearingAcceptanceTable, "settlement_clearing_submission_id", "text"),
-                PostgresSchemaColumn(clearingAcceptanceTable, "settlement_obligation_id", "text"),
-                PostgresSchemaColumn(clearingAcceptanceTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(clearingAcceptanceTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(clearingAcceptanceTable, "state", "text"),
-                PostgresSchemaColumn(clearingRejectionTable, "settlement_clearing_rejection_id", "text"),
-                PostgresSchemaColumn(clearingRejectionTable, "settlement_clearing_submission_id", "text"),
-                PostgresSchemaColumn(clearingRejectionTable, "settlement_obligation_id", "text"),
-                PostgresSchemaColumn(clearingRejectionTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(clearingRejectionTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(clearingRejectionTable, "reason", "text"),
-                PostgresSchemaColumn(clearingRejectionTable, "state", "text"),
-                PostgresSchemaColumn(novationTable, "settlement_novation_id", "text"),
-                PostgresSchemaColumn(novationTable, "settlement_clearing_acceptance_id", "text"),
-                PostgresSchemaColumn(novationTable, "settlement_obligation_id", "text"),
-                PostgresSchemaColumn(novationTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(novationTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(novationTable, "state", "text"),
-                PostgresSchemaColumn(instructionTable, "settlement_instruction_id", "text"),
-                PostgresSchemaColumn(instructionTable, "settlement_obligation_id", "text"),
-                PostgresSchemaColumn(instructionTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(instructionTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(instructionTable, "instruction_type", "text"),
-                PostgresSchemaColumn(instructionTable, "state", "text"),
-                PostgresSchemaColumn(attemptTable, "settlement_attempt_id", "text"),
-                PostgresSchemaColumn(attemptTable, "settlement_obligation_id", "text"),
-                PostgresSchemaColumn(attemptTable, "settlement_instruction_id", "text"),
-                PostgresSchemaColumn(attemptTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(attemptTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(attemptTable, "attempt_number", "integer"),
-                PostgresSchemaColumn(attemptTable, "state", "text"),
-                PostgresSchemaColumn(legOutcomeTable, "settlement_leg_outcome_id", "text"),
-                PostgresSchemaColumn(legOutcomeTable, "settlement_attempt_id", "text"),
-                PostgresSchemaColumn(legOutcomeTable, "leg_type", "text"),
-                PostgresSchemaColumn(legOutcomeTable, "state", "text"),
-                PostgresSchemaColumn(ledgerEntryTable, "ledger_entry_id", "text"),
-                PostgresSchemaColumn(ledgerEntryTable, "settlement_attempt_id", "text"),
-                PostgresSchemaColumn(ledgerEntryTable, "asset_type", "text"),
-                PostgresSchemaColumn(ledgerEntryTable, "asset_id", "text"),
-                PostgresSchemaColumn(ledgerEntryTable, "direction", "text"),
-                PostgresSchemaColumn(ledgerEntryTable, "quantity", "text"),
-                PostgresSchemaColumn(settlementTable, "settlement_id", "text"),
-                PostgresSchemaColumn(settlementTable, "settlement_attempt_id", "text"),
-                PostgresSchemaColumn(settlementTable, "settlement_state", "text"),
-                PostgresSchemaColumn(breakTable, "settlement_break_id", "text"),
-                PostgresSchemaColumn(breakTable, "settlement_obligation_id", "text"),
-                PostgresSchemaColumn(breakTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(breakTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(breakTable, "reason", "text"),
-                PostgresSchemaColumn(repairTable, "settlement_repair_id", "text"),
-                PostgresSchemaColumn(repairTable, "settlement_break_id", "text"),
-                PostgresSchemaColumn(repairTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(repairTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(repairTable, "actor_id", "text"),
-                PostgresSchemaColumn(resolutionTable, "settlement_resolution_id", "text"),
-                PostgresSchemaColumn(resolutionTable, "settlement_repair_id", "text"),
-                PostgresSchemaColumn(resolutionTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(resolutionTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(resolutionTable, "settlement_state", "text"),
-                PostgresSchemaColumn(resolutionTable, "exception_state", "text"),
-                PostgresSchemaColumn(operatorActionTable, "settlement_operator_action_id", "text"),
-                PostgresSchemaColumn(operatorActionTable, "post_trade_profile_id", "text"),
-                PostgresSchemaColumn(operatorActionTable, "post_trade_policy_version", "integer"),
-                PostgresSchemaColumn(operatorActionTable, "action", "text"),
-                PostgresSchemaColumn(operatorActionTable, "target_id", "text"),
-                PostgresSchemaColumn(operatorActionTable, "reason_note", "text"),
-                PostgresSchemaColumn(operatorActionTable, "actor_id", "text")
-            )
-        )
     }
 
     fun boundaryCommandCapture(commandCaptures: String): PostgresSchemaRequirement {

@@ -69,24 +69,6 @@ internal object PostgresRuntimeCompatBootstrap {
                 )
                 stmt.execute(
                     """
-                    CREATE TABLE IF NOT EXISTS ${names.referenceScenarioRuns} (
-                      scenario_run_id TEXT PRIMARY KEY,
-                      post_trade_profile_id TEXT NOT NULL,
-                      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.referenceVenueSessions} (
-                      venue_session_id TEXT PRIMARY KEY,
-                      post_trade_profile_id TEXT NOT NULL,
-                      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute(
-                    """
                     CREATE TABLE IF NOT EXISTS ${names.authRoles} (
                       role_id TEXT PRIMARY KEY,
                       permissions TEXT NOT NULL
@@ -100,27 +82,6 @@ internal object PostgresRuntimeCompatBootstrap {
                       role_id TEXT NOT NULL,
                       PRIMARY KEY (actor_id, role_id)
                     )
-                    """.trimIndent()
-                )
-                stmt.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS ${names.adminPostTradeProfiles} (
-                      profile_id TEXT PRIMARY KEY,
-                      mode TEXT NOT NULL,
-                      settlement_cycle TEXT NOT NULL,
-                      netting_mode TEXT NOT NULL,
-                      ledger_posting_mode TEXT NOT NULL,
-                      policy_version INTEGER NOT NULL CHECK (policy_version > 0),
-                      active BOOLEAN NOT NULL DEFAULT false,
-                      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-                    )
-                    """.trimIndent()
-                )
-                stmt.execute(
-                    """
-                    CREATE UNIQUE INDEX IF NOT EXISTS idx_post_trade_profiles_active_one
-                    ON ${names.adminPostTradeProfiles}(active)
-                    WHERE active
                     """.trimIndent()
                 )
                 stmt.execute(

@@ -17,7 +17,7 @@ and its tests run on 31 December 2026. "Read" means judged from the code only.
 | Ledger core (`calcify/finance`, still in v1; not in this repository) | Add members and clearing house accounts, wider money, transfers and recorded refusals | Tested: 54 tests pass alone, with the store, filter, wire and key-value interface it needs |
 | Naive ledger as a test oracle | Keep | Tested as part of the 54 |
 | Fenced, set-based projector | Keep the idea; one owner per log partition; store every movement | Read |
-| Message shapes (`order_execution.proto`), source-position block, settlement fact names | Add trace fields to trades and executions | Read |
+| Message shapes (`order_execution.proto`), source-position block | Add trace fields to trades and executions | Read |
 | Per-order checks: limits, price collars, circuit breakers | Keep | Read |
 
 ## Rewrite or build new
@@ -34,6 +34,8 @@ and its tests run on 31 December 2026. "Read" means judged from the code only.
 - Bot arena, bot SDK and arena web app (a separate project)
 - Command-log, captured-ack, accepted-async and JetStream paths
 - Kafka Streams finance service, its single-copy settings and the finite P3 profile
+- The settlement placeholder: its tables, routes, exception queue and scores. The record names are worth a look in v1 when
+  post-trade is built; the failed-payment scenario (`P2_SETTLEMENT_BREAK_REPAIR.yaml`) is kept
 - Cash held per instrument lane
 - The pointer, verifier, receipt and resolver chain: put member and account on the trade instead
 - Most of `scripts/dev` and the compatibility SQL that defines the schema twice

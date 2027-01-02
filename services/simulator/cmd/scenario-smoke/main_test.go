@@ -174,20 +174,6 @@ func TestScenarioSmokeAssertionsRequireLive(t *testing.T) {
 	}
 }
 
-func TestScenarioSmokeSettlementFactsReportRequiresAssertions(t *testing.T) {
-	err := run([]string{
-		"--scenario", filepath.Join(scenarioDefinitionsRoot(t), "P2_SETTLEMENT_BREAK_REPAIR.yaml"),
-		"--live",
-		"--settlement-facts-report", filepath.Join(t.TempDir(), "settlement.json"),
-	}, &bytes.Buffer{}, nil)
-	if err == nil {
-		t.Fatal("expected --settlement-facts-report without --assertions to fail")
-	}
-	if !strings.Contains(err.Error(), "--settlement-facts-report requires --assertions") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
 func TestScenarioSmokeReplayCheckReportRequiresAssertions(t *testing.T) {
 	err := run([]string{
 		"--scenario", filepath.Join(scenarioDefinitionsRoot(t), "P1_GOLDEN_HIDDEN_CROSS_T1.yaml"),

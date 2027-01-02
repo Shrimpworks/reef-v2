@@ -34,8 +34,6 @@ class PostgresRuntimeSqlNamesTest {
         assertEquals("runtime.projection_batch_claims", names.projectionBatchClaims)
         assertEquals("runtime.projection_batch_claim_frontiers", names.projectionBatchClaimFrontiers)
         assertEquals("runtime.reference_instruments", names.referenceInstruments)
-        assertEquals("runtime.reference_scenario_runs", names.referenceScenarioRuns)
-        assertEquals("runtime.reference_venue_sessions", names.referenceVenueSessions)
         assertEquals("runtime.runtime_persist_submit_outcome", names.persistSubmitOutcomeFunction)
         assertEquals("runtime.runtime_persist_submit_outcomes", names.persistSubmitOutcomesFunction)
         assertEquals("runtime.runtime_persist_submit_outcome_status_stage", names.persistSubmitOutcomeStatusStageFunction)
@@ -51,7 +49,6 @@ class PostgresRuntimeSqlNamesTest {
         assertEquals("runtime.runtime_materialize_venue_event_batch", names.materializeVenueEventBatchFunction)
         assertEquals("auth.auth_roles", names.authRoles)
         assertEquals("auth.auth_actor_roles", names.authActorRoles)
-        assertEquals("admin.post_trade_profiles", names.adminPostTradeProfiles)
     }
 
     @Test
@@ -61,10 +58,7 @@ class PostgresRuntimeSqlNamesTest {
         listOf(
             names.orders,
             names.referenceInstruments,
-            names.referenceScenarioRuns,
-            names.referenceVenueSessions,
             names.authRoles,
-            names.adminPostTradeProfiles
         ).forEach { qualifiedName ->
             assertFalse(qualifiedName.startsWith("."))
             assertFalse(qualifiedName.endsWith("."))

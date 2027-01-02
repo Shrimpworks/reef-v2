@@ -238,66 +238,6 @@ class PlatformApi(
                     scope = "participant-own-orders",
                     requiredQuery = listOf("participantId"),
                     optionalQuery = listOf("instrumentId", "limit")
-                ),
-                surfaceAvailability(
-                    name = "settlementFacts",
-                    endpoint = "/api/v1/settlement/facts/{scenarioRunId}",
-                    source = "settlement append-only fact store",
-                    freshness = "durable fact rows",
-                    status = venueStatus,
-                    scope = "scenario-settlement-evidence",
-                    requiredQuery = emptyList(),
-                    optionalQuery = emptyList()
-                ),
-                surfaceAvailability(
-                    name = "settlementObligations",
-                    endpoint = "/api/v1/settlement/obligations/{scenarioRunId}",
-                    source = "settlement obligation projection over append-only facts",
-                    freshness = "derived from durable settlement facts",
-                    status = venueStatus,
-                    scope = "scenario-settlement-evidence",
-                    requiredQuery = emptyList(),
-                    optionalQuery = emptyList()
-                ),
-                surfaceAvailability(
-                    name = "settlementLedger",
-                    endpoint = "/api/v1/settlement/ledger/{scenarioRunId}",
-                    source = "append-only settlement ledger entry facts",
-                    freshness = "replayable participant/account/asset balances derived from ledger facts",
-                    status = venueStatus,
-                    scope = "scenario-settlement-evidence",
-                    requiredQuery = emptyList(),
-                    optionalQuery = emptyList()
-                ),
-                surfaceAvailability(
-                    name = "settlementExceptions",
-                    endpoint = "/api/v1/settlement/exceptions/{scenarioRunId}",
-                    source = "settlement append-only fact store exception projection",
-                    freshness = "rebuildable exception queue over clearing rejections and settlement breaks",
-                    status = venueStatus,
-                    scope = "scenario-settlement-evidence",
-                    requiredQuery = emptyList(),
-                    optionalQuery = emptyList()
-                ),
-                surfaceAvailability(
-                    name = "settlementProof",
-                    endpoint = "/api/v1/settlement/proof/{scenarioRunId}",
-                    source = "settlement append-only fact store + replayable ledger projection",
-                    freshness = "rebuildable proof projection",
-                    status = venueStatus,
-                    scope = "scenario-settlement-evidence",
-                    requiredQuery = emptyList(),
-                    optionalQuery = emptyList()
-                ),
-                surfaceAvailability(
-                    name = "settlementScore",
-                    endpoint = "/api/v1/settlement/score/{scenarioRunId}",
-                    source = "settlement append-only fact store + ledger/obligation projections",
-                    freshness = "rebuildable scoring projection",
-                    status = venueStatus,
-                    scope = "scenario-settlement-score",
-                    requiredQuery = emptyList(),
-                    optionalQuery = emptyList()
                 )
             )
         )

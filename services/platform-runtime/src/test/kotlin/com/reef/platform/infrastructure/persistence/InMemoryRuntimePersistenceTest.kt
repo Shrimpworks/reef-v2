@@ -29,7 +29,7 @@ class InMemoryRuntimePersistenceTest {
     fun bulkReplayKeepsRunOrderHistory() = assertRunOrderHistoryIsolation(InMemoryRuntimePersistence(), bulk = true)
 
     @Test
-    fun sameOrderIdsKeepIndependentLifecycleFillsAndSettlementHistory() = assertRunOrderHistoryIsolation(InMemoryRuntimePersistence())
+    fun sameOrderIdsKeepIndependentLifecycleFillsAndTradeHistory() = assertRunOrderHistoryIsolation(InMemoryRuntimePersistence())
 
     @Test
     fun sameOrderIdPreservesBothRunAcceptances() {

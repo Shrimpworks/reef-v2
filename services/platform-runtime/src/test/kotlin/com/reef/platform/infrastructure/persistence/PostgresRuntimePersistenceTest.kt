@@ -7,12 +7,9 @@ import com.reef.platform.domain.EngineOrderAccepted
 import com.reef.platform.domain.Instrument
 import com.reef.platform.domain.Participant
 import com.reef.platform.domain.PersistedOrder
-import com.reef.platform.domain.PostTradeProfile
 import com.reef.platform.domain.RuntimeEvent
-import com.reef.platform.domain.ScenarioRunPostTradeProfile
 import com.reef.platform.domain.SubmitOrderResult
 import com.reef.platform.domain.TradeCreated
-import com.reef.platform.domain.VenueSessionPostTradeProfile
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -77,60 +74,6 @@ class PostgresRuntimePersistenceTest {
 
         assertEquals(order, persistence.acceptedOrder(order.orderId))
         assertEquals(listOf(execution.copy(runId = order.runId)), persistence.executionsForOrder(order.orderId))
-    }
-
-    @Test
-    fun storesPostTradeProfilesAndActiveDefault() {
-        val jdbcUrl = TestDatabase.url
-        val dbUser = TestDatabase.user
-        val dbPassword = TestDatabase.password
-
-        val dataSource = RuntimeDataSources.dataSource(jdbcUrl, dbUser, dbPassword, "runtime-post-trade-profile-test")
-        val persistence = PostgresRuntimePersistence(dataSource)
-        val suffix = UUID.randomUUID().toString()
-        val opsProfile = "ops-$suffix"
-        val instantProfile = "instant-$suffix"
-
-        persistence.savePostTradeProfile(
-            PostTradeProfile(
-                profileId = opsProfile,
-                mode = "ops-realistic",
-                settlementCycle = "T+1",
-                nettingMode = "batch-netting",
-                ledgerPostingMode = "scheduled-finality",
-                active = true
-            )
-        )
-        persistence.savePostTradeProfile(
-            PostTradeProfile(
-                profileId = instantProfile,
-                mode = "instant-post-trade",
-                settlementCycle = "T+0",
-                nettingMode = "gross-or-microbatch",
-                ledgerPostingMode = "near-instant-finality"
-            )
-        )
-
-        assertEquals(opsProfile, persistence.activePostTradeProfile().profileId)
-
-        persistence.activatePostTradeProfile(instantProfile)
-        persistence.saveScenarioRunPostTradeProfile(
-            ScenarioRunPostTradeProfile(
-                scenarioRunId = "run-$suffix",
-                postTradeProfileId = instantProfile
-            )
-        )
-        persistence.saveVenueSessionPostTradeProfile(
-            VenueSessionPostTradeProfile(
-                venueSessionId = "session-$suffix",
-                postTradeProfileId = instantProfile
-            )
-        )
-
-        assertEquals(instantProfile, persistence.activePostTradeProfile().profileId)
-        assertTrue(persistence.postTradeProfiles().any { it.profileId == opsProfile && !it.active })
-        assertEquals(instantProfile, persistence.scenarioRunPostTradeProfileId("run-$suffix"))
-        assertEquals(instantProfile, persistence.venueSessionPostTradeProfileId("session-$suffix"))
     }
 
     @Test

@@ -9,7 +9,7 @@ import javax.sql.DataSource
  * CommandCaptureStore.kt (2x), and StreamCommandIntake.kt (1x).
  *
  * Distinct from `postgresDataSourceFromEnv` in PlatformHttpServerBootstrap.kt, which
- * resolves store-specific env var keys (ADMIN_POSTGRES_*, SETTLEMENT_POSTGRES_*, etc.)
+ * resolves store-specific env var keys (ADMIN_POSTGRES_*, etc.)
  * with their own fallback policies rather than this fixed RUNTIME_DB_* triad — the two
  * helpers serve different (and both real) shapes of duplication, so they are kept
  * separate rather than forced into one signature.

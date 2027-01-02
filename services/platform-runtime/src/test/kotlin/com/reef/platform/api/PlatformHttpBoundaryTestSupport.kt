@@ -8,11 +8,6 @@ import com.reef.platform.application.admin.AdminTrustState
 import com.reef.platform.application.admin.GitHubUserIdentity
 import com.reef.platform.application.admin.InMemoryAdminAuthStore
 import com.reef.platform.application.admin.InMemoryAdminIdentityStore
-import com.reef.platform.application.settlement.DefaultPostTradePolicyVersion
-import com.reef.platform.application.settlement.DefaultPostTradeProfileId
-import com.reef.platform.application.settlement.PostTradeProfileResolver
-import com.reef.platform.application.settlement.SettlementFactStore
-import com.reef.platform.application.settlement.TradeSettlementObligationMaterializer
 import com.reef.platform.domain.Account
 import com.reef.platform.domain.ActorRoleBinding
 import com.reef.platform.domain.Instrument
@@ -120,14 +115,6 @@ abstract class PlatformHttpBoundaryTestSupport {
         adminAuthService: AdminAuthService? = null,
         adminIdentityService: AdminIdentityService? = null,
         adminGitHubOAuthClient: AdminGitHubOAuthClient? = null,
-        settlementFactStore: SettlementFactStore? = null,
-        settlementObligationMaterializer: TradeSettlementObligationMaterializer? = null,
-        defaultPostTradeProfileId: String = DefaultPostTradeProfileId,
-        defaultPostTradePolicyVersion: Int = DefaultPostTradePolicyVersion,
-        postTradeProfileResolver: PostTradeProfileResolver =
-            PostTradeProfileResolver.envOnly(defaultPostTradeProfileId, defaultPostTradePolicyVersion),
-        scenarioRunPostTradeProfileLookup: (String) -> String? = { null },
-        venueSessionPostTradeProfileLookup: (String) -> String? = { null },
         boundaryRejectionLog: BoundaryRejectionLog = NoopBoundaryRejectionLog(),
         commandProcessingMode: CommandProcessingMode = CommandProcessingMode.SyncResult,
         legacyMutationRoutesEnabled: Boolean = true,
@@ -180,13 +167,6 @@ abstract class PlatformHttpBoundaryTestSupport {
             adminAuthService = adminAuthService,
             adminIdentityService = adminIdentityService,
             adminGitHubOAuthClient = adminGitHubOAuthClient,
-            settlementFactStore = settlementFactStore,
-            settlementObligationMaterializer = settlementObligationMaterializer,
-            defaultPostTradeProfileId = defaultPostTradeProfileId,
-            defaultPostTradePolicyVersion = defaultPostTradePolicyVersion,
-            postTradeProfileResolver = postTradeProfileResolver,
-            scenarioRunPostTradeProfileLookup = scenarioRunPostTradeProfileLookup,
-            venueSessionPostTradeProfileLookup = venueSessionPostTradeProfileLookup,
             boundaryRejectionLog = boundaryRejectionLog,
             idempotencyStore = idempotencyStore,
             idempotencyRetentionPolicy = DefaultIdempotencyRetentionPolicy(),
@@ -415,103 +395,6 @@ abstract class PlatformHttpBoundaryTestSupport {
               "accountId":"account-1",
               "quantityUnits":"100",
               "limitPrice":"150250000001"$extra
-            }
-        """.trimIndent()
-    }
-
-    protected fun p2SettlementFactsBody(
-        scenarioRunId: String,
-        includePostTradeProfile: Boolean = true,
-        venueSessionId: String = ""
-    ): String {
-        val postTradeProfile = if (includePostTradeProfile) {
-            """
-              "postTradeProfileId":"instant-post-trade-v1",
-              "postTradePolicyVersion":2,
-            """.trimIndent()
-        } else {
-            ""
-        }
-        val venueSession = if (venueSessionId.isNotBlank()) {
-            """"venueSessionId":"$venueSessionId","""
-        } else {
-            ""
-        }
-        return """
-            {
-              "scenarioRunId":"$scenarioRunId",
-              $venueSession
-              $postTradeProfile
-              "obligations":[{
-                "settlementObligationId":"obl-1",
-                "scenarioRunId":"$scenarioRunId",
-                "correlationId":"corr-1",
-                "causationId":"trade-1",
-                "tradeId":"trade-1",
-                "buyerParticipantId":"buyer-1",
-                "sellerParticipantId":"seller-1",
-                "instrumentId":"AAPL",
-                "quantity":"100",
-                "cashAmount":"15000.00",
-                "currency":"USD",
-                "state":"OBLIGATION_CREATED",
-                "occurredAt":"2026-01-01T00:00:00Z"
-              }],
-              "instructions":[{
-                "settlementInstructionId":"instruction-1",
-                "settlementObligationId":"obl-1",
-                "scenarioRunId":"$scenarioRunId",
-                "correlationId":"corr-1",
-                "causationId":"obl-1",
-                "instructionType":"DVP",
-                "state":"INSTRUCTION_CREATED",
-                "occurredAt":"2026-01-01T00:00:00Z"
-              }],
-              "attempts":[{
-                "settlementAttemptId":"attempt-1",
-                "settlementObligationId":"obl-1",
-                "settlementInstructionId":"instruction-1",
-                "scenarioRunId":"$scenarioRunId",
-                "correlationId":"corr-1",
-                "causationId":"instruction-1",
-                "attemptNumber":1,
-                "state":"ATTEMPT_STARTED",
-                "occurredAt":"2026-01-01T00:00:00Z"
-              }],
-              "breaks":[{
-                "settlementBreakId":"break-1",
-                "settlementObligationId":"obl-1",
-                "scenarioRunId":"$scenarioRunId",
-                "correlationId":"corr-1",
-                "causationId":"trade-1",
-                "reason":"CASH_LEG_FAILED",
-                "state":"BROKEN",
-                "occurredAt":"2026-01-01T00:00:01Z"
-              }],
-              "repairs":[{
-                "settlementRepairId":"repair-1",
-                "settlementBreakId":"break-1",
-                "settlementObligationId":"obl-1",
-                "scenarioRunId":"$scenarioRunId",
-                "correlationId":"corr-1",
-                "causationId":"repair-command-1",
-                "repairAction":"POST_CASH_LEG_REPAIR",
-                "actorType":"USER",
-                "actorId":"ops-user-1",
-                "occurredAt":"2026-01-01T00:00:02Z"
-              }],
-              "resolutions":[{
-                "settlementResolutionId":"resolution-1",
-                "settlementObligationId":"obl-1",
-                "settlementBreakId":"break-1",
-                "settlementRepairId":"repair-1",
-                "scenarioRunId":"$scenarioRunId",
-                "correlationId":"corr-1",
-                "causationId":"repair-command-1",
-                "settlementState":"RESOLVED",
-                "exceptionState":"RESOLVED",
-                "occurredAt":"2026-01-01T00:00:03Z"
-              }]
             }
         """.trimIndent()
     }

@@ -6,22 +6,14 @@ import com.reef.platform.application.admin.AdminIdentityService
 import com.reef.platform.application.admin.ConfiguredAdminGitHubOAuthClient
 import com.reef.platform.application.admin.PostgresAdminAuthStore
 import com.reef.platform.application.admin.PostgresAdminIdentityStore
-import com.reef.platform.application.defaultRuntimePersistence
-import com.reef.platform.application.settlement.DefaultPostTradePolicyVersion
-import com.reef.platform.application.settlement.InMemorySettlementFactStore
-import com.reef.platform.application.settlement.PostTradeProfileResolver
-import com.reef.platform.application.settlement.PostgresSettlementFactStore
-import com.reef.platform.application.settlement.PostgresSettlementSqlNames
-import com.reef.platform.application.settlement.SettlementFactStore
-import com.reef.platform.application.settlement.TradeSettlementObligationMaterializer
 import com.reef.platform.infrastructure.config.RuntimeEnv
 import com.reef.platform.infrastructure.persistence.RuntimeDataSources
 import javax.sql.DataSource
 
 /**
  * Composition root for [PlatformHttpServer]'s default (non-test) dependency graph:
- * reads env config and wires up the admin auth/settlement Postgres
- * stores. Kept separate from request-handling code.
+ * reads env config and wires up the admin auth Postgres stores. Kept separate
+ * from request-handling code.
  *
  * [postgresDataSourceFromEnv] dedupes the "env var triad -> DataSource" shape shared
  * by all four `default*()` functions below, but each site still resolves its own
@@ -48,14 +40,7 @@ private fun postgresDataSourceFromEnv(
 internal fun defaultBoundary(): ServerBoundaryDeps {
     val hooks = defaultBoundaryHooks()
     PlatformRuntimeProfileValidator.requireValidProfile(PlatformRuntimeProfileConfig.fromEnv())
-    val runtimePersistence = defaultRuntimePersistence("post-trade-profile-resolver")
     val adminHttpAuth = defaultAdminHttpAuth()
-    val postTradeProfileResolver = PostTradeProfileResolver.fromPersistence(
-        runtimePersistence = runtimePersistence,
-        environmentProfileId = { RuntimeEnv.string("POST_TRADE_PROFILE", "") },
-        environmentPolicyVersion = { RuntimeEnv.int("POST_TRADE_POLICY_VERSION", DefaultPostTradePolicyVersion, min = 1) }
-    )
-    val settlementFactStore = defaultSettlementFactStore()
     val streamPublisher = if (hooks.commandProcessingMode == CommandProcessingMode.StreamAck) {
         StreamCommandIntakeFactory.defaultPublisher()
     } else {
@@ -77,21 +62,6 @@ internal fun defaultBoundary(): ServerBoundaryDeps {
         adminAuthService = adminHttpAuth?.authService,
         adminIdentityService = adminHttpAuth?.identityService,
         adminGitHubOAuthClient = adminHttpAuth?.githubOAuthClient,
-        settlementFactStore = settlementFactStore,
-        settlementObligationMaterializer = settlementFactStore?.let {
-            TradeSettlementObligationMaterializer(
-                runtimePersistence = runtimePersistence,
-                settlementFactStore = it,
-                postTradeProfileResolver = postTradeProfileResolver
-            )
-        },
-        postTradeProfileResolver = postTradeProfileResolver,
-        scenarioRunPostTradeProfileLookup = { scenarioRunId ->
-            runtimePersistence.scenarioRunPostTradeProfileId(scenarioRunId)
-        },
-        venueSessionPostTradeProfileLookup = { venueSessionId ->
-            runtimePersistence.venueSessionPostTradeProfileId(venueSessionId)
-        },
         boundaryRejectionLog = hooks.boundaryRejectionLog,
         idempotencyStore = hooks.idempotencyStore,
         idempotencyRetentionPolicy = hooks.idempotencyRetentionPolicy,
@@ -146,23 +116,3 @@ private fun defaultAdminHttpAuth(): AdminHttpAuthDefaults? {
     )
 }
 
-private fun defaultSettlementFactStore(): SettlementFactStore? {
-    val explicitJdbcUrl = RuntimeEnv.string("SETTLEMENT_POSTGRES_JDBC_URL", "")
-    val runtimeJdbcUrl = RuntimeEnv.string("RUNTIME_POSTGRES_JDBC_URL", "")
-    val jdbcUrl = explicitJdbcUrl.ifBlank { runtimeJdbcUrl }
-    val enabled = RuntimeEnv.bool("PLATFORM_SETTLEMENT_FACTS_ENABLED", jdbcUrl.isNotBlank())
-    if (!enabled) return null
-    if (jdbcUrl.isBlank()) return InMemorySettlementFactStore()
-    val schema = RuntimeEnv.string("SETTLEMENT_POSTGRES_SCHEMA", "settlement")
-    return PostgresSettlementFactStore(
-        dataSource = postgresDataSourceFromEnv(
-            jdbcUrl = jdbcUrl,
-            userKey = "SETTLEMENT_POSTGRES_USER",
-            userFallback = RuntimeEnv.string("RUNTIME_POSTGRES_USER", "reef"),
-            passwordKey = "SETTLEMENT_POSTGRES_PASSWORD",
-            passwordFallback = RuntimeEnv.string("RUNTIME_POSTGRES_PASSWORD", "reef"),
-            poolName = "settlement-facts"
-        ),
-        names = PostgresSettlementSqlNames(schema)
-    )
-}

@@ -4,7 +4,6 @@ import com.reef.platform.application.admin.AdminIdentityService
 import com.reef.platform.application.admin.AdminServiceTokenFamily
 import com.reef.platform.application.admin.AdminTrustState
 import com.reef.platform.application.admin.GitHubUserIdentity
-import com.reef.platform.application.settlement.InMemorySettlementFactStore
 import com.reef.platform.domain.Participant
 import com.sun.net.httpserver.Headers
 import kotlin.test.Test
@@ -41,10 +40,6 @@ class PlatformHttpAdminGatewayBoundaryTest : PlatformHttpBoundaryTestSupport() {
         assertEquals(
             "/internal/boundary/account-risk/controls",
             adminGatewayRouteFor("/admin/v1/risk/account-controls", "GET")?.internalPath
-        )
-        assertEquals(
-            "/internal/admin/settlement/facts",
-            adminGatewayRouteFor("/admin/v1/settlement/facts", "POST")?.internalPath
         )
         assertEquals(null, adminGatewayRouteFor("/admin/v1/unknown", "GET"))
         assertEquals(null, adminGatewayRouteFor("/admin/v1/analytics/run-exports", "GET"))
@@ -541,27 +536,14 @@ class PlatformHttpAdminGatewayBoundaryTest : PlatformHttpBoundaryTestSupport() {
             gateway = StaticAcceptedEngineGateway(),
             adminAuthService = auth.authService,
             adminIdentityService = auth.identityService,
-            adminGitHubOAuthClient = FakeAdminGitHubOAuthClient(),
-            settlementFactStore = InMemorySettlementFactStore()
+            adminGitHubOAuthClient = FakeAdminGitHubOAuthClient()
         )
         try {
             val headers = mapOf("Cookie" to "reef_admin_session=${session.token}")
             val accountRisk = post(server.address.port, "/admin/v1/risk/account-controls", headers, "{}")
             val priceCollar = post(server.address.port, "/admin/v1/risk/price-collars", headers, "{}")
             val circuitBreaker = post(server.address.port, "/admin/v1/risk/circuit-breakers", headers, "{}")
-            val settlementFacts = post(
-                server.address.port,
-                "/admin/v1/settlement/facts",
-                headers,
-                p2SettlementFactsBody("p2-denied-admin-gateway")
-            )
-            val settlementMaterialize = post(
-                server.address.port,
-                "/admin/v1/settlement/obligations/materialize",
-                headers,
-                """{"scenarioRunId":"p2-denied-admin-gateway"}"""
-            )
-            listOf(accountRisk, priceCollar, circuitBreaker, settlementFacts, settlementMaterialize).forEach { response ->
+            listOf(accountRisk, priceCollar, circuitBreaker).forEach { response ->
                 assertEquals(403, response.status, response.body)
                 assertContains(response.body, "trusted admin identity is required")
             }
@@ -676,46 +658,6 @@ class PlatformHttpAdminGatewayBoundaryTest : PlatformHttpBoundaryTestSupport() {
 
             assertEquals(401, response.status)
             assertContains(response.body, "unauthorized")
-        } finally {
-            server.stop(0)
-        }
-    }
-
-    @Test
-    fun adminGatewaySettlementFactsAliasAppendsFacts() {
-        val auth = testAdminAuth()
-        val serviceToken = auth.authService.issueServiceToken(
-            tokenFamily = AdminServiceTokenFamily.Admin,
-            subjectActorId = "settlement-admin",
-            ttl = null
-        )
-        val settlementStore = InMemorySettlementFactStore()
-        val server = testServerWithGateway(
-            gateway = StaticAcceptedEngineGateway(),
-            adminAuthService = auth.authService,
-            adminIdentityService = auth.identityService,
-            settlementFactStore = settlementStore
-        )
-        try {
-            val denied = post(
-                server.address.port,
-                "/admin/v1/settlement/facts",
-                emptyMap(),
-                p2SettlementFactsBody("p2-admin-gateway")
-            )
-            val posted = post(
-                server.address.port,
-                "/admin/v1/settlement/facts",
-                headers = mapOf("Authorization" to "Bearer ${serviceToken.token}"),
-                body = p2SettlementFactsBody("p2-admin-gateway")
-            )
-            val fetched = apiGet(server.address.port, "/api/v1/settlement/facts/p2-admin-gateway")
-
-            assertEquals(401, denied.status)
-            assertEquals(200, posted.status)
-            assertContains(posted.body, "\"status\":\"ok\"")
-            assertEquals(200, fetched.status)
-            assertContains(fetched.body, "\"settlementObligationId\":\"obl-1\"")
         } finally {
             server.stop(0)
         }

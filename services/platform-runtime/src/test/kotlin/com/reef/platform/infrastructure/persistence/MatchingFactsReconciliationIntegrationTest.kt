@@ -2,9 +2,6 @@ package com.reef.platform.infrastructure.persistence
 
 import com.reef.platform.TestDatabase
 import com.reef.platform.application.OrderApplicationService
-import com.reef.platform.application.settlement.PostgresSettlementFactStore
-import com.reef.platform.application.settlement.PostgresSettlementSqlNames
-import com.reef.platform.application.settlement.TradeSettlementObligationMaterializer
 import com.reef.platform.domain.*
 import com.reef.platform.infrastructure.engine.GrpcEngineClient
 import java.util.UUID
@@ -14,7 +11,7 @@ import kotlin.test.assertNotNull
 
 class MatchingFactsReconciliationIntegrationTest {
     @Test
-    fun realMatchingFactsSurviveDurableRetryAndSettlementReplay() {
+    fun realMatchingFactsSurviveDurableRetry() {
         val url = TestDatabase.url
         val engine = GrpcEngineClient(TestDatabase.setting("MATCHING_ENGINE_GRPC_TARGET_TEST"))
         val key = UUID.randomUUID().toString().replace("-", "")
@@ -77,19 +74,6 @@ class MatchingFactsReconciliationIntegrationTest {
             }
             service.rebuildOrderLifecycleState()
             assertEquals("CANCELLED", service.ordersForParticipant("BUY", false).single().status)
-            store.savePostTradeProfile(PostTradeProfile("instant", "instant-post-trade", "T+0", "gross-or-microbatch", "near-instant-finality", 1))
-            store.saveScenarioRunPostTradeProfile(ScenarioRunPostTradeProfile(run, "instant"))
-            val settlement = PostgresSettlementFactStore(source, PostgresSettlementSqlNames("matching_settlement_$key"), PostgresBootstrapMode.Compat)
-            val materializer = TradeSettlementObligationMaterializer(store, settlement)
-            materializer.materialize(run)
-            val facts = settlement.factsByScenarioRunId(run)
-            assertEquals(result.trades.single().tradeId, facts.obligations.single().tradeId)
-            assertEquals("4", facts.obligations.single().quantity)
-            assertEquals("400", facts.obligations.single().cashAmount)
-            assertEquals("USD", facts.obligations.single().currency)
-            assertEquals(setOf("USD"), facts.ledgerEntries.filter { it.assetType == "CASH" }.map { it.assetId }.toSet())
-            materializer.materialize(run)
-            assertEquals(facts, settlement.factsByScenarioRunId(run), "settlement replay must preserve exact facts")
             val emptyIoc = command("empty-$key", "BUY", "1", "IOC")
             val emptyResult = service.submitOrder(emptyIoc)
             assertEquals("1", emptyResult.cancelled?.cancelledQuantityUnits)

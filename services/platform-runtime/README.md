@@ -28,7 +28,6 @@ Current state includes:
 - `POST /api/v1/orders/modify` (requires `X-Client-Id` + `Idempotency-Key`)
 - `GET /api/v1/commands/{commandId}` with provider-neutral command status
 - participant-scoped own-order/fill reads, public market-data snapshots/depth/trade tape/bars, and data-availability inventory
-- scenario-scoped settlement facts, obligation, exception, ledger, proof, and score reads
 - reference data endpoints for instruments, participants, and accounts
 - query endpoints for orders, trades, events, and trace timelines
 - transport path to the Go matching engine over gRPC

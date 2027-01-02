@@ -64,8 +64,6 @@ internal fun assertRunOrderHistoryIsolation(persistence: RuntimePersistence, bul
     assertEquals("0", persistence.orderLifecycleState(second)?.remainingQuantityUnits)
     assertEquals(listOf("execution-run-a"), persistence.executionsForParticipant("buyer-run-a").map { it.executionId })
     assertEquals(listOf("execution-run-b"), persistence.executionsForParticipant("buyer-run-b").map { it.executionId })
-    assertEquals(listOf("trade-run-a"), persistence.tradesForSettlementMaterialization("run-a", "session").map { it.tradeId })
-    assertEquals(listOf("trade-run-b"), persistence.tradesForSettlementMaterialization("run-b", "session").map { it.tradeId })
     assertEquals(listOf("OrderModified-run-a"), persistence.eventsForOrder(first).map { it.eventId })
     assertEquals(listOf("execution-run-a"), persistence.executionsForOrder(first).map { it.executionId })
     assertEquals(listOf("trade-run-b"), persistence.tradesForOrder(second).map { it.tradeId })

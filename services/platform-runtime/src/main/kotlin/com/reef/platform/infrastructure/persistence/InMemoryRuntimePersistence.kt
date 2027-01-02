@@ -15,14 +15,11 @@ import com.reef.platform.domain.OwnOrderView
 import com.reef.platform.domain.PersistedOrder
 import com.reef.platform.domain.Participant
 import com.reef.platform.domain.PublicTradeTapeEntry
-import com.reef.platform.domain.PostTradeProfile
 import com.reef.platform.domain.RoleDefinition
 import com.reef.platform.domain.ActorRoleBinding
 import com.reef.platform.domain.RuntimeEvent
-import com.reef.platform.domain.ScenarioRunPostTradeProfile
 import com.reef.platform.domain.SubmitOrderResult
 import com.reef.platform.domain.TradeCreated
-import com.reef.platform.domain.VenueSessionPostTradeProfile
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
@@ -43,10 +40,6 @@ class InMemoryRuntimePersistence(
     private val accounts = linkedMapOf<String, Account>()
     private val roles = linkedMapOf<String, RoleDefinition>()
     private val actorRoleBindings = mutableListOf<ActorRoleBinding>()
-    private val postTradeProfiles = linkedMapOf<String, PostTradeProfile>()
-    private var activePostTradeProfileId = ""
-    private val scenarioRunPostTradeProfiles = linkedMapOf<String, ScenarioRunPostTradeProfile>()
-    private val venueSessionPostTradeProfiles = linkedMapOf<String, VenueSessionPostTradeProfile>()
     private val orders = linkedMapOf<RuntimeOrderIdentity, PersistedOrder>()
     private val executions = mutableListOf<ExecutionCreated>()
     private val trades = mutableListOf<TradeCreated>()
@@ -123,76 +116,6 @@ class InMemoryRuntimePersistence(
         synchronized(lock) {
         actorRoleBindings.removeIf { it.actorId == binding.actorId && it.roleId == binding.roleId }
         actorRoleBindings.add(binding)
-        }
-    }
-
-    override fun savePostTradeProfile(profile: PostTradeProfile) {
-        synchronized(lock) {
-        postTradeProfiles[profile.profileId] = profile
-        if (profile.active) {
-            activePostTradeProfileId = profile.profileId
-        } else if (activePostTradeProfileId.isBlank()) {
-            activePostTradeProfileId = profile.profileId
-        }
-        }
-    }
-
-    override fun postTradeProfiles(): List<PostTradeProfile> {
-        synchronized(lock) {
-        return postTradeProfiles.values.map { it.copy(active = it.profileId == activePostTradeProfileId) }
-        }
-    }
-
-    override fun activePostTradeProfile(): PostTradeProfile {
-        synchronized(lock) {
-        val profile = postTradeProfiles[activePostTradeProfileId]
-            ?: throw IllegalArgumentException("no active post-trade profile")
-        return profile.copy(active = true)
-        }
-    }
-
-    override fun activatePostTradeProfile(profileId: String): PostTradeProfile {
-        synchronized(lock) {
-        val profile = postTradeProfiles[profileId]
-            ?: throw IllegalArgumentException("unknown post-trade profile '$profileId'")
-        activePostTradeProfileId = profileId
-        return profile.copy(active = true)
-        }
-    }
-
-    override fun saveScenarioRunPostTradeProfile(config: ScenarioRunPostTradeProfile) {
-        synchronized(lock) {
-        scenarioRunPostTradeProfiles[config.scenarioRunId] = config
-        }
-    }
-
-    override fun scenarioRunPostTradeProfileId(scenarioRunId: String): String? {
-        synchronized(lock) {
-        return scenarioRunPostTradeProfiles[scenarioRunId]?.postTradeProfileId
-        }
-    }
-
-    override fun scenarioRunPostTradeProfiles(): List<ScenarioRunPostTradeProfile> {
-        synchronized(lock) {
-        return scenarioRunPostTradeProfiles.values.toList()
-        }
-    }
-
-    override fun saveVenueSessionPostTradeProfile(config: VenueSessionPostTradeProfile) {
-        synchronized(lock) {
-        venueSessionPostTradeProfiles[config.venueSessionId] = config
-        }
-    }
-
-    override fun venueSessionPostTradeProfileId(venueSessionId: String): String? {
-        synchronized(lock) {
-        return venueSessionPostTradeProfiles[venueSessionId]?.postTradeProfileId
-        }
-    }
-
-    override fun venueSessionPostTradeProfiles(): List<VenueSessionPostTradeProfile> {
-        synchronized(lock) {
-        return venueSessionPostTradeProfiles.values.toList()
         }
     }
 
@@ -411,21 +334,6 @@ class InMemoryRuntimePersistence(
         }
     }
 
-    override fun tradesForSettlementMaterialization(scenarioRunId: String, venueSessionId: String): List<TradeCreated> {
-        synchronized(lock) {
-        return trades.filter { trade ->
-            val buyOrder = orders[RuntimeOrderIdentity(trade.runId, trade.buyOrderId)] ?: return@filter false
-            val sellOrder = orders[RuntimeOrderIdentity(trade.runId, trade.sellOrderId)] ?: return@filter false
-            val tradeRunId = sharedSettlementMetadata(buyOrder.runId, sellOrder.runId) ?: return@filter false
-            val effectiveScenarioRunId = tradeRunId.ifBlank { scenarioRunId }
-            if (effectiveScenarioRunId != scenarioRunId) return@filter false
-            val orderVenueSessionId = sharedSettlementMetadata(buyOrder.venueSessionId, sellOrder.venueSessionId)
-                ?: return@filter false
-            venueSessionId.isBlank() || orderVenueSessionId.isBlank() || orderVenueSessionId == venueSessionId
-        }
-        }
-    }
-
     override fun trades(): List<TradeCreated> {
         synchronized(lock) {
         return trades.toList()
@@ -438,15 +346,6 @@ class InMemoryRuntimePersistence(
         val boundedLimit = limit.coerceAtMost(500)
         val from = (trades.size - boundedLimit).coerceAtLeast(0)
         return trades.subList(from, trades.size).toList()
-        }
-    }
-
-    private fun sharedSettlementMetadata(first: String, second: String): String? {
-        val values = listOf(first, second).filter { it.isNotBlank() }.toSet()
-        return when (values.size) {
-            0 -> ""
-            1 -> values.single()
-            else -> null
         }
     }
 
