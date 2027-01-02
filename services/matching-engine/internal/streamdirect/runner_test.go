@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 )
 
 func TestStartRunnerRequiresPartitions(t *testing.T) {
-	_, err := StartRunner(context.Background(), app.NewService(), RuntimeConfig{})
+	_, err := StartRunner(context.Background(), app.NewService(), RuntimeConfig{}, &Recovery{})
 	if err == nil {
 		t.Fatal("expected error when no partitions are configured")
 	}
@@ -99,15 +100,74 @@ func TestStartRunnerWithRetryHonorsContextCancellation(t *testing.T) {
 	}
 }
 
+// replayFunc is a lane's log, as far as a restart is concerned.
+type replayFunc func(ctx context.Context, apply func([]CommandDelivery) error) (int, error)
+
+func (f replayFunc) ReplayCommitted(ctx context.Context, _ int, apply func([]CommandDelivery) error) (int, error) {
+	return f(ctx, apply)
+}
+func (f replayFunc) committedCommands() int64 { return 2 }
+
+func lanesToRestore(logs ...replayFunc) []kafkaRunnerLane {
+	lanes := make([]kafkaRunnerLane, len(logs))
+	for partition, log := range logs {
+		lanes[partition] = kafkaRunnerLane{partition, log, NewProcessor(app.NewService(), &fakeSource{}, &fakePublisher{}, ProcessorConfig{Partition: partition})}
+	}
+	return lanes
+}
+
+func TestLanesAreRestoredSideBySide(t *testing.T) {
+	var reading sync.WaitGroup
+	reading.Add(2)
+	recovery := &Recovery{}
+	log := func(ctx context.Context, apply func([]CommandDelivery) error) (int, error) {
+		reading.Done()
+		reading.Wait() // for the other lane
+		if got := recovery.String(); !strings.HasSuffix(got, "of 4 commands read back") {
+			t.Errorf("while reading: %q", got)
+		}
+		return 2, apply([]CommandDelivery{newFakeDelivery("cmd.s.ACME.CancelOrder", 1, map[string]string{}), newFakeDelivery("cmd.s.ACME.CancelOrder", 2, map[string]string{})})
+	}
+	done := make(chan error, 1)
+	go func() { done <- restoreLanes(context.Background(), lanesToRestore(log, log), recovery) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the second lane waits for the first")
+	}
+	if got, want := recovery.String(), "4 of 4 commands read back"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestALaneThatCannotBeRestoredStopsTheOthers(t *testing.T) {
+	err := restoreLanes(context.Background(), lanesToRestore(
+		func(ctx context.Context, _ func([]CommandDelivery) error) (int, error) {
+			<-ctx.Done()
+			return 0, ctx.Err()
+		},
+		func(context.Context, func([]CommandDelivery) error) (int, error) {
+			return 0, errors.New("orders are missing")
+		},
+	), &Recovery{})
+	if err == nil || err.Error() != "orders are missing" {
+		t.Fatalf("want the reason, got %v", err)
+	}
+}
+
 func TestRunnerStopIsNilSafe(t *testing.T) {
 	var runner *Runner
 	runner.Stop() // must not panic
 }
 
+// Before the lanes run there are none to report, which is an empty list for whoever reads it.
 func TestRunnerSnapshotsIsNilSafe(t *testing.T) {
 	var runner *Runner
-	if snapshots := runner.Snapshots(); snapshots != nil {
-		t.Fatalf("expected nil snapshots for nil runner, got %v", snapshots)
+	if snapshots := runner.Snapshots(); snapshots == nil || len(snapshots) != 0 {
+		t.Fatalf("expected an empty list for nil runner, got %#v", snapshots)
 	}
 }
 

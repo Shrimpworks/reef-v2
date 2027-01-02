@@ -198,6 +198,13 @@ func NewService(options ...Option) *Service {
 	return service
 }
 
+// Size counts what the engine holds.
+func (s *Service) Size() (books, orders int) {
+	s.booksMu.RLock()
+	defer s.booksMu.RUnlock()
+	return len(s.books), s.orderIndex.len()
+}
+
 func (s *Service) SubmitOrder(cmd domain.SubmitOrder) domain.SubmitOrderResult {
 	key := retryKey{cmd.RunID, cmd.ParticipantID, cmd.CommandID}
 	return s.answerOnce(key, submitContent(cmd), cmd.OrderID, cmd.OccurredAt, func() domain.SubmitOrderResult {

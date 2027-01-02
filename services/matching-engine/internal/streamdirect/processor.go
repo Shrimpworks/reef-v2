@@ -419,15 +419,9 @@ func (p *Processor) afterPublishSuccess(fetched int) {
 // with the offsets that define the replay boundary.
 func (p *Processor) RestoreCommitted(ctx context.Context, replayer CommittedCommandReplayer) (int, error) {
 	return replayer.ReplayCommitted(ctx, p.config.BatchSize, func(deliveries []CommandDelivery) error {
-		_, _, rollback, err := p.buildBatchMode(
-			deliveries,
-			time.Now().UTC().Format(time.RFC3339Nano),
-			false,
-		)
+		_, _, rollback, err := p.buildBatchMode(deliveries, "", true)
 		if err != nil {
-			if rollback != nil {
-				p.undo(rollback)
-			}
+			p.undo(rollback)
 			return err
 		}
 		p.keep(rollback)
@@ -457,10 +451,11 @@ func (p *Processor) recordPublishedAndAcked(batch VenueEventBatch, deliveries []
 }
 
 func (p *Processor) buildBatch(deliveries []CommandDelivery, createdAt string) (VenueEventBatch, []CommandDelivery, *app.BatchRollback, error) {
-	return p.buildBatchMode(deliveries, createdAt, true)
+	return p.buildBatchMode(deliveries, createdAt, false)
 }
 
-func (p *Processor) buildBatchMode(deliveries []CommandDelivery, createdAt string, recordStats bool) (VenueEventBatch, []CommandDelivery, *app.BatchRollback, error) {
+// A replay only changes the books. Its results were published long ago, so there is no batch to build, hash or count.
+func (p *Processor) buildBatchMode(deliveries []CommandDelivery, createdAt string, replay bool) (VenueEventBatch, []CommandDelivery, *app.BatchRollback, error) {
 	ackable := make([]CommandDelivery, 0, len(deliveries))
 	outcomes := make([]CommandOutcomeFact, 0, len(deliveries))
 	firstSeq := uint64(0)
@@ -499,19 +494,18 @@ func (p *Processor) buildBatchMode(deliveries []CommandDelivery, createdAt strin
 		instrumentID := deliveryInstrumentIDs[i]
 		commandType := deliveryCommandTypes[i]
 		outcome, supported := p.processDelivery(rollback, delivery, commandType, venueSessionID, instrumentID)
+		if replay {
+			continue
+		}
 
 		var fact CommandOutcomeFact
 		switch {
 		case !supported:
-			if recordStats {
-				p.stats.Unsupported.Add(1)
-			}
+			p.stats.Unsupported.Add(1)
 			fact = p.poisonOutcomeFact(delivery, commandType, outcome.CommandID, "UNSUPPORTED_COMMAND_TYPE", fmt.Sprintf("unsupported command type: %s", commandType), instrumentID)
 		case outcome.DecodeError != "":
-			if recordStats {
-				p.stats.Failed.Add(1)
-				p.stats.LastError.Store(outcome.DecodeError)
-			}
+			p.stats.Failed.Add(1)
+			p.stats.LastError.Store(outcome.DecodeError)
 			code := "POISON_COMMAND_DECODE_ERROR"
 			if outcome.DecodeError == unusableText {
 				code = "POISON_COMMAND_UNUSABLE_TEXT"
@@ -570,9 +564,7 @@ func (p *Processor) buildBatchMode(deliveries []CommandDelivery, createdAt strin
 	}
 	batch.PayloadChecksum = checksum
 	batch.TimingChecksum = venueEventBatchTimingChecksum(batch)
-	if recordStats {
-		p.stats.Processed.Add(uint64(len(outcomes)))
-	}
+	p.stats.Processed.Add(uint64(len(outcomes)))
 	return batch, ackable, rollback, nil
 }
 

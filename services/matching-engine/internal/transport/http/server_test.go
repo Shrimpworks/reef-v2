@@ -2,7 +2,6 @@ package http
 
 import (
 	"bytes"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,7 +27,7 @@ func TestHealth(t *testing.T) {
 func TestTakesNoOrdersBesideTheLog(t *testing.T) {
 	service := app.NewService()
 	server := NewServer(service)
-	server.ReadOrdersFromLog(func() any { return nil }, func() error { return nil })
+	server.ReadOrdersFromLog(func() any { return nil }, func() (string, string) { return "ok", "" })
 	for _, route := range []string{"submit", "cancel", "modify"} {
 		rec := httptest.NewRecorder()
 		server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/orders/"+route, strings.NewReader(`{"orderId":"side-door"}`)))
@@ -42,9 +41,9 @@ func TestTakesNoOrdersBesideTheLog(t *testing.T) {
 }
 
 func TestHealthTellsWhenMatchingIsInTrouble(t *testing.T) {
-	var trouble error
+	status, reason := "ok", ""
 	server := NewServer(app.NewService())
-	server.ReadOrdersFromLog(func() any { return nil }, func() error { return trouble })
+	server.ReadOrdersFromLog(func() any { return nil }, func() (string, string) { return status, reason })
 	get := func() *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
@@ -53,9 +52,30 @@ func TestHealthTellsWhenMatchingIsInTrouble(t *testing.T) {
 	if rec := get(); rec.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d", rec.Code)
 	}
-	trouble = errors.New("partition 7: no broker")
+	status, reason = "in trouble", "partition 7: no broker"
 	if rec := get(); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "partition 7: no broker") {
 		t.Fatalf("want 503 and the reason, got %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Half a book looks like a book.
+func TestShowsNoBooksUntilTheyAreRebuilt(t *testing.T) {
+	status := Recovering
+	server := NewServer(app.NewService())
+	server.ReadOrdersFromLog(func() any { return nil }, func() (string, string) { return status, "3 of 9 commands read back" })
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		server.Routes().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec
+	}
+	for _, path := range []string{"/health", "/internal/books/AAPL/stats", "/internal/books/AAPL/snapshot"} {
+		if rec := get(path); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "3 of 9 commands read back") {
+			t.Errorf("%s: want 503 and how far it is, got %d %s", path, rec.Code, rec.Body)
+		}
+	}
+	status = "ok"
+	if rec := get("/internal/books/AAPL/stats"); rec.Code != http.StatusOK {
+		t.Errorf("want the book, got %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -79,7 +99,7 @@ func TestStreamDirectStatsEnabled(t *testing.T) {
 	server := NewServer(app.NewService())
 	server.ReadOrdersFromLog(func() any {
 		return []map[string]any{{"partition": 0, "acked": 10}}
-	}, func() error { return nil })
+	}, func() (string, string) { return "ok", "" })
 
 	req := httptest.NewRequest(http.MethodGet, "/internal/stream-direct/stats", nil)
 	rec := httptest.NewRecorder()

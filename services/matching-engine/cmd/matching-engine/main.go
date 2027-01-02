@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/dills122/reef/services/matching-engine/internal/app"
@@ -49,13 +50,41 @@ func main() {
 		}()
 	}
 
+	recovery := &streamdirect.Recovery{}
+	var running atomic.Pointer[streamdirect.Runner]
 	if streamConfig.Enabled {
-		runner, err := streamdirect.StartRunner(ctx, service, streamConfig)
+		server.ReadOrdersFromLog(func() any { return running.Load().Snapshots() }, func() (string, string) {
+			runner := running.Load()
+			if runner == nil {
+				return transport.Recovering, recovery.String()
+			}
+			if err := runner.Trouble(); err != nil {
+				return "in trouble", err.Error()
+			}
+			return "ok", ""
+		})
+	}
+
+	log.Printf("matching-engine listening on %s", addr)
+	httpServer := &http.Server{Addr: addr, Handler: server.Routes()}
+	go func() {
+		<-ctx.Done()
+		_ = httpServer.Shutdown(context.Background())
+	}()
+	served := make(chan error, 1)
+	go func() { served <- httpServer.ListenAndServe() }()
+
+	if streamConfig.Enabled {
+		runner, err := streamdirect.StartRunner(ctx, service, streamConfig, recovery)
+		if ctx.Err() != nil {
+			runner.Stop()
+			return
+		}
 		if err != nil {
 			log.Fatalf("failed to start matching-engine direct stream runner: %v", err)
 		}
 		defer runner.Stop()
-		server.ReadOrdersFromLog(func() any { return runner.Snapshots() }, runner.Trouble)
+		running.Store(runner)
 		go func() {
 			// Nothing here can mend a lane that stopped. A fresh start can: it takes the lanes over and rebuilds the books.
 			log.Fatalf("matching stopped: %v", <-runner.Failed())
@@ -70,13 +99,7 @@ func main() {
 		)
 	}
 
-	log.Printf("matching-engine listening on %s", addr)
-	httpServer := &http.Server{Addr: addr, Handler: server.Routes()}
-	go func() {
-		<-ctx.Done()
-		_ = httpServer.Shutdown(context.Background())
-	}()
-	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	if err := <-served; err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
 }

@@ -215,6 +215,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+      # It says 503 while it reads its orders back from the log, which takes longer the more there are.
+      start_period: 5m
 
   platform-api:
     <<: *platform-runtime-service

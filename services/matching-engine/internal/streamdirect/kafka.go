@@ -3,7 +3,9 @@ package streamdirect
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"sync"
@@ -26,6 +28,7 @@ type KafkaConfig struct {
 	OwnershipGroup       string
 	PartitionCount       int
 	FetchTimeout         time.Duration
+	RecoveryTimeout      time.Duration
 }
 
 type KafkaCommandSource struct {
@@ -302,6 +305,12 @@ func (s *KafkaCommandSource) Fetch(ctx context.Context, batchSize int, timeout t
 	return deliveries, nil
 }
 
+func (s *KafkaCommandSource) committedCommands() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return max(0, s.currentNextOffsetLocked())
+}
+
 func (s *KafkaCommandSource) ReplayCommitted(ctx context.Context, batchSize int, apply func([]CommandDelivery) error) (int, error) {
 	if err := s.assertOwned(); err != nil {
 		return 0, err
@@ -351,7 +360,10 @@ func (s *KafkaCommandSource) ReplayCommitted(ctx context.Context, batchSize int,
 		if len(batch) == 0 {
 			return nil
 		}
-		if err := s.assertOwned(); err != nil {
+		// Not knowing whether the lane is still ours is no reason to stop: this only reads what is committed, and an
+		// engine that was replaced cannot publish.
+		var lost *fatalProcessorError
+		if err := s.assertOwned(); errors.As(err, &lost) {
 			return err
 		}
 		if err := apply(batch); err != nil {
@@ -362,10 +374,21 @@ func (s *KafkaCommandSource) ReplayCommitted(ctx context.Context, batchSize int,
 		return nil
 	}
 
+	// There is no limit on how long a replay takes, only on how long nothing arrives. The client goes on by itself after
+	// an error, and the check on the offsets sees to it that nothing is skipped.
+	limit := s.config.RecoveryTimeout
+	if limit <= 0 {
+		limit = 2 * time.Minute
+	}
+	silence := time.NewTimer(limit)
+	defer silence.Stop()
+	lastErr := errors.New("no error")
 	for expectedOffset < targetOffset {
 		select {
 		case <-ctx.Done():
 			return replayed, fmt.Errorf("Kafka recovery partition=%d stopped at offset %d of %d: %w", s.partition, expectedOffset, targetOffset, ctx.Err())
+		case <-silence.C:
+			return replayed, fmt.Errorf("Kafka recovery partition=%d got no command for %s at offset %d of %d; last from Kafka: %w", s.partition, limit, expectedOffset, targetOffset, lastErr)
 		case message, ok := <-replayConsumer.Messages():
 			if !ok {
 				return replayed, fmt.Errorf("Kafka recovery partition=%d ended at offset %d before committed offset %d", s.partition, expectedOffset, targetOffset)
@@ -380,9 +403,11 @@ func (s *KafkaCommandSource) ReplayCommitted(ctx context.Context, batchSize int,
 					return replayed, fmt.Errorf("apply Kafka recovery partition=%d ending offset=%d: %w", s.partition, expectedOffset-1, err)
 				}
 			}
+			silence.Reset(limit)
 		case consumerErr, ok := <-replayConsumer.Errors():
 			if ok && consumerErr != nil {
-				return replayed, fmt.Errorf("Kafka recovery partition=%d: %w", s.partition, consumerErr)
+				lastErr = consumerErr
+				log.Printf("matching-engine direct kafka recovery goes on after: %v", consumerErr)
 			}
 		}
 	}

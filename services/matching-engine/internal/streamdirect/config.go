@@ -22,7 +22,7 @@ type RuntimeConfig struct {
 	DurablePrefix            string
 	BatchSize                int
 	ConnectTimeout           time.Duration
-	RecoveryTimeout          time.Duration
+	RecoveryTimeout          time.Duration // without a command arriving, however long it all takes
 	FetchTimeout             time.Duration
 	PollInterval             time.Duration
 	TestFailAckOnce          bool
@@ -48,7 +48,7 @@ func RuntimeConfigFromEnv() RuntimeConfig {
 		DurablePrefix:            envString("MATCHING_ENGINE_DIRECT_STREAM_DURABLE_PREFIX", "reef-engine-direct"),
 		BatchSize:                envInt("MATCHING_ENGINE_DIRECT_STREAM_BATCH_SIZE", 500),
 		ConnectTimeout:           time.Duration(envInt("MATCHING_ENGINE_DIRECT_STREAM_CONNECT_TIMEOUT_MS", 60000)) * time.Millisecond,
-		RecoveryTimeout:          time.Duration(envInt("MATCHING_ENGINE_KAFKA_RECOVERY_TIMEOUT_MS", 900000)) * time.Millisecond,
+		RecoveryTimeout:          time.Duration(envInt("MATCHING_ENGINE_KAFKA_RECOVERY_TIMEOUT_MS", 120000)) * time.Millisecond,
 		FetchTimeout:             time.Duration(envInt("MATCHING_ENGINE_DIRECT_STREAM_FETCH_TIMEOUT_MS", 200)) * time.Millisecond,
 		PollInterval:             time.Duration(envInt("MATCHING_ENGINE_DIRECT_STREAM_POLL_MS", 5)) * time.Millisecond,
 		TestFailAckOnce:          envBool("MATCHING_ENGINE_DIRECT_TEST_FAIL_ACK_ONCE", false),

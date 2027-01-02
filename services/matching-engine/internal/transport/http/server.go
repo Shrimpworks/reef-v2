@@ -16,18 +16,22 @@ const maxRequestBodyBytes int64 = 1 << 20
 type Server struct {
 	service           *app.Service
 	streamDirectStats func() any
-	trouble           func() error
+	health            func() (status, detail string)
 }
 
 func NewServer(service *app.Service) *Server {
-	return &Server{service: service}
+	return &Server{service: service, health: func() (string, string) { return "ok", "" }}
 }
+
+// Recovering is the status while the books are being rebuilt from the log. They are not shown until that is done.
+const Recovering = "recovering"
 
 // ReadOrdersFromLog tells the server that the engine gets its orders from the log. The server then takes none itself:
 // the engine rebuilds its books from the log, and an order that came in beside it would be forgotten.
-func (s *Server) ReadOrdersFromLog(stats func() any, trouble func() error) {
+// health gives "ok", or any other status and the details.
+func (s *Server) ReadOrdersFromLog(stats func() any, health func() (status, detail string)) {
 	s.streamDirectStats = stats
-	s.trouble = trouble
+	s.health = health
 }
 
 func (s *Server) Routes() http.Handler {
@@ -44,19 +48,22 @@ func (s *Server) Routes() http.Handler {
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	if s.trouble != nil {
-		if err := s.trouble(); err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-				"service": "matching-engine",
-				"status":  "in trouble",
-				"error":   err.Error(),
-			})
-			return
-		}
+	status, detail := s.health()
+	if status != "ok" {
+		writeNotReady(w, status, detail)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{
 		"service": "matching-engine",
 		"status":  "ok",
+	})
+}
+
+func writeNotReady(w http.ResponseWriter, status, detail string) {
+	writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+		"service": "matching-engine",
+		"status":  status,
+		"detail":  detail,
 	})
 }
 
@@ -81,6 +88,10 @@ func (s *Server) handleStreamDirectStats(w http.ResponseWriter, r *http.Request)
 func (s *Server) handleBookInternal(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if status, detail := s.health(); status == Recovering {
+		writeNotReady(w, status, detail)
 		return
 	}
 	relativePath := strings.TrimPrefix(r.URL.Path, "/internal/books/")

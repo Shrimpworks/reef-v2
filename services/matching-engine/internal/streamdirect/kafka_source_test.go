@@ -382,6 +382,82 @@ func TestKafkaCommandSourceReplaysCompleteCommittedPrefixInBatches(t *testing.T)
 	}
 }
 
+// A long restart must not start over because Kafka was away for a moment, nor be cut off because there is a lot to read.
+// Only when nothing arrives any more is it given up.
+func TestReplayGoesOnAsLongAsCommandsArrive(t *testing.T) {
+	const limit = 150 * time.Millisecond
+	replay := func(t *testing.T, feed func(*mocks.PartitionConsumer)) (int, error) {
+		consumer := mocks.NewConsumer(t, mocks.NewTestConfig())
+		commands := consumer.ExpectConsumePartition("test-commands", 0, sarama.OffsetOldest)
+		source := &KafkaCommandSource{
+			config:        KafkaConfig{CommandTopic: "test-commands", CommandSubjectPrefix: "reef.cmd.v1", PartitionCount: 1, RecoveryTimeout: limit},
+			durableName:   "test-durable",
+			consumer:      consumer,
+			client:        &fakeReplayOffsetClient{latest: 6},
+			nextOffset:    6,
+			nextOffsetSet: true,
+		}
+		go feed(commands)
+		return source.ReplayCommitted(context.Background(), 1, func([]CommandDelivery) error { return nil })
+	}
+	command := func(offset int64) *sarama.ConsumerMessage {
+		return &sarama.ConsumerMessage{Topic: "test-commands", Offset: offset, Value: []byte(`{}`)}
+	}
+
+	replayed, err := replay(t, func(commands *mocks.PartitionConsumer) {
+		for offset := range int64(6) {
+			time.Sleep(limit / 3) // twice the limit in all
+			commands.YieldError(errors.New("broker away"))
+			commands.YieldMessage(command(offset))
+		}
+	})
+	if err != nil || replayed != 6 {
+		t.Fatalf("want all 6 commands, got %d, %v", replayed, err)
+	}
+
+	replayed, err = replay(t, func(commands *mocks.PartitionConsumer) {
+		commands.YieldMessage(command(0))
+		commands.YieldError(errors.New("broker away"))
+	})
+	if err == nil || replayed != 1 || !strings.Contains(err.Error(), "offset 1 of 6") || !strings.Contains(err.Error(), "broker away") {
+		t.Fatalf("want the place and the last error, got %d, %v", replayed, err)
+	}
+}
+
+// While Kafka is away the engine does not know whether the lane is still its own. Reading back what is committed harms
+// nobody, and an engine that was replaced cannot publish; so only a lane that is lost for good ends the replay.
+func TestReplayGoesOnWhileOwnershipIsUnclear(t *testing.T) {
+	replay := func(lease *KafkaOwnershipLease) (int, error) {
+		consumer := mocks.NewConsumer(t, mocks.NewTestConfig())
+		commands := consumer.ExpectConsumePartition("test-commands", 0, sarama.OffsetOldest)
+		for offset := range int64(3) {
+			commands.YieldMessage(&sarama.ConsumerMessage{Topic: "test-commands", Offset: offset, Value: []byte(`{}`)})
+		}
+		source := &KafkaCommandSource{
+			config:        KafkaConfig{CommandTopic: "test-commands", CommandSubjectPrefix: "reef.cmd.v1", PartitionCount: 1},
+			consumer:      consumer,
+			client:        &fakeReplayOffsetClient{latest: 3},
+			nextOffset:    3,
+			nextOffsetSet: true,
+			ownership:     lease,
+		}
+		return source.ReplayCommitted(context.Background(), 1, func([]CommandDelivery) error {
+			lease.mu.Lock() // the lane was the engine's own when the replay began
+			defer lease.mu.Unlock()
+			lease.owned = nil
+			return nil
+		})
+	}
+	unclear := &KafkaOwnershipLease{done: make(chan struct{}), owned: map[int32]bool{0: true}}
+	if replayed, err := replay(unclear); err != nil || replayed != 3 {
+		t.Fatalf("want all 3 commands, got %d, %v", replayed, err)
+	}
+	lost := &KafkaOwnershipLease{done: make(chan struct{}), owned: map[int32]bool{0: true}, terminal: errors.New("replaced")}
+	if replayed, err := replay(lost); err == nil || replayed != 0 || !strings.Contains(err.Error(), "replaced") {
+		t.Fatalf("want it to stop, got %d, %v", replayed, err)
+	}
+}
+
 func TestKafkaCommandSourceReplayFailsClosedOnTruncatedHistory(t *testing.T) {
 	source := &KafkaCommandSource{
 		config:        KafkaConfig{CommandTopic: "test-commands", PartitionCount: 1},

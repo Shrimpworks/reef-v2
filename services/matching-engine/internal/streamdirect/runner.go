@@ -65,15 +65,30 @@ func (e *fatalStartupError) Unwrap() error { return e.cause }
 
 type kafkaRunnerLane struct {
 	partition int
-	source    *KafkaCommandSource
+	source    committedLog
 	processor *Processor
 }
 
-func StartRunner(parent context.Context, service *app.Service, config RuntimeConfig) (*Runner, error) {
+type committedLog interface {
+	CommittedCommandReplayer
+	committedCommands() int64
+}
+
+// Recovery tells how far the engine is with rebuilding its books from the log.
+type Recovery struct{ done, total atomic.Int64 }
+
+func (r *Recovery) String() string {
+	return fmt.Sprintf("%d of %d commands read back", r.done.Load(), r.total.Load())
+}
+
+// StartRunner comes back once the books are rebuilt and the lanes run. Until then, recovery tells how far it is.
+func StartRunner(parent context.Context, service *app.Service, config RuntimeConfig, recovery *Recovery) (*Runner, error) {
 	if len(config.Partitions) == 0 {
 		return nil, fmt.Errorf("matching-engine direct stream requires at least one partition")
 	}
-	return startRunnerWithRetry(parent, service, config, startKafkaRunner)
+	return startRunnerWithRetry(parent, service, config, func(parent context.Context, service *app.Service, config RuntimeConfig) (*Runner, error) {
+		return startKafkaRunner(parent, service, config, recovery)
+	})
 }
 
 func startRunnerWithRetry(parent context.Context, service *app.Service, config RuntimeConfig, start func(context.Context, *app.Service, RuntimeConfig) (*Runner, error)) (*Runner, error) {
@@ -107,7 +122,7 @@ func startRunnerWithRetry(parent context.Context, service *app.Service, config R
 	}
 }
 
-func startKafkaRunner(parent context.Context, service *app.Service, config RuntimeConfig) (*Runner, error) {
+func startKafkaRunner(parent context.Context, service *app.Service, config RuntimeConfig, recovery *Recovery) (*Runner, error) {
 	kafkaConfig := KafkaConfig{
 		BootstrapServers:     config.KafkaBootstrap,
 		CommandTopic:         config.CommandStream,
@@ -118,6 +133,7 @@ func startKafkaRunner(parent context.Context, service *app.Service, config Runti
 		OwnershipGroup:       config.OwnershipGroup,
 		PartitionCount:       config.PartitionCount,
 		FetchTimeout:         config.FetchTimeout,
+		RecoveryTimeout:      config.RecoveryTimeout,
 	}
 	if err := EnsureKafkaTopic(kafkaConfig, config.CommandStream); err != nil {
 		return nil, err
@@ -192,36 +208,57 @@ func startKafkaRunner(parent context.Context, service *app.Service, config Runti
 		})
 	}
 
-	recoveryTimeout := config.RecoveryTimeout
-	if recoveryTimeout <= 0 {
-		recoveryTimeout = 15 * time.Minute
+	started := time.Now()
+	if err := restoreLanes(ctx, lanes, recovery); err != nil {
+		cancel()
+		runner.close()
+		return nil, &fatalStartupError{cause: fmt.Errorf("matching-engine recovery failed: %w", err)}
 	}
-	recoveryCtx, stopRecovery := context.WithTimeout(parent, recoveryTimeout)
-	defer stopRecovery()
-	for _, lane := range lanes {
-		replayed, err := lane.processor.RestoreCommitted(recoveryCtx, lane.source)
-		if err != nil {
-			cancel()
-			runner.close()
-			return nil, &fatalStartupError{cause: fmt.Errorf("matching-engine recovery failed: %w", err)}
-		}
-		if replayed > 0 {
-			log.Printf("matching-engine direct kafka partition=%d restored commands=%d", lane.partition, replayed)
-		}
-	}
-	restoredSnapshot := service.Snapshot()
-	log.Printf(
-		"matching-engine direct kafka recovery complete partitions=%v books=%d orders=%d checksum=%s",
-		config.Partitions,
-		restoredSnapshot.Metadata.BookCount,
-		restoredSnapshot.Metadata.OrderCount,
-		restoredSnapshot.Checksum,
-	)
+	books, orders := service.Size()
+	log.Printf("matching-engine direct kafka recovery complete partitions=%v books=%d orders=%d seconds=%.1f; %s",
+		config.Partitions, books, orders, time.Since(started).Seconds(), recovery)
 
 	for _, lane := range lanes {
 		runner.startLane(ctx, lane.partition, lane.processor)
 	}
 	return runner, nil
+}
+
+// restoreLanes rebuilds all lanes side by side, as they will run. The first that fails stops the others.
+func restoreLanes(parent context.Context, lanes []kafkaRunnerLane, recovery *Recovery) error {
+	ctx, stop := context.WithCancelCause(parent)
+	defer stop(nil)
+	for _, lane := range lanes {
+		recovery.total.Add(lane.source.committedCommands())
+	}
+	var wg sync.WaitGroup
+	for _, lane := range lanes {
+		wg.Go(func() {
+			replayed, err := lane.processor.RestoreCommitted(ctx, countedReplay{lane.source, &recovery.done})
+			if err != nil {
+				stop(err)
+			} else if replayed > 0 {
+				log.Printf("matching-engine direct kafka partition=%d restored commands=%d", lane.partition, replayed)
+			}
+		})
+	}
+	wg.Wait()
+	return context.Cause(ctx)
+}
+
+type countedReplay struct {
+	CommittedCommandReplayer
+	done *atomic.Int64
+}
+
+func (r countedReplay) ReplayCommitted(ctx context.Context, batchSize int, apply func([]CommandDelivery) error) (int, error) {
+	return r.CommittedCommandReplayer.ReplayCommitted(ctx, batchSize, func(deliveries []CommandDelivery) error {
+		if err := apply(deliveries); err != nil {
+			return err
+		}
+		r.done.Add(int64(len(deliveries)))
+		return nil
+	})
 }
 
 func wrapEventBatchPublisherWithLocalFaultHooks(publisher EventBatchPublisher, config RuntimeConfig) EventBatchPublisher {
@@ -270,7 +307,7 @@ func (r *Runner) Stop() {
 
 func (r *Runner) Snapshots() []Snapshot {
 	if r == nil {
-		return nil
+		return []Snapshot{}
 	}
 	out := make([]Snapshot, 0, len(r.processors))
 	for _, processor := range r.processors {
