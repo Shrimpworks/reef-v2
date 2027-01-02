@@ -48,6 +48,21 @@ the log does.
 `GET /readyz` answers 503 when something this process needs is missing, or when one of its background
 loops has errors or has stopped. `GET /health` only says that the process is up.
 
+Where things are, under `src/main/kotlin/com/reef/platform`:
+
+| To change | Look in |
+|---|---|
+| Which address does what | `api/PlatformHttpServer.kt`, the table of both web servers |
+| How an order gets into the log | `api/StreamAckIntake.kt`, `StreamCommandIntake.kt`, `KafkaStreamCommandTransport.kt` |
+| When intake says "too busy" | `api/StreamIntakePressure.kt` |
+| The risk checks | `api/OrderGuardrails.kt` |
+| The venue's own pages, and signing in | `api/AdminGateway.kt`, `AdminSessionAuth.kt` |
+| How the engine's results get into Postgres | `api/VenueEventBatchMaterializer.kt`, `infrastructure/persistence/PostgresVenueEventBatches.kt` |
+| How results become order views | `infrastructure/persistence/PostgresCommandProjection.kt` |
+
+`domain` uses no other package, `infrastructure` uses `domain`, `application` uses both, and `api` uses all.
+`PackageBoundaryTest` fails when that changes.
+
 Current persistence caveat:
 
 - durable mode uses explicit domain-schema table names instead of relying on JDBC `currentSchema`
