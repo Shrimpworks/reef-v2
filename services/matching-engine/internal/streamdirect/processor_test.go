@@ -987,12 +987,12 @@ func TestProcessorRedeliveredSubmitAfterCrashIsRejectedNotReexecuted(t *testing.
 }
 
 // TestScenario2_RedeliveryAfterPublishSucceedsButOffsetCommitIsLostIsDedupedNotReexecuted
-// covers WORK_PLAN.md crash/restart scenario 2: "matching engine publishes
+// covers crash scenario 2: "matching engine publishes
 // VenueEventBatch then exits before command offset commit." The batch published
 // successfully (durable event-batch handoff complete) but the process exits before
 // the delivery ack (offset commit) lands, so the broker redelivers the same command.
 // This is the same shape as TestProcessorRedeliveredSubmitAfterCrashIsRejectedNotReexecuted
-// above; this test names it explicitly to the WORK_PLAN scenario and additionally
+// above; this test names it after the crash scenario and additionally
 // asserts the redelivered attempt is still acked so the offset advances exactly once
 // even though the engine-level result differs (rejected) from the original (accepted).
 func TestScenario2_RedeliveryAfterPublishSucceedsButOffsetCommitIsLostIsDedupedNotReexecuted(t *testing.T) {
@@ -1051,7 +1051,7 @@ func TestScenario2_RedeliveryAfterPublishSucceedsButOffsetCommitIsLostIsDedupedN
 }
 
 // TestScenario3_MatchingEngineFailsBeforeEventBatchPublishLeavesCommandOffsetUncommitted
-// covers WORK_PLAN.md crash/restart scenario 3: "matching engine fails before
+// covers crash scenario 3: "matching engine fails before
 // event-batch publish, leaving command offset uncommitted." It proves the trivial
 // half by construction (no ack, no offset commit, so a nak'd/never-acked delivery
 // will be redelivered by the broker) and, more importantly, that the engine's book

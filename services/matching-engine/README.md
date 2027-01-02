@@ -66,7 +66,7 @@ API -> durable command stream/topic -> matching engine shard -> durable venue ev
 
 The implementation consumes `SubmitOrder`, `ModifyOrder`, and `CancelOrder` commands from assigned stream/topic partitions, processes them in ordered batches, publishes a `VenueEventBatch` JSON fact to the event stream/topic, then acknowledges or commits the command messages only after the event batch publish succeeds. Unsupported command types are terminated with durable failed outcomes. Postgres materialization is handled by the platform materializer profile, not by the matching-engine hot path.
 
-Hot book ownership is shard-local. The command router must send all submit/cancel/modify commands for a `runId + venueSessionId + instrumentId` book key to the same durable partition and matching-engine shard owner. The book itself is in-memory Go state; recovery is planned as snapshot plus durable command/event replay with checksum verification. See [`../../docs/HOT_BOOK_SHARDING_PLAN.md`](../../docs/HOT_BOOK_SHARDING_PLAN.md).
+Hot book ownership is shard-local. The command router must send all submit/cancel/modify commands for a `runId + venueSessionId + instrumentId` book key to the same durable partition and matching-engine shard owner. The book itself is in-memory Go state; recovery is planned as snapshot plus durable command/event replay with checksum verification.
 
 ## Repeated commands
 
@@ -124,12 +124,13 @@ replay coverage before upgrade; binary rollback needs a compatible old
 checkpoint plus replay, not a V4 snapshot. This replay-policy change cannot
 repair canonical outcomes already published under the old policy; qualify a
 new run/source-generation boundary before relying on changed historical
-outcomes. See [fix evidence](../../docs/evidence/terminal-retention-replay-fix/README.md).
+outcomes.
 
 Run the engine-only sustained load harness:
 
 ```bash
-make bench-matching-engine-load
+cd services/matching-engine
+go run ./cmd/matching-engine-load
 ```
 
 The default harness run targets `10k` attempted commands/sec for `30s` against one in-process engine instance, one worker, one instrument, and the `alternating-cross` scenario. It writes artifacts under `reports/matching-engine-load/<run-id>/`:
@@ -142,22 +143,22 @@ Useful variants:
 
 ```bash
 # Explicit 10k/sec gate for a one-minute hot-book crossing run.
-make bench-matching-engine-load ARGS="--rate 10000 --duration 60s --scenario alternating-cross --workers 1 --instruments 1 --min-processed-rate 10000"
+go run ./cmd/matching-engine-load --rate 10000 --duration 60s --scenario alternating-cross --workers 1 --instruments 1 --min-processed-rate 10000
 
 # Stress resting-book growth and price-time insertion behavior.
-make bench-matching-engine-load ARGS="--rate 10000 --duration 30s --scenario resting-book --workers 1 --instruments 1"
+go run ./cmd/matching-engine-load --rate 10000 --duration 30s --scenario resting-book --workers 1 --instruments 1
 
 # Exercise submit/modify/cancel lifecycle behavior. Keep workers=1 for deterministic command order.
-make bench-matching-engine-load ARGS="--rate 10000 --duration 30s --scenario lifecycle --workers 1 --instruments 1"
+go run ./cmd/matching-engine-load --rate 10000 --duration 30s --scenario lifecycle --workers 1 --instruments 1
 
 # Exercise cancel/modify direct unlinking after a deeper resting-book warmup.
-make bench-matching-engine-load ARGS="--rate 20000 --duration 30s --scenario deep-lifecycle --workers 1 --instruments 1"
+go run ./cmd/matching-engine-load --rate 20000 --duration 30s --scenario deep-lifecycle --workers 1 --instruments 1
 
 # Spread load across multiple books to estimate partitionable capacity.
-make bench-matching-engine-load ARGS="--rate 40000 --duration 30s --scenario alternating-cross --workers 4 --instruments 4"
+go run ./cmd/matching-engine-load --rate 40000 --duration 30s --scenario alternating-cross --workers 4 --instruments 4
 
 # Capture the first 1000 command outcomes for audit/debug inspection.
-make bench-matching-engine-load ARGS="--rate 10000 --duration 10s --record-results --max-recorded-results 1000"
+go run ./cmd/matching-engine-load --rate 10000 --duration 10s --record-results --max-recorded-results 1000
 ```
 
 Example request:
@@ -184,13 +185,6 @@ curl -X POST http://localhost:8081/orders/submit \
     "timeInForce":"DAY"
   }'
 ```
-
-Build guidance:
-
-- follow [`../../docs/steering/architecture.md`](../../docs/steering/architecture.md)
-- follow [`../../docs/steering/go.md`](../../docs/steering/go.md)
-- keep transport adapters thin and matching logic deterministic
-- track engine realism and hardening work in [`../../docs/MATCHING_ENGINE_HARDENING_RESEARCH.md`](../../docs/MATCHING_ENGINE_HARDENING_RESEARCH.md)
 
 ## IOC lifecycle and match identity V2
 

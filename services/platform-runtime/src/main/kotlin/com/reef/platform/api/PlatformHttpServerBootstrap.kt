@@ -20,14 +20,14 @@ import javax.sql.DataSource
 
 /**
  * Composition root for [PlatformHttpServer]'s default (non-test) dependency graph:
- * reads env config and wires up the admin auth/analytics/settlement Postgres
- * stores. Kept separate from request-handling code per docs/steering/kotlin.md.
+ * reads env config and wires up the admin auth/settlement Postgres
+ * stores. Kept separate from request-handling code.
  *
  * [postgresDataSourceFromEnv] dedupes the "env var triad -> DataSource" shape shared
  * by all four `default*()` functions below, but each site still resolves its own
  * fallback semantics explicitly (required vs. optional, RUNTIME_POSTGRES_* fallback
  * vs. none) rather than forcing one policy — those genuinely differ per store and
- * collapsing them silently would be the kind of drift the steering doc warns about.
+ * collapsing them silently would hide that.
  * The wider RUNTIME_DB_URL vs. RUNTIME_POSTGRES_JDBC_URL split, and the equivalent
  * duplication in ExternalApiBoundary.kt/CommandCaptureStore.kt, are not addressed
  * here — that's a larger cross-file follow-up, not part of this god-file split.

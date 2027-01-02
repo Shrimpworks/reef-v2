@@ -147,7 +147,7 @@ class StreamCommandIntakeTest {
     }
 
     /**
-     * WORK_PLAN.md crash/restart scenario 1: "API publishes then exits before boundary
+     * Crash scenario 1: "API publishes then exits before boundary
      * published-marker update." The intake row is reserved (published=false,
      * streamSequence=0), the durable broker ack for the publish arrives, but the
      * process exits before `markPublished`/`markPublishedByCommandId` records it. This

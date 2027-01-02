@@ -553,8 +553,7 @@ internal class AdminSessionAuth(
     }
 
     // Duplicated from PlatformHttpServer's own header/query/json-writer helpers rather
-    // than shared, since those stay generic HTTP utilities used well beyond admin auth;
-    // see docs/steering/kotlin.md API-layer guidance for the tradeoff.
+    // than shared, since those stay generic HTTP utilities used well beyond admin auth.
     private fun headerValue(exchange: HttpExchange, name: String): String {
         return headerValue(exchange.requestHeaders, name)
     }

@@ -343,8 +343,7 @@ func (p *Processor) ProcessOnce(ctx context.Context) (int, error) {
 		// mutations (order reservations, matches, cancels/modifies) that
 		// processing this batch made, so the book does not diverge from the
 		// canonical record and a redelivered retry reprocesses cleanly
-		// instead of being rejected as a duplicate (WORK_PLAN.md crash/
-		// restart scenario 3).
+		// instead of being rejected as a duplicate.
 		p.undo(rollback)
 		p.nakAll(ackable)
 		return len(deliveries), p.afterPublishFailure(err, len(deliveries))

@@ -382,8 +382,7 @@ async function proveProjectedReadApisOnce(outcome, partition, streamSequence) {
 }
 
 /**
- * Gate 5 (WORK_PLAN.md "Run short local durable gates before any long soak"):
- * "projection replay/idempotency applies no duplicate read-model rows."
+ * Gate 5: replaying a projection adds no duplicate rows to the views.
  *
  * The venue-event-batch projector (STREAM_ACK_PROJECTOR_ENABLED=true) is already
  * running continuously against this stack. This rewinds the live projection

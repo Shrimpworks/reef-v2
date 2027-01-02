@@ -10,10 +10,8 @@ import com.reef.platform.infrastructure.persistence.ProjectionStage
  * and the venue-event-batch materializer / market-data / order-lifecycle projector chain built on
  * top of it.
  *
- * See docs/WORK_PLAN.md "Active Now" item 1: "no-op publisher, stream-direct no-DB, JetStream
- * stream-ack, Kafka stream-ack, and materializer profiles must reject unsafe
- * settings before runs. Bounded in-memory intake retention is required for no-DB ceiling
- * profiles."
+ * Every profile refuses unsafe settings before it runs, and one without a database needs a limit
+ * on the intake it keeps in memory.
  *
  * This intentionally derives the "profile" from the existing, already-scattered env vars rather
  * than introducing a new profile-selector env var: [PlatformRuntimeProfileConfig.fromEnv] mirrors

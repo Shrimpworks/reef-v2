@@ -499,7 +499,7 @@ class VenueEventBatchMaterializerTest {
     }
 
     /**
-     * WORK_PLAN.md crash/restart scenario 4: "materializer commits compact canonical
+     * Crash scenario 4: "materializer commits compact canonical
      * rows then exits before event-batch offset commit." `materializerCommitsBatchBeforeAckingDelivery`
      * above already proves the ordering (canonical commit happens before ack/offset
      * commit); this test proves the other half - that when the process genuinely

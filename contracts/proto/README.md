@@ -18,7 +18,6 @@ Current usage model:
 
 - the `.proto` file is the canonical contract draft
 - the Kotlin runtime and Go matching engine both use generated protobuf sources
-- HTTP JSON remains as a compatibility/fallback transport with equivalent command metadata
 - generated Java sources are checked in under `services/platform-runtime/src/main/java/reef/contracts/orderexecution/v1/`
 - generated Go sources are checked in under `services/matching-engine/internal/transport/grpc/pb/contracts/proto/`
 - lifecycle mutation messages carry the target order's routing and ownership
@@ -28,7 +27,7 @@ Regenerate checked-in sources from the repository root:
 
 ```bash
 ./scripts/generate-proto.sh
-make check-proto-additive
+./scripts/check-proto-additive.sh
 ```
 
 Contract rules:
@@ -49,7 +48,7 @@ Contract rules:
 
 Compatibility guard:
 
-- `make check-proto-additive` compiles baseline and current descriptor sets,
+- `scripts/check-proto-additive.sh` compiles baseline and current descriptor sets,
   compares messages, fields, enums, services, and methods, and verifies that
   checked-in Go and Java generated sources exactly match the contract.
 - Generation is pinned to `protoc 33.2`, `protoc-gen-go v1.34.2`, and

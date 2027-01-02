@@ -50,7 +50,7 @@ import java.time.Instant
 /**
  * Owns settlement fact ingestion, repair/force-settle/ledger-reversal admin actions,
  * and the scenario-run query surface (facts/obligations/ledger/proof/score) that reads
- * projections off those facts. See docs/steering/kotlin.md API-layer guidance.
+ * projections off those facts.
  */
 internal class SettlementAdminGateway(
     private val settlementFactStore: SettlementFactStore?,

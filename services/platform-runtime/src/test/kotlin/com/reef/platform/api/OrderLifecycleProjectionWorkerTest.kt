@@ -300,7 +300,7 @@ class OrderLifecycleProjectionWorkerTest {
     }
 
     /**
-     * WORK_PLAN.md crash/restart scenario 5: "projector exits mid-batch and replays
+     * Crash scenario 5: "projector exits mid-batch and replays
      * idempotently." The projector's only durable state is the dirty-order marker set
      * and the derived `order_lifecycle_state` rows living in `RuntimePersistence` (not
      * in the `OrderLifecycleProjectionWorker` instance itself, which is just a thread

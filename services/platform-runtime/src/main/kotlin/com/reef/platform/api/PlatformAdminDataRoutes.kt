@@ -7,7 +7,7 @@ import com.reef.platform.infrastructure.diagnostics.HotPathMetrics
 import com.sun.net.httpserver.HttpExchange
 
 /**
- * Routes for the "admin/data" surface (see docs/steering/architecture.md):
+ * Routes for the "admin/data" surface:
  * operator-approved administration plus intraday/historical data access. Spans
  * health/readiness, risk guardrail admin, settlement fact ingestion (via SettlementAdminGateway),
  * and runtime diagnostics/stats — not a single bounded context, but one route

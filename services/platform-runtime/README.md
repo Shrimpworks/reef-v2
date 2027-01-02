@@ -135,17 +135,6 @@ When `EXTERNAL_API_IDEMPOTENCY_STORE=postgres`, the runtime reuses:
 
 The Postgres boundary stores create/read `boundary.api_idempotency_records` and `boundary.api_command_captures` by default.
 
-Current limitation:
-
-- local verification in the Codex sandbox may still need elevated execution because Gradle opens local coordination sockets
-- CI is configured to run the Kotlin test suite through the checked-in wrapper
-
-Build guidance:
-
-- follow [`docs/steering/architecture.md`](../../docs/steering/architecture.md)
-- follow [`docs/steering/kotlin.md`](../../docs/steering/kotlin.md)
-- start as a modular monolith with clear bounded contexts
-
 Order command authorization:
 
 - submit/cancel/modify require actor role permissions (`order.submit`, `order.cancel`, `order.modify`)
