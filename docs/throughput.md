@@ -139,6 +139,29 @@ within a pair). Again with both versions up at once and the load switching betwe
 The first pair had 8 turns of 20 seconds each on two full stacks; the second 6 turns of 15 seconds each on two
 intakes that share one stack. All inside the spread, so no change. Every order offered was accepted.
 
+**Squashing the migrations and no longer filling two columns** (2 January 2027; both versions up at once, 5 turns
+of 20 seconds each in mixed order):
+
+| | Accepted a second | Lowest to highest | Stored when sending stopped | Last result stored after | So stored a second |
+|---|---|---|---|---|---|
+| Before | 6,126 | 5,894 to 6,299 | 63% | 5.2 s | 4,831 |
+| After | 5,872 | 5,662 to 6,039 | 77% | 2.9 s | 5,101 |
+
+Results are stored faster: the slowest turn after stored more a second than the fastest before, and Postgres needs
+12 to 14% less processor time per order. On this machine intake pays for that, because both share the same four
+processors: it lets in 4% fewer while more is being stored. Two sets of 6 turns each showed the same 4 to 5%. With
+storing switched off, intake lets in as many as before (7,763 against 7,916, 4 turns each, inside the spread).
+
+**One table of routes for both web servers** (same day). Two intakes on one stack, storing switched off, 8 turns of
+15 seconds each in mixed order:
+
+| | Orders a second | Lowest to highest | Slowest 1% | Processor time per order |
+|---|---|---|---|---|
+| Before | 7,514 | 7,008 to 7,853 | 90 ms | 162 µs, intake |
+| After | 7,583 | 7,315 to 7,949 | 86 ms | 158 µs |
+
+Inside the spread, so no change. Every order offered in these runs was accepted.
+
 These are for comparing two versions on one machine. They are not a claim about capacity.
 
 ## Order views
@@ -161,9 +184,9 @@ everything shares the same four processors.
 
 What changed, both in the database:
 
-- **The state of an order** (0080). The fills and events of a whole batch were added up again for every
+- **The state of an order** (`runtime_project_order_lifecycle_state`). The fills and events of a whole batch were added up again for every
   order in it. The orders stayed locked meanwhile, so whoever wanted to add results for them waited.
-- **Taking the next batch** (0081) when views and results share one database. Every waiting result was
+- **Taking the next batch** (`runtime_project_canonical_command_outcomes`) when views and results share one database. Every waiting result was
   read to take the first few, so it got slower the further the views were behind: with 120,000 waiting,
   a batch of 500 took about 410 ms. It now takes 130 ms, as it does with 3,000 waiting.
 
