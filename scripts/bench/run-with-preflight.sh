@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Run a benchmark command only after scripts/bench/preflight.mjs passed, and stamp the result next to its output.
-#   scripts/bench/run-with-preflight.sh <class a|c> <launcher materializer|nodb|none> -- <command...>
+#   scripts/bench/run-with-preflight.sh <class c> <launcher materializer|nodb|none> -- <command...>
 # BENCH_PREFLIGHT=skip: documented escape hatch. Prints a loud banner before AND after the run and stamps
 # 'PREFLIGHT SKIPPED' (preflight.json + PREFLIGHT_SKIPPED.txt) so the numbers are never mistaken for valid.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-cls="${1:?class a|c required}"
+cls="${1:?class c required}"
 launcher="${2:?launcher materializer|nodb|none required}"
 shift 2
 [ "${1:-}" = "--" ] && shift

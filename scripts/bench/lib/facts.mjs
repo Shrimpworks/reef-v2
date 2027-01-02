@@ -93,14 +93,3 @@ export function gatherComposeConfig(run, files, cwd, env) {
     return { ok: false, reason: "unparseable docker compose config output" };
   }
 }
-
-export function gatherTools(run, goModText) {
-  const goRequired = /^go\s+(\S+)/m.exec(goModText ?? "")?.[1] ?? null;
-  const go = run("go", ["version"]);
-  const java = run("java", ["-version"]);
-  return {
-    goRequired,
-    go: go.status === 0 ? (/go(\d+\.\d+(?:\.\d+)?)/.exec(go.stdout)?.[1] ?? go.stdout.trim()) : null,
-    java: java.status === 0 || java.stderr ? (/version "(\d+(?:\.\d+)*)/.exec(java.stderr + java.stdout)?.[1] ?? null) : null,
-  };
-}

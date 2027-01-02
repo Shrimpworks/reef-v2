@@ -2,7 +2,6 @@
 import { readFileSync } from "node:fs";
 
 const ENFORCE = new Set(["required", "if-set", "advisory"]);
-const COMPARE = new Set(["max", "min"]);
 const list = (value) => value.split(",").map((part) => part.trim()).filter(Boolean);
 
 export function parseProfile(text, source = "<profile>") {
@@ -36,7 +35,7 @@ export function parseProfile(text, source = "<profile>") {
         conflicts.push(body.replace(/^-\s*/, "").trim());
         return;
       }
-      if ((match = /^(why|default|enforce|compare|forced-by|defaulted-by):\s*(.*)$/.exec(body))) {
+      if ((match = /^(why|default|enforce|forced-by|defaulted-by):\s*(.*)$/.exec(body))) {
         pending[match[1]] = match[2].trim();
       }
       return;
@@ -51,7 +50,6 @@ export function parseProfile(text, source = "<profile>") {
       if (!pending[field]) throw new Error(`${where}: ${key} is missing a '# ${field}:' comment`);
     }
     if (!ENFORCE.has(pending.enforce)) throw new Error(`${where}: ${key} has bad enforce '${pending.enforce}'`);
-    if (pending.compare && !COMPARE.has(pending.compare)) throw new Error(`${where}: ${key} has bad compare '${pending.compare}'`);
     if (entries.some((entry) => entry.key === key)) throw new Error(`${where}: duplicate key ${key}`);
     entries.push({
       key,
@@ -59,7 +57,6 @@ export function parseProfile(text, source = "<profile>") {
       why: pending.why,
       default: pending.default,
       enforce: pending.enforce,
-      compare: pending.compare ?? null,
       forcedBy: list(pending["forced-by"] ?? ""),
       defaultedBy: list(pending["defaulted-by"] ?? ""),
       family: entryFamily(key),

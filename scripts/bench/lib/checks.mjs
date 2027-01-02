@@ -15,7 +15,7 @@ function severity(entry) {
 }
 
 // ---- env family ---------------------------------------------------------------------------
-// resolved: { KEY: { value, source } }  composeDef: { KEY: default } (class C: the compose defaults)
+// resolved: { KEY: { value, source } }  composeDef: { KEY: compose default }
 // launcher: "materializer" | "nodb" | "none" (the script that will run; none = compose / DO host / manual)
 export function checkEnvEntry(entry, resolved, composeDef, launcher) {
   const user = resolved[entry.key];
@@ -48,18 +48,6 @@ export function checkEnvEntry(entry, resolved, composeDef, launcher) {
 
 function judge(entry, id, title, actualRaw, source, bad) {
   const actual = actualRaw === "" ? "(empty)" : actualRaw;
-  const compare = entry.compare;
-  if (compare) {
-    const a = num(actualRaw);
-    const e = num(entry.value);
-    if (!Number.isFinite(a)) return result(id, bad, title, entry.value, actual, `${entry.why} (not a number)`, { source });
-    if (a === e) return result(id, PASS, title, entry.value, actual, entry.why, { source });
-    const loosened = compare === "max" ? a > e : a < e;
-    if (loosened) {
-      return result(id, FAIL, title, `${compare === "max" ? "<=" : ">="} ${entry.value}`, actual, `${entry.why} Loosened versus the CI value: results are not comparable with CI.`, { source });
-    }
-    return result(id, WARN, title, entry.value, actual, `tighter than CI (${entry.why})`, { source });
-  }
   if (String(actual).trim() === entry.value) return result(id, PASS, title, entry.value, actual, entry.why, { source });
   return result(id, bad, title, entry.value, actual, entry.why, { source });
 }
@@ -106,7 +94,7 @@ export function checkRunningStacks(docker, containers, { allow = false, selfProj
   const out = [];
   out.push(result("docker:stacks", reef.length === 0 ? PASS : allow ? WARN : FAIL, "other Reef stacks", "none running",
     reef.length === 0 ? "none" : reef.map((c) => c.name).join(", "),
-    "Quiet-host rule (PERFORMANCE_LEARNINGS Core Learning 3): fixed container names/ports collide and a second stack steals CPU. make dev-down first." + (allow ? " (downgraded by BENCH_ALLOW_RUNNING_STACK=1)" : "")));
+    "Quiet-host rule (docs/throughput.md): fixed container names/ports collide and a second stack steals CPU. Stop it first." + (allow ? " (downgraded by BENCH_ALLOW_RUNNING_STACK=1)" : "")));
   if (other.length > 0) {
     out.push(result("docker:noise", WARN, "non-Reef containers", "none", other.map((c) => c.name).join(", "), "Other running containers add CPU/memory noise to wall-clock rates."));
   }
@@ -116,9 +104,9 @@ export function checkRunningStacks(docker, containers, { allow = false, selfProj
 export function checkGit(git, { target = "local" } = {}) {
   if (!git?.available) return [result("git:tree", SKIPPED, "git tree", "clean tracked tree", "(git unavailable)", "Cannot record or verify the source revision.")];
   const dirty = git.dirtyTracked.length;
-  if (target === "droplet") {
-    return [result("git:tree", dirty === 0 ? PASS : FAIL, "tracked tree clean (droplet run)", "0 modified tracked files", String(dirty),
-      "Dedicated-host harnesses ship the tree: droplet-chain-run.sh and do-benchmark-host.sh sync both refuse a dirty tracked tree and ship `git archive HEAD`. The run must be traceable to one commit.")];
+  if (target === "dedicated") {
+    return [result("git:tree", dirty === 0 ? PASS : FAIL, "tracked tree clean (dedicated host)", "0 modified tracked files", String(dirty),
+      "A number worth quoting belongs to one commit, so nothing may be changed on top of it.")];
   }
   return [result("git:tree", dirty === 0 ? PASS : WARN, "tracked tree clean", "0 modified tracked files", String(dirty),
     "A local run on a dirty tree is not reproducible from the stamped git sha.")];
@@ -129,10 +117,10 @@ export function checkHostClass(host, cls) {
   const linux = host.platform === "linux";
   if (cls === "c") {
     const officialShape = linux && host.cpus >= 16;
-    return [result("host:class-c", officialShape ? PASS : WARN, "host vs official c-16 gate", "Linux, >= 16 vCPU (DigitalOcean c-16 via do-gate.mjs)",
+    return [result("host:class-c", officialShape ? PASS : WARN, "host", "Linux, >= 16 vCPU",
       `${host.platform}/${host.arch}, ${host.cpus} CPU, ${cpuModel || "unknown CPU"}`,
-      officialShape ? "Shape matches c-16; the OFFICIAL number still only comes from do-gate.mjs." :
-        "DIAGNOSTIC ONLY, DO NOT QUOTE: laptop numbers overstate target hardware 2-2.7x. The official 10k gate is the DigitalOcean c-16 run (make do-materializer-10k-gate).",
+      officialShape ? "The same shape as the host v1's 10k a second was measured on." :
+        "DIAGNOSTIC ONLY, DO NOT QUOTE: v1 measured its 10k a second on 16 vCPU under Linux; its laptop numbers were 2-2.7x too high.",
       { diagnosticOnly: !officialShape })];
   }
   return [];
@@ -161,27 +149,6 @@ export function checkTopics(entries, topics, { eventTopicPattern = /_EVENTS$/, c
         : result(id, severity(entry), `${topic.name} ${config}`, entry.value, actual, `${entry.why} Fix: kafka-configs.sh --bootstrap-server localhost:9092 --alter --entity-type topics --entity-name ${topic.name} --add-config ${config}=${entry.value}`));
     }
   }
-  return out;
-}
-
-// ---- Class A tooling -----------------------------------------------------------------------------------------
-const semver = (text) => (/(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(text) ?? []).slice(1, 4).map((n) => Number(n ?? 0));
-export function compareVersion(a, b) {
-  const x = Array.isArray(a) ? a : semver(a);
-  const y = Array.isArray(b) ? b : semver(b);
-  for (let i = 0; i < 3; i += 1) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
-  return 0;
-}
-
-export function checkTools(tools) {
-  const out = [];
-  if (!tools.go) out.push(result("tool:go", FAIL, "go", `>= ${tools.goRequired ?? "go.mod version"}`, "(not installed)", "The matching-engine guardrail needs the Go toolchain from services/matching-engine/go.mod."));
-  else if (tools.goRequired && compareVersion(tools.go, tools.goRequired) < 0) out.push(result("tool:go", FAIL, "go", `>= ${tools.goRequired}`, tools.go, "Older Go than go.mod (CI uses the go.mod version)."));
-  else out.push(result("tool:go", PASS, "go", `>= ${tools.goRequired ?? "?"}`, tools.go, "toolchain present"));
-  if (!tools.java) out.push(result("tool:java", FAIL, "java", ">= 21", "(not installed)", "The platform-runtime guardrail runs through Gradle on a JDK."));
-  else if (compareVersion(tools.java, "21") < 0) out.push(result("tool:java", FAIL, "java", ">= 21", tools.java, "CI uses JDK 21."));
-  else out.push(result("tool:java", compareVersion(tools.java, "22") >= 0 ? WARN : PASS, "java", "21 (CI)", tools.java,
-    compareVersion(tools.java, "22") >= 0 ? "newer than the CI JDK 21; ns/op may differ slightly from CI" : "matches CI"));
   return out;
 }
 

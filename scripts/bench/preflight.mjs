@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Benchmark configuration preflight. Usage:
-//   node scripts/bench/preflight.mjs --class a|c [--env-file X]... [--json] [--launcher materializer|nodb|none]
-//        [--target local|droplet]
+//   node scripts/bench/preflight.mjs --class c [--env-file X]... [--json] [--launcher materializer|nodb|none]
+//        [--target local|dedicated]
 //        [--stamp-dir DIR] [--facts facts.json]
 // Exit codes: 0 pass, 1 configuration FAIL, 2 could not check. BENCH_PREFLIGHT=skip prints a banner,
 // stamps "PREFLIGHT SKIPPED" and exits 0 so the run can proceed while being marked invalid.
@@ -12,12 +12,11 @@ import { parseArgs } from "node:util";
 import { loadProfile } from "./lib/profile.mjs";
 import { composeDefaults, resolveEnv } from "./lib/env.mjs";
 import * as checks from "./lib/checks.mjs";
-import { defaultRun, gatherComposeConfig, gatherDocker, gatherGit, gatherHost, gatherTools, gatherTopics } from "./lib/facts.mjs";
+import { defaultRun, gatherComposeConfig, gatherDocker, gatherGit, gatherHost, gatherTopics } from "./lib/facts.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 export const PROFILE_FILES = {
-  a: "class-a-ci-guardrails.env",
   c: "class-c-ingestion-10k.env",
 };
 export const SKIP_BANNER = [
@@ -34,7 +33,6 @@ export function runChecks({ cls, profile, resolved, facts, launcher, target, pro
   const envEntries = profile.entries.filter((e) => e.family === "env");
   for (const e of envEntries) results.push(checks.checkEnvEntry(e, resolved, composeDef, launcher));
   if (cls === "c") results.push(...checks.checkMessageCap(resolved, composeDef, launcher, { compressionByLauncher: { nodb: "none" } }));
-  if (cls === "a") results.push(...checks.checkTools(facts.tools));
   if (cls === "c") {
     results.push(...checks.checkDockerVm(facts.docker));
     results.push(...checks.checkRunningStacks(facts.docker, facts.docker?.containers ?? [], { allow: processEnv.BENCH_ALLOW_RUNNING_STACK === "1" }));
@@ -112,12 +110,12 @@ async function main() {
   });
   const cls = values.class;
   if (values.help || !PROFILE_FILES[cls]) {
-    console.error("usage: node scripts/bench/preflight.mjs --class a|c [--env-file X] [--json] [--launcher materializer|nodb|none] [--target local|droplet] [--stamp-dir D]");
+    console.error("usage: node scripts/bench/preflight.mjs --class c [--env-file X] [--json] [--launcher materializer|nodb|none] [--target local|dedicated] [--stamp-dir D]");
     process.exit(values.help ? 0 : 2);
   }
   const launcher = values.launcher ?? "none";
   if (!["materializer", "nodb", "none"].includes(launcher)) throw new Error(`bad --launcher ${launcher}`);
-  if (!["local", "droplet"].includes(values.target)) throw new Error(`bad --target ${values.target}`);
+  if (!["local", "dedicated"].includes(values.target)) throw new Error(`bad --target ${values.target}`);
 
   const profile = loadProfile(join(here, "profiles", PROFILE_FILES[cls]));
   const stampDir = values["stamp-dir"] ? resolve(values["stamp-dir"]) : null;
@@ -146,7 +144,6 @@ async function main() {
     host: injected?.host ?? gatherHost(),
     docker,
     topics: injected ? (injected.topics ?? null) : (docker.available ? gatherTopics(run, docker.containers) : null),
-    tools: injected?.tools ?? (cls === "a" ? gatherTools(run, readFileSync(join(root, "services/matching-engine/go.mod"), "utf8")) : null),
   };
 
   const composeFiles = (processEnv.REEF_COMPOSE_FILES ?? "compose.base.yml,compose.local.yml").split(",").map((s) => s.trim()).filter(Boolean);

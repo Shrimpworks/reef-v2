@@ -23,10 +23,10 @@ const goodDocker = { available: true, ncpu: 10, memBytes: 15.6 * 1024 ** 3, serv
 const goodGit = { available: true, sha: "abc123", branch: "master", dirtyTracked: [] };
 const laptop = { platform: "darwin", arch: "arm64", cpus: 10, cpuModel: "Apple M1 Max", memGiB: 32 };
 const droplet = { platform: "linux", arch: "x64", cpus: 16, cpuModel: "Intel(R) Xeon(R) Platinum 8168", memGiB: 32 };
-const goodFacts = { git: goodGit, host: laptop, docker: goodDocker, topics: null, tools: { go: "1.27.2", goRequired: "1.26.9", java: "21.0.5" } };
+const goodFacts = { git: goodGit, host: laptop, docker: goodDocker, topics: null };
 
 // ---- profiles --------------------------------------------------------------------------------------
-test("both profiles parse and every key documents why, default and enforce", () => {
+test("the profile parses and every key documents why, default and enforce", () => {
   for (const [cls, profile] of Object.entries(profiles)) {
     assert.equal(profile.header.class, cls);
     assert.ok(profile.entries.length > 5, cls);
@@ -41,16 +41,6 @@ test("parser rejects a key without a why comment and bad enforce values", () => 
   assert.throws(() => parseProfile(`${head}# default: 1\n# enforce: required\nK=1\n`), /missing a '# why:'/);
   assert.throws(() => parseProfile(`${head}# why: w\n# default: 1\n# enforce: maybe\nK=1\n`), /bad enforce/);
   assert.throws(() => parseProfile(`${head}# why: w\n# default: 1\n# enforce: required\nK=1\n\n# why: w\n# default: 1\n# enforce: required\nK=2\n`), /duplicate key/);
-});
-
-test("class A profile values equal the CI script defaults (thresholds untouched)", () => {
-  const matching = read("scripts/ci/check-matching-bench.sh");
-  const runtime = read("scripts/ci/check-runtime-bench.sh");
-  for (const entry of profiles.a.entries.filter((e) => /^(BENCH_REGEX|LIMIT_|REEF_RUNTIME_)/.test(e.key))) {
-    const pattern = new RegExp(`\\$\\{${entry.key}:-([^}]*)\\}`);
-    const found = pattern.exec(matching)?.[1] ?? pattern.exec(runtime)?.[1];
-    assert.equal(found, entry.value, entry.key);
-  }
 });
 
 test("class C launcher annotations match the launcher scripts", () => {
@@ -136,26 +126,6 @@ test("message cap: 1 MiB without batch<=500+codec is a FAIL, 4 MiB passes, lz4 a
   assert.equal(r({ MATCHING_ENGINE_KAFKA_MAX_MESSAGE_BYTES: { value: "4194304" }, MATCHING_ENGINE_KAFKA_COMPRESSION_TYPE: { value: "none" } }), checks.PASS);
 });
 
-// ---- class A thresholds ----------------------------------------------------------------------------------------------------------
-test("class A: loosened thresholds FAIL, tighter warn, unset passes", () => {
-  const entry = profiles.a.entries.find((e) => e.key === "LIMIT_SUBMIT_NS");
-  const status = (value) => checks.checkEnvEntry(entry, value ? { LIMIT_SUBMIT_NS: { value, source: "x" } } : {}, {}, "none").status;
-  assert.equal(status("999999"), checks.FAIL);
-  assert.equal(status("4000"), checks.WARN);
-  assert.equal(status("5000"), checks.PASS);
-  assert.equal(status(null), checks.PASS);
-  const iter = profiles.a.entries.find((e) => e.key === "REEF_RUNTIME_PERF_ITERATIONS");
-  assert.equal(checks.checkEnvEntry(iter, { REEF_RUNTIME_PERF_ITERATIONS: { value: "10", source: "x" } }, {}, "none").status, checks.FAIL);
-});
-
-test("class A tools: missing or old toolchain fails, newer JDK warns", () => {
-  assert.equal(checks.checkTools({ go: null, java: "21.0.1", goRequired: "1.26.9" })[0].status, checks.FAIL);
-  assert.equal(checks.checkTools({ go: "1.25.0", java: "21", goRequired: "1.26.9" })[0].status, checks.FAIL);
-  assert.equal(checks.checkTools({ go: "1.26.9", java: "17.0.1", goRequired: "1.26.9" })[1].status, checks.FAIL);
-  assert.equal(checks.checkTools({ go: "1.27.2", java: "25.0.1", goRequired: "1.26.9" })[1].status, checks.WARN);
-  assert.equal(checks.checkTools({ go: "1.26.9", java: "21.0.5", goRequired: "1.26.9" })[1].status, checks.PASS);
-});
-
 // ---- host / docker / git / broker -------------------------------------------------------------------------------------------------------
 test("Docker VM sizing", () => {
   assert.equal(checks.checkDockerVm(goodDocker)[0].status, checks.PASS);
@@ -179,11 +149,11 @@ test("running Reef stacks fail unless explicitly allowed; non-Reef containers wa
   assert.equal(checks.checkRunningStacks(goodDocker, [])[0].status, checks.PASS);
 });
 
-test("dirty tracked tree fails droplet runs and only warns locally", () => {
+test("dirty tracked tree fails dedicated hosts and only warns locally", () => {
   const dirty = { available: true, sha: "x", branch: "b", dirtyTracked: [" M a.go"] };
-  assert.equal(checks.checkGit(dirty, { target: "droplet" })[0].status, checks.FAIL);
+  assert.equal(checks.checkGit(dirty, { target: "dedicated" })[0].status, checks.FAIL);
   assert.equal(checks.checkGit(dirty, { target: "local" })[0].status, checks.WARN);
-  assert.equal(checks.checkGit(goodGit, { target: "droplet" })[0].status, checks.PASS);
+  assert.equal(checks.checkGit(goodGit, { target: "dedicated" })[0].status, checks.PASS);
   assert.equal(checks.checkGit({ available: false }, {})[0].status, checks.SKIPPED);
 });
 
