@@ -39,7 +39,7 @@ class PostgresCanonicalSequencePrefixGuardIntegrationTest {
                     """.trimIndent()
                 )
                 conn.exec(
-                    Files.readString(Path.of("../../scripts/dev/db/migrations/runtime/0060_canonical_sequence_prefix_guard.sql"))
+                    Files.readString(Path.of("../../scripts/dev/db/migrations/runtime/functions/runtime_project_canonical_command_outcomes.sql"))
                         .replace("runtime.", "$schema.")
                 )
 

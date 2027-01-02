@@ -27,9 +27,9 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         val suffix = UUID.randomUUID().toString()
         val partition = uniquePartition(suffix, 13)
         val sequence = uniqueSequence(suffix) * 10 + 1
-        materializeTestSubmit(persistence, dataSource, suffix, "first", partition, sequence)
+        materializeTestSubmit(persistence, suffix, "first", partition, sequence)
         assertFailsWith<Exception> {
-            materializeTestSubmit(persistence, dataSource, suffix, "conflict", partition, sequence)
+            materializeTestSubmit(persistence, suffix, "conflict", partition, sequence)
         }
         assertNotNull(persistence.canonicalCommandOutcome("submit-cmd-$suffix-first"))
         assertEquals(null, persistence.canonicalCommandOutcome("submit-cmd-$suffix-conflict"))
@@ -92,7 +92,6 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         val sequence = uniqueSequence(suffix)
         val batch = submitVenueEventBatch(suffix, sequence)
 
-        insertCommandPayload(dataSource, "submit-cmd-$suffix", submitCommandPayload(suffix))
         assertEquals(1, persistence.materializeVenueEventBatch(batch))
         assertEquals(1, persistence.projectCanonicalCommandOutcomes(projectionName, 10, listOf(batch.partition)))
         assertEquals(0, persistence.projectCanonicalCommandOutcomes(projectionName, 10, listOf(batch.partition)))
@@ -109,9 +108,9 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         assertEquals(1, events.size)
         assertEquals("OrderAccepted", events.first().eventType)
         assertEquals("venue-event-batch-projector", events.first().producer)
-        assertEquals("trace-$suffix", events.first().traceId)
-        assertEquals("cause-$suffix", events.first().causationId)
-        assertEquals("corr-$suffix", events.first().correlationId)
+        assertEquals("submit-cmd-$suffix", events.first().traceId)
+        assertEquals("submit-cmd-$suffix", events.first().causationId)
+        assertEquals("submit-cmd-$suffix", events.first().correlationId)
         val order = persistence.acceptedOrder("submit-order-$suffix")
         assertNotNull(order)
         assertEquals("AAPL", order.instrumentId)
@@ -141,13 +140,11 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         val first = submitVenueEventBatch("$suffix-first", uniqueSequence("$suffix-first"))
         val second = submitVenueEventBatch("$suffix-second", uniqueSequence("$suffix-second"))
 
-        insertCommandPayload(dataSource, first.outcomes.single().commandId, submitCommandPayload("$suffix-first"))
         assertEquals(1, persistence.materializeVenueEventBatch(first))
         assertEquals(1, persistence.projectCanonicalCommandOutcomes(projectionName, 10, listOf(first.partition)))
         assertEquals(1, persistence.projectOrderLifecycleState(10))
         assertEquals(1, countRows(dataSource, "runtime.market_data_snapshot_dirty", "AAPL", "instrument_id"))
 
-        insertCommandPayload(dataSource, second.outcomes.single().commandId, submitCommandPayload("$suffix-second"))
         assertEquals(1, persistence.materializeVenueEventBatch(second))
         assertEquals(1, persistence.projectCanonicalCommandOutcomes(projectionName, 10, listOf(second.partition)))
         val pendingOrder = second.outcomes.single().orderId
@@ -255,7 +252,6 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         val projectionName = "runtime-normalized-venue-fills-$suffix"
         val batch = fillingVenueEventBatch(suffix)
 
-        insertCommandPayload(dataSource, "match-cmd-$suffix", submitCommandPayload(suffix).replace("submit-cmd-$suffix", "match-cmd-$suffix"))
         assertEquals(1, persistence.materializeVenueEventBatch(batch))
         assertEquals(1, persistence.projectCanonicalCommandOutcomes(projectionName, 10, listOf(batch.partition)))
         assertEquals(1, countRows(dataSource, "runtime.projection_batch_claims", projectionName))
@@ -325,9 +321,9 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         val advisoryKey = suffix.hashCode().toLong() * 31L + 17L
         val executor = Executors.newSingleThreadExecutor()
 
-        materializeTestSubmit(persistence, dataSource, suffix, "a1", partitionA, sequenceBase + 1)
-        materializeTestSubmit(persistence, dataSource, suffix, "b1", partitionB, sequenceBase + 3)
-        materializeTestSubmit(persistence, dataSource, suffix, "b2", partitionB, sequenceBase + 4)
+        materializeTestSubmit(persistence, suffix, "a1", partitionA, sequenceBase + 1)
+        materializeTestSubmit(persistence, suffix, "b1", partitionB, sequenceBase + 3)
+        materializeTestSubmit(persistence, suffix, "b2", partitionB, sequenceBase + 4)
 
         dataSource.connection.use { conn ->
             conn.createStatement().use { statement ->
@@ -375,7 +371,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
 
                     // This row becomes eligible after the claim. The old same-store wrapper
                     // reselected and substituted a2 for b2 because both batches had size 3.
-                    materializeTestSubmit(persistence, dataSource, suffix, "a2", partitionA, sequenceBase + 2)
+                    materializeTestSubmit(persistence, suffix, "a2", partitionA, sequenceBase + 2)
 
                     blocker.prepareStatement("SELECT pg_advisory_unlock(?)").use { ps ->
                         ps.setLong(1, advisoryKey)
@@ -415,7 +411,6 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         val projectionName = "runtime-same-store-horizon-$suffix"
         val batch = submitVenueEventBatch(suffix, uniqueSequence(suffix))
 
-        insertCommandPayload(dataSource, "submit-cmd-$suffix", submitCommandPayload(suffix))
         assertEquals(1, persistence.materializeVenueEventBatch(batch))
         assertEquals(1, persistence.projectCanonicalCommandOutcomes(projectionName, 10, listOf(batch.partition)))
 
@@ -448,7 +443,6 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         val projectionName = "runtime-same-store-duplicate-$suffix"
         val batch = submitVenueEventBatch(suffix, uniqueSequence(suffix))
 
-        insertCommandPayload(dataSource, "submit-cmd-$suffix", submitCommandPayload(suffix))
         assertEquals(1, persistence.materializeVenueEventBatch(batch))
         assertEquals(1, persistence.projectCanonicalCommandOutcomes(projectionName, 10, listOf(batch.partition)))
 
@@ -491,7 +485,6 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         )
         val projectionName = "runtime-ambiguous-commit-$suffix"
 
-        insertCommandPayload(dataSource, "submit-cmd-$suffix", submitCommandPayload(suffix))
 
         // The first commit applied the batch; the retry reads the completed claim and
         // returns zero so the outer worker cannot count the same work twice.
@@ -525,7 +518,6 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         val suffix = UUID.randomUUID().toString()
         val projectionName = "runtime-expired-retry-$suffix"
 
-        insertCommandPayload(dataSource, "submit-cmd-$suffix", submitCommandPayload(suffix))
         val batch = submitVenueEventBatch(suffix, uniqueSequence(suffix))
         assertEquals(1, persistence.materializeVenueEventBatch(batch))
 
@@ -562,8 +554,8 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         val sequenceBase = uniqueSequence(suffix) * 10
         val executor = Executors.newSingleThreadExecutor()
 
-        materializeTestSubmit(advancingPersistence, dataSource, suffix, "a", partition, sequenceBase + 1)
-        materializeTestSubmit(advancingPersistence, dataSource, suffix, "b", partition, sequenceBase + 2)
+        materializeTestSubmit(advancingPersistence, suffix, "a", partition, sequenceBase + 1)
+        materializeTestSubmit(advancingPersistence, suffix, "b", partition, sequenceBase + 2)
 
         try {
             val pausedResult = executor.submit<Throwable?> {
@@ -642,6 +634,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
                     resultPayloadJson = """
                         {
                           "accepted":{"eventId":"match-event-$suffix","engineOrderId":"match-engine-order-$suffix","occurredAt":"2026-07-04T18:02:00Z"},
+                          "acceptedOrder":${acceptedOrder("match-order-$suffix", suffix)},
                           "executions":[{"eventId":"exec-evt-$suffix","executionId":"exec-$suffix","orderId":"match-order-$suffix","instrumentId":"AAPL","quantityUnits":"100","executionPrice":"150250000000","currency":"USD","occurredAt":"2026-07-04T18:02:00Z","liquidityRole":"MAKER"}],
                           "trades":[{"eventId":"trade-evt-$suffix","tradeId":"trade-$suffix","executionId":"exec-$suffix","buyOrderId":"match-order-$suffix","sellOrderId":"resting-order-$suffix","instrumentId":"AAPL","quantityUnits":"100","price":"150250000000","currency":"USD","occurredAt":"2026-07-04T18:02:00Z"}]
                         }
@@ -651,32 +644,14 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         )
     }
 
-    private fun insertCommandPayload(dataSource: javax.sql.DataSource, commandId: String, payloadJson: String) {
-        dataSource.connection.use { conn ->
-            conn.prepareStatement(
-                """
-                INSERT INTO command_log.command_payloads(command_id, payload_json)
-                VALUES (?, ?::jsonb)
-                ON CONFLICT (command_id) DO UPDATE SET payload_json = EXCLUDED.payload_json
-                """.trimIndent()
-            ).use { ps ->
-                ps.setString(1, commandId)
-                ps.setString(2, payloadJson)
-                ps.executeUpdate()
-            }
-        }
-    }
-
     private fun materializeTestSubmit(
         persistence: PostgresRuntimePersistence,
-        dataSource: DataSource,
         suffix: String,
         label: String,
         partition: Int,
         sequence: Long
     ) {
         val labeledSuffix = "$suffix-$label"
-        insertCommandPayload(dataSource, "submit-cmd-$labeledSuffix", submitCommandPayload(labeledSuffix))
         assertEquals(
             1,
             persistence.materializeVenueEventBatch(
@@ -874,28 +849,20 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         }
     }
 
-    private fun submitCommandPayload(suffix: String): String {
-        return """
-            {
-              "commandId":"submit-cmd-$suffix",
-              "traceId":"trace-$suffix",
-              "causationId":"cause-$suffix",
-              "correlationId":"corr-$suffix",
-              "actorId":"actor-$suffix",
-              "occurredAt":"2026-07-04T18:01:00Z",
-              "orderId":"submit-order-$suffix",
-              "instrumentId":"AAPL",
-              "participantId":"participant-$suffix",
-              "accountId":"account-$suffix",
-              "side":"BUY",
-              "orderType":"LIMIT",
-              "quantityUnits":"100",
-              "limitPrice":"150250000000",
-              "currency":"USD",
-              "timeInForce":"DAY"
-            }
-        """.trimIndent()
-    }
+    private fun acceptedOrder(orderId: String, suffix: String) = """
+        {
+          "orderId":"$orderId",
+          "instrumentId":"AAPL",
+          "participantId":"participant-$suffix",
+          "accountId":"account-$suffix",
+          "side":"BUY",
+          "orderType":"LIMIT",
+          "quantityUnits":"100",
+          "limitPrice":"150250000000",
+          "currency":"USD",
+          "timeInForce":"DAY"
+        }
+    """.trimIndent()
 
     private fun venueEventBatch(suffix: String): VenueEventBatchFact {
         return VenueEventBatchFact(
@@ -948,7 +915,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
                     instrumentId = "AAPL",
                     orderId = "submit-order-$suffix",
                     resultStatus = "accepted",
-                    resultPayloadJson = """{"accepted":{"eventId":"submit-event-$suffix","engineOrderId":"engine-order-$suffix","occurredAt":"2026-07-04T18:01:00Z"}}"""
+                    resultPayloadJson = """{"accepted":{"eventId":"submit-event-$suffix","engineOrderId":"engine-order-$suffix","occurredAt":"2026-07-04T18:01:00Z"},"acceptedOrder":${acceptedOrder("submit-order-$suffix", suffix)}}"""
                 )
             )
         )

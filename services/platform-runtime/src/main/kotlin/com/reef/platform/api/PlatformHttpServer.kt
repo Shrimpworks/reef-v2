@@ -343,12 +343,6 @@ class PlatformHttpServer(
     private val streamDrainBackpressureSamplerStarted = AtomicBoolean(false)
     private val streamCommandPublicationMarker: StreamCommandPublicationMarker? =
         streamCommandPublicationMarker(streamCommandIntakeStore, streamCommandMarkPublishedMode, runtimeRole)
-    init {
-        (commandCaptureStore as? CapturedCommandPayloadLookup)?.let { source ->
-            api.bindCapturedCommandPayloadLookup(source::capturedCommandPayloadJson)
-        }
-    }
-
     private val runtimeLoopStarter = RuntimeLoopStarter(
         api = api,
         runtimeRole = runtimeRole,

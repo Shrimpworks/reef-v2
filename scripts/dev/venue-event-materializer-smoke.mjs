@@ -762,33 +762,7 @@ async function runProjectionPsql(sql) {
 }
 
 async function runPsql(service, sql) {
-  const output = env("DEV_VENUE_EVENT_MATERIALIZER_PSQL_RUNNER", "compose") === "kubectl"
-    ? await runCapture("kubectl", [
-      ...kubectlContextArgs(),
-      "-n",
-      env("KUBE_NAMESPACE", "reef-local"),
-      "exec",
-      "-i",
-      `statefulset/${service}`,
-      "--",
-      "psql",
-      "-U",
-      env("DEV_VENUE_EVENT_MATERIALIZER_DB_USER", "reef"),
-      "-d",
-      env("DEV_VENUE_EVENT_MATERIALIZER_DB_NAME", "reef"),
-      "-At",
-      "-F",
-      "\t",
-      "-c",
-      sql,
-    ])
-    : await runCapture("docker", composePsqlArgs(service, sql));
-  return output;
-}
-
-function kubectlContextArgs() {
-  const context = env("KUBE_CONTEXT", "");
-  return context ? ["--context", context] : [];
+  return runCapture("docker", composePsqlArgs(service, sql));
 }
 
 async function getJson(url, headers = {}) {

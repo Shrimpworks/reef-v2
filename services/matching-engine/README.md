@@ -229,16 +229,5 @@ shard consistently before opening lanes; non-USD specifications require explicit
 catalog configuration. Snapshot metadata/checksum binds explicit catalog hash;
 restoration requires identical catalog even after books drain. No FX conversion.
 
-Deploy runtime migrations `0074` and `0075` after run-identity migration `0073` before cancellation producers.
-`0074` preserves exact cancellation and original matching arrays on command result,
-so retries cannot lose maker execution or acquire later order fills. Stream SQL and
-Kotlin projectors materialize cancellation into existing lifecycle events. Split
-projection stages preserve original response facts even when fill writes are deferred.
-`0075` defaults legacy reference quotes to USD and aborts if retained accepted orders
-contradict configured quote. Guard requires accepted result with matching order/engine
-identity; rejected stream audit rows do not block migration or restart. Provision
-authoritative non-USD reference values before
-retrying migration; never silently relabel historical facts. Old result rows retain
-legacy fallback; do not recompute historical outcomes into existing namespaces.
-`0079` makes order views follow results in log order. It does not repair views or
-stored results written before it: a database that holds wrong rows needs a reset.
+A cancel's result keeps the exact cancellation and the fills of its own command, so a retry cannot lose a fill or pick
+up those of later orders.

@@ -125,7 +125,7 @@ class PostgresVenueBatchOutcomeReuseIntegrationTest {
                             "UNIQUE(partition_id, stream_sequence))"
                     )
                     conn.exec(
-                        Files.readString(Path.of("../../scripts/dev/db/migrations/runtime/0078_store_repeated_command_outcomes.sql"))
+                        Files.readString(Path.of("../../scripts/dev/db/migrations/runtime/functions/runtime_materialize_venue_event_batch.sql"))
                             .replace("runtime.", "$schema.")
                     )
                     block(conn, schema)

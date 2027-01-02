@@ -74,10 +74,6 @@ class OrderApplicationService(
         }
     }
 
-    internal fun bindCapturedCommandPayloadLookup(lookup: (String) -> String?) {
-        runtimePersistence.bindCapturedCommandPayloadLookup(lookup)
-    }
-
     fun submitOrder(command: SubmitOrderCommand): SubmitOrderResult {
         return HotPathMetrics.time("runtime.submitOrder.total") {
             val outcome = coalesceByCommandId(command.commandId) {

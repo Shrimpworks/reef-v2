@@ -19,11 +19,7 @@ class InMemoryRuntimePersistenceTest {
     fun canonicalReplayPreservesScopedAcceptancesAndFills() = assertCanonicalRunOrderProjectionIsolation(InMemoryRuntimePersistence())
 
     @Test
-    fun canonicalCancelAndModifyReplayUsesCapturedRunScope() {
-        val payloads = mutableMapOf<String, String>()
-        val persistence = InMemoryRuntimePersistence(capturedCommandPayloadLookup = payloads::get)
-        assertCanonicalRunOrderLifecycleIsolation(persistence) { commandId, payload -> payloads[commandId] = payload }
-    }
+    fun cancelAndModifyReachTheOrderOfTheirRun() = assertCanonicalRunOrderLifecycleIsolation(InMemoryRuntimePersistence())
 
     @Test
     fun bulkReplayKeepsRunOrderHistory() = assertRunOrderHistoryIsolation(InMemoryRuntimePersistence(), bulk = true)

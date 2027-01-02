@@ -13,7 +13,7 @@ one trade through it, watch it under load, and kill a machine without losing any
 | `services/simulator/` | Traffic for tests and load runs, in Go |
 | `tests/blackbox/` | HTTP tests any intake must pass |
 | `tests/fastpath/` | The whole fast path with its real programs, which are killed on the way |
-| `scripts/` | v1's database migrations, load runs and benchmark checks |
+| `scripts/` | The [database](scripts/dev/db/migrations/README.md), load runs and benchmark checks |
 
 The fast path is HTTP, then Apache Kafka 4, then matching reading from Kafka. See
 [throughput](docs/throughput.md) for what it does and how to measure it.

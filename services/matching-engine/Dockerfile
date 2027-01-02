@@ -15,7 +15,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -
     && CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/http-healthcheck ./cmd/http-healthcheck
 
 FROM alpine:3.24 AS debug
-LABEL org.opencontainers.image.source="https://github.com/dills122/reef"
+LABEL org.opencontainers.image.source="https://github.com/Shrimpworks/reef-v2"
 LABEL org.opencontainers.image.description="Reef matching engine debug image"
 RUN apk add --no-cache ca-certificates curl drill iproute2 netcat-openbsd wget \
     && addgroup -S -g 10001 reef \
@@ -29,7 +29,7 @@ EXPOSE 8081 9081
 ENTRYPOINT ["/usr/local/bin/matching-engine"]
 
 FROM scratch
-LABEL org.opencontainers.image.source="https://github.com/dills122/reef"
+LABEL org.opencontainers.image.source="https://github.com/Shrimpworks/reef-v2"
 LABEL org.opencontainers.image.description="Reef matching engine"
 WORKDIR /app
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

@@ -24,10 +24,7 @@ import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
 
-/** Captured payload lookup binds canonical replay to command scope; absent payloads retain legacy scope. */
-class InMemoryRuntimePersistence(
-    private var capturedCommandPayloadLookup: (String) -> String? = { null }
-) : RuntimePersistence {
+class InMemoryRuntimePersistence : RuntimePersistence {
     private val lock = Any()
     private val databaseGeneration = java.util.UUID.randomUUID().toString()
     private val venueEventBatches = linkedMapOf<String, VenueEventBatchFact>()
@@ -56,12 +53,6 @@ class InMemoryRuntimePersistence(
         "1h" to Duration.ofHours(1)
     )
     private val intradayBarOrigin: Instant = Instant.parse("2000-01-01T00:00:00Z")
-
-    override fun bindCapturedCommandPayloadLookup(lookup: (String) -> String?) {
-        synchronized(lock) {
-            capturedCommandPayloadLookup = lookup
-        }
-    }
 
     override fun saveSubmitResult(commandId: String, result: SubmitOrderResult) {
         synchronized(lock) {
@@ -483,16 +474,15 @@ class InMemoryRuntimePersistence(
             .take(batchSize)
         if (outcomes.isEmpty()) return 0
         outcomes.forEach { outcome ->
-            val commandPayload = capturedCommandPayloadLookup(outcome.commandId) ?: "{}"
             if (projectionStage != ProjectionStage.Timeline) {
-                val projected = outcome.toPersistableSubmitOutcome(commandPayload, includeFills = includeFills)
-                saveSubmitResult(outcome.commandId, outcome.toPersistableSubmitOutcome(commandPayload, includeFills = true).result)
+                val projected = outcome.toPersistableSubmitOutcome(includeFills)
+                saveSubmitResult(outcome.commandId, outcome.toPersistableSubmitOutcome().result)
                 projected.acceptedOrder?.let { saveAcceptedOrder(it) }
                 saveExecutions(projected.result.executions)
                 saveTrades(projected.result.trades)
             }
             if (projectionStage != ProjectionStage.CommandStatus) {
-                saveEvents(outcome.toPersistableSubmitOutcome(commandPayload, includeFills = false).lifecycleEvents)
+                saveEvents(outcome.toPersistableSubmitOutcome(includeFills = false).lifecycleEvents)
             }
         }
         outcomes

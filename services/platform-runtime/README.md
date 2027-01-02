@@ -51,7 +51,7 @@ loops has errors or has stopped. `GET /health` only says that the process is up.
 Current persistence caveat:
 
 - durable mode uses explicit domain-schema table names instead of relying on JDBC `currentSchema`
-- the migrations in `scripts/dev/db/migrations` are the only definition of the tables; they are applied automatically by local dev startup/reset
+- the [migrations](../../scripts/dev/db/migrations/README.md) are the only definition of the tables and functions
 - the runtime creates no tables: at start it checks that the migrations have run, and stops if anything it needs is missing
 - the intended direction is split-ready domain schemas (`runtime`, `boundary`, `auth`, `admin`) with migration-owned tables and procedure-first critical write paths
 
@@ -113,7 +113,7 @@ An unknown value for one of the modes below stops the start.
 - `STREAM_ACK_INTAKE_STORE=postgres|inmemory` selects stream-ack idempotency/intake reservation storage. For no-DB long soaks with `inmemory`, keep `STREAM_ACK_INMEMORY_INTAKE_MAX_ENTRIES` positive to bound replay-window memory and use `STREAM_ACK_INMEMORY_INTAKE_SHARDS` to reduce monitor contention.
 - `STREAM_ACK_PUBLISHER=stream|log|noop` selects the stream-ack publisher override. `noop` is benchmark-only and must not be used for durable acceptance claims because the response no longer proves broker append.
 - `STREAM_ACK_MAX_ENGINE_LAG` (default `0`, off): when the engine is this many commands behind in any partition, new orders get 429 `STREAM_COMMAND_ENGINE_BACKPRESSURE` until it has caught up. `MATCHING_ENGINE_DIRECT_STREAM_DURABLE_PREFIX` must be the same here as in the engine.
-- `PLATFORM_RUNTIME_ROLE=materializer` consumes durable venue-event batches and persists compact canonical command outcomes. Submit outcome payloads carry the `acceptedOrder` projection fact, so no-DB direct-consume projection can rebuild order rows without enabling `command_log.command_payloads`.
+- `PLATFORM_RUNTIME_ROLE=materializer` consumes durable venue-event batches and persists compact canonical command outcomes. Submit outcome payloads carry the `acceptedOrder` projection fact, and the order views are built from it.
   A command that reached the engine twice has two results. The first keeps the command id. A later one is stored as
   `<command id>#<partition>:<stream sequence>`: in full if the engine accepted it, or as a record tied to no order if it
   was refused. Two different results for the same place in the stream still stop that batch.

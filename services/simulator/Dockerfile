@@ -11,7 +11,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/reef-load-tester ./cmd/load-tester
 
 FROM alpine:3.24 AS debug
-LABEL org.opencontainers.image.source="https://github.com/dills122/reef"
+LABEL org.opencontainers.image.source="https://github.com/Shrimpworks/reef-v2"
 LABEL org.opencontainers.image.description="Reef simulator load tester debug image"
 RUN apk add --no-cache ca-certificates curl drill iproute2 netcat-openbsd wget \
     && addgroup -S -g 10001 reef \
@@ -23,7 +23,7 @@ USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/reef-load-tester"]
 
 FROM scratch
-LABEL org.opencontainers.image.source="https://github.com/dills122/reef"
+LABEL org.opencontainers.image.source="https://github.com/Shrimpworks/reef-v2"
 LABEL org.opencontainers.image.description="Reef simulator load tester"
 WORKDIR /app
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

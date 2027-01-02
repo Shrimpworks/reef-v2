@@ -109,9 +109,6 @@ class PostgresRuntimePersistence(
     private val projectorDbRetryHorizonMs: Long =
         RuntimeEnv.long("STREAM_ACK_PROJECTOR_DB_RETRY_HORIZON_MS", 60_000L, min = 1L, lookup = envLookup)
 
-    @Volatile
-    private var commandPayloadSideTableAvailableCache: Boolean? = null
-
     private data class ProjectionCandidate(
         val partitionId: Int,
         val partitionSequence: Long,
@@ -123,7 +120,6 @@ class PostgresRuntimePersistence(
         val partitionId: Int,
         val partitionSequence: Long,
         val outcome: CanonicalCommandOutcome,
-        val commandPayloadJson: String = "{}",
         val partitionRow: Int = 0
     )
 
@@ -459,7 +455,6 @@ class PostgresRuntimePersistence(
         val candidates = HotPathMetrics.time("projector.venueEventBatch.canonicalRead") {
             val watermarks = projectionWatermarkMap(projectionName, ownedPartitions)
             val perPartitionLimit = ((effectiveBatchSize + ownedPartitions.size - 1) / ownedPartitions.size).coerceAtLeast(1)
-            val includeCommandPayload = commandPayloadSideTableAvailable()
             ownedPartitions
                 .flatMap { partitionId ->
                     contiguousCommandProjectionCandidates(
@@ -469,7 +464,6 @@ class PostgresRuntimePersistence(
                             partitionId = partitionId,
                             afterPartitionSequence = watermarks[partitionId] ?: 0L,
                             limit = perPartitionLimit,
-                            includeCommandPayload = includeCommandPayload,
                             eventStream = scopedEventStream
                         )
                     ).mapIndexed { index, candidate -> candidate.copy(partitionRow = index + 1) }
@@ -530,7 +524,7 @@ class PostgresRuntimePersistence(
 
             val payloadJson = HotPathMetrics.time("projector.venueEventBatch.transform") {
                 candidates.toJsonArray {
-                    it.outcome.toPersistableSubmitOutcome(it.commandPayloadJson, includeFills).toJsonObject()
+                    it.outcome.toPersistableSubmitOutcome(includeFills).toJsonObject()
                 }
             }
             HotPathMetrics.time("projector.venueEventBatch.projectionSql") {
@@ -803,23 +797,9 @@ class PostgresRuntimePersistence(
         partitionId: Int,
         afterPartitionSequence: Long,
         limit: Int,
-        includeCommandPayload: Boolean,
         eventStream: String = ""
     ): List<CommandProjectionCandidate> {
         canonicalConnection().use { conn ->
-            val payloadSelect = if (includeCommandPayload) {
-                "COALESCE(payloads.payload_json::TEXT, '{}') AS command_payload"
-            } else {
-                "'{}' AS command_payload"
-            }
-            val payloadJoin = if (includeCommandPayload) {
-                """
-                LEFT JOIN command_log.command_payloads payloads
-                  ON payloads.command_id = canonical.command_id
-                """.trimIndent()
-            } else {
-                ""
-            }
             conn.prepareStatement(
                 """
                 SELECT
@@ -837,10 +817,8 @@ class PostgresRuntimePersistence(
                   canonical.order_id,
                   canonical.result_status,
                   canonical.reject_code,
-                  canonical.result_payload::TEXT AS result_payload,
-                  $payloadSelect
+                  canonical.result_payload::TEXT AS result_payload
                 FROM ${names.canonicalCommandOutcomes} canonical
-                $payloadJoin
                 WHERE canonical.partition_id = ?
                   AND canonical.stream_sequence > ?
                   AND canonical.command_type IN ('SubmitOrder', 'ModifyOrder', 'CancelOrder')
@@ -878,8 +856,7 @@ class PostgresRuntimePersistence(
                             CommandProjectionCandidate(
                                 partitionId = outcome.partition,
                                 partitionSequence = outcome.streamSequence,
-                                outcome = outcome,
-                                commandPayloadJson = rs.getString("command_payload")
+                                outcome = outcome
                             )
                         )
                     }
@@ -925,23 +902,6 @@ class PostgresRuntimePersistence(
 
     private fun encodedPartitionBase(partitionId: Int): Long {
         return partitionId.toLong() shl StreamSequencePartitionShift
-    }
-
-    private fun commandPayloadSideTableAvailable(): Boolean {
-        commandPayloadSideTableAvailableCache?.let { return it }
-        synchronized(this) {
-            commandPayloadSideTableAvailableCache?.let { return it }
-            val available = canonicalConnection().use { conn ->
-                conn.prepareStatement("SELECT to_regclass('command_log.command_payloads') IS NOT NULL").use { ps ->
-                    ps.executeQuery().use { rs ->
-                        rs.next()
-                        rs.getBoolean(1)
-                    }
-                }
-            }
-            commandPayloadSideTableAvailableCache = available
-            return available
-        }
     }
 
     private fun persistSubmitOutcomePayloads(

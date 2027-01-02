@@ -6,7 +6,7 @@ import { composeArgs } from "./compose-utils.mjs";
 
 const execFileAsync = promisify(execFile);
 
-export const defaultDiagnosticSchemas = ["runtime", "boundary", "command_log"];
+export const defaultDiagnosticSchemas = ["runtime", "boundary"];
 
 export function diagnosticCapabilityFlags({ checkpointerRows, ioRows, pgStatStatementsRows }) {
   return {

@@ -9,67 +9,70 @@ import { composeArgs } from "../lib/compose-utils.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../../..");
 const defaultMigrationsRoot = path.join(repoRoot, "scripts/dev/db/migrations");
-const domainOrder = [
-  "runtime",
-  "auth",
-  "admin",
-  "boundary",
-  "command_log",
-  "orchestration",
-  "settlement",
-  "analytics",
-  "stock_data",
-];
+const domainOrder = ["runtime", "auth", "admin", "boundary"];
 
+/**
+ * Every migration, in the order they are applied: first the numbered files of each domain, each once; then the
+ * functions, one file each, applied again whenever the file has changed.
+ */
 export async function discoverMigrations(migrationsRoot = defaultMigrationsRoot) {
-  const migrations = [];
+  const numbered = [];
+  const functions = [];
   for (const domain of domainOrder) {
-    const domainDir = path.join(migrationsRoot, domain);
-    let entries;
-    try {
-      entries = await readdir(domainDir, { withFileTypes: true });
-    } catch (error) {
-      if (error?.code === "ENOENT") continue;
-      throw error;
+    for (const filename of await sqlFiles(path.join(migrationsRoot, domain))) {
+      if (!/^\d{4}_/.test(filename)) throw new Error(`no number: ${domain}/${filename}`);
+      numbered.push(await readMigration(migrationsRoot, domain, filename));
     }
-    const files = entries
-      .filter((entry) => entry.isFile() && /^\d{4}_.+\.sql$/.test(entry.name))
-      .map((entry) => entry.name)
-      .sort();
-
-    for (const filename of files) {
-      const filePath = path.join(domainDir, filename);
-      const sql = await readFile(filePath, "utf8");
-      migrations.push({
-        domain,
-        filename,
-        id: `${domain}/${filename}`,
-        path: filePath,
-        checksum: sha256(sql),
-        sql,
-      });
+    for (const filename of await sqlFiles(path.join(migrationsRoot, domain, "functions"))) {
+      functions.push({ ...(await readMigration(migrationsRoot, domain, `functions/${filename}`)), repeatable: true });
     }
   }
-  return migrations;
+  return [...numbered, ...functions];
 }
 
-export function validateMigrationOrder(migrations) {
-  const seen = new Set();
-  for (const migration of migrations) {
-    if (seen.has(migration.id)) {
-      throw new Error(`duplicate migration id: ${migration.id}`);
-    }
-    seen.add(migration.id);
+async function sqlFiles(directory) {
+  try {
+    return (await readdir(directory)).filter((name) => name.endsWith(".sql")).sort();
+  } catch (error) {
+    if (error?.code === "ENOENT") return [];
+    throw error;
   }
+}
 
-  for (const domain of domainOrder) {
-    const domainMigrations = migrations.filter((migration) => migration.domain === domain);
-    const filenames = domainMigrations.map((migration) => migration.filename);
-    const sorted = [...filenames].sort();
-    if (filenames.join("\n") !== sorted.join("\n")) {
-      throw new Error(`migration files are not sorted for domain ${domain}`);
-    }
+async function readMigration(migrationsRoot, domain, filename) {
+  const sql = await readFile(path.join(migrationsRoot, domain, filename), "utf8");
+  return { domain, filename, id: `${domain}/${filename}`, checksum: sha256(sql), sql };
+}
+
+/** Two people who add a migration at the same time pick the same number. Git sees no conflict, so this has to. */
+export function validateMigrationOrder(migrations) {
+  const numbers = new Map();
+  for (const { id, domain, filename, repeatable } of migrations) {
+    if (repeatable) continue;
+    const number = `${domain}/${filename.slice(0, 4)}`;
+    if (numbers.has(number)) throw new Error(`two migrations have one number: ${numbers.get(number)} and ${id}`);
+    numbers.set(number, id);
   }
+}
+
+/** What to do with each migration, given the checksums of those the database has had. */
+export function planMigrations(migrations, applied) {
+  const known = new Set(migrations.map((migration) => migration.id));
+  const unknown = [...applied.keys()].filter((id) => !known.has(id) && !id.includes("/functions/"));
+  if (unknown.length > 0) {
+    throw new Error(
+      `the database has had migrations that are not in this folder, such as ${unknown[0]}. It was made by another ` +
+        "version. Development databases can be made anew: docker compose -f compose.base.yml -f compose.local.yml down -v",
+    );
+  }
+  return migrations.map((migration) => {
+    const checksum = applied.get(migration.id);
+    if (checksum === migration.checksum) return { migration, action: "skip" };
+    if (checksum && !migration.repeatable) {
+      throw new Error(`${migration.id} was changed after it was applied; add a new migration instead`);
+    }
+    return { migration, action: checksum ? "apply again" : "apply" };
+  });
 }
 
 export function buildApplySql(migration) {
@@ -78,15 +81,10 @@ BEGIN;
 ${migration.sql.trim()}
 
 INSERT INTO public.reef_schema_migrations(migration_id, domain_name, filename, checksum_sha256)
-VALUES (${sqlString(migration.id)}, ${sqlString(migration.domain)}, ${sqlString(migration.filename)}, ${sqlString(migration.checksum)});
+VALUES (${sqlString(migration.id)}, ${sqlString(migration.domain)}, ${sqlString(migration.filename)}, ${sqlString(migration.checksum)})
+ON CONFLICT (migration_id) DO UPDATE SET checksum_sha256 = EXCLUDED.checksum_sha256, applied_at = now();
 COMMIT;
 `.trim();
-}
-
-export function migrationsForTarget(target, migrations) {
-  if (!target.domains) return migrations;
-  const domains = new Set(target.domains);
-  return migrations.filter((migration) => domains.has(migration.domain));
 }
 
 async function main() {
@@ -109,11 +107,9 @@ async function main() {
 }
 
 async function applyMigrationsToTarget(target, migrations) {
-  const targetMigrations = migrationsForTarget(target, migrations);
-  if (target.label !== "primary") {
-    console.log(`migrating ${target.label} database (${target.service})`);
-  }
-  await runPsql(
+  const name = target.label === "primary" ? "" : `${target.label}:`;
+  if (name) console.log(`migrating ${target.label} database (${target.service})`);
+  const rows = await runPsql(
     `
 CREATE TABLE IF NOT EXISTS public.reef_schema_migrations (
   migration_id TEXT PRIMARY KEY,
@@ -122,31 +118,15 @@ CREATE TABLE IF NOT EXISTS public.reef_schema_migrations (
   checksum_sha256 TEXT NOT NULL,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+SELECT migration_id || ' ' || checksum_sha256 FROM public.reef_schema_migrations;
 `,
-    { target },
+    { target, capture: true },
   );
+  const applied = new Map(rows.split("\n").filter(Boolean).map((row) => row.trim().split(" ")));
 
-  for (const migration of targetMigrations) {
-    const displayId = target.label === "primary" ? migration.id : `${target.label}:${migration.id}`;
-    const existingChecksum = (
-      await runPsql(
-        `SELECT COALESCE((SELECT checksum_sha256 FROM public.reef_schema_migrations WHERE migration_id = ${sqlString(migration.id)}), '');`,
-        { capture: true, target },
-      )
-    ).trim();
-
-    if (existingChecksum) {
-      if (existingChecksum !== migration.checksum) {
-        throw new Error(
-          `checksum mismatch for ${displayId}: applied=${existingChecksum} current=${migration.checksum}`,
-        );
-      }
-      console.log(`skip ${displayId}`);
-      continue;
-    }
-
-    console.log(`apply ${displayId}`);
-    await runPsql(buildApplySql(migration), { target });
+  for (const { migration, action } of planMigrations(migrations, applied)) {
+    console.log(`${action} ${name}${migration.id}`);
+    if (action !== "skip") await runPsql(buildApplySql(migration), { target });
   }
 }
 
@@ -157,7 +137,6 @@ function migrationTargets() {
       service: env("REEF_POSTGRES_SERVICE", "postgres"),
       user: env("REEF_POSTGRES_USER", "reef"),
       dbName: env("REEF_POSTGRES_DB", "reef"),
-      domains: ["runtime", "auth", "admin", "boundary", "command_log", "orchestration", "settlement", "analytics"],
     },
   ];
   if (env("REEF_PROJECTION_POSTGRES_MIGRATIONS", "1") !== "0") {
@@ -166,7 +145,6 @@ function migrationTargets() {
       service: env("REEF_PROJECTION_POSTGRES_SERVICE", "projection-postgres"),
       user: env("REEF_PROJECTION_POSTGRES_USER", env("REEF_POSTGRES_USER", "reef")),
       dbName: env("REEF_PROJECTION_POSTGRES_DB", env("REEF_POSTGRES_DB", "reef")),
-      domains: ["runtime", "auth", "admin", "boundary", "command_log", "orchestration", "analytics"],
     });
   }
   if (env("REEF_BOUNDARY_POSTGRES_MIGRATIONS", "1") !== "0") {
@@ -175,7 +153,6 @@ function migrationTargets() {
       service: env("REEF_BOUNDARY_POSTGRES_SERVICE", "boundary-postgres"),
       user: env("REEF_BOUNDARY_POSTGRES_USER", env("REEF_POSTGRES_USER", "reef")),
       dbName: env("REEF_BOUNDARY_POSTGRES_DB", env("REEF_POSTGRES_DB", "reef")),
-      domains: ["runtime", "auth", "admin", "boundary", "command_log", "orchestration", "analytics"],
     });
   }
   return targets;
@@ -189,82 +166,25 @@ function sqlString(value) {
   return `'${String(value).replaceAll("'", "''")}'`;
 }
 
-function runPsql(sql, options = {}) {
-  const { capture = false, target = migrationTargets()[0] } = options;
-  const { cmd, args } = psqlCommand(target);
-  const captureOutput = capture || env("REEF_MIGRATION_RUNNER", "compose") === "kubectl";
-
+function runPsql(sql, { capture = false, target }) {
+  const args = composeArgs(["exec", "-T", target.service, "psql", "-U", target.user, "-d", target.dbName]);
+  args.push("-v", "ON_ERROR_STOP=1", "-X", "-q", "-t", "-A");
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, {
-      cwd: repoRoot,
-      stdio: ["pipe", captureOutput ? "pipe" : "inherit", captureOutput ? "pipe" : "inherit"],
-      env: process.env,
-    });
+    const child = spawn("docker", args, { cwd: repoRoot, stdio: ["pipe", capture ? "pipe" : "inherit", "inherit"] });
     let stdout = "";
-    let stderr = "";
-    if (captureOutput) {
-      child.stdout.on("data", (chunk) => {
-        stdout += chunk;
-      });
-      child.stderr.on("data", (chunk) => {
-        stderr += chunk;
-      });
-    }
+    child.stdout?.on("data", (chunk) => {
+      stdout += chunk;
+    });
     child.stdin.on("error", (error) => {
-      if (error?.code !== "EPIPE") {
-        reject(error);
-      }
+      if (error?.code !== "EPIPE") reject(error);
     });
     child.on("error", reject);
     child.on("close", (code) => {
-      if (code === 0) {
-        resolve(capture ? stdout : "");
-        return;
-      }
-      const tail = stderr ? `: ${stderr.trim()}` : "";
-      reject(new Error(`${cmd} ${args.join(" ")} failed with code ${code}${tail}`));
+      if (code === 0) resolve(stdout);
+      else reject(new Error(`docker ${args.join(" ")} failed with code ${code}`));
     });
     child.stdin.end(sql);
   });
-}
-
-function psqlCommand(target) {
-  const psqlArgs = [
-    "psql",
-    "-U",
-    target.user,
-    "-d",
-    target.dbName,
-    "-v",
-    "ON_ERROR_STOP=1",
-    "-X",
-    "-q",
-    "-t",
-    "-A",
-  ];
-
-  if (env("REEF_MIGRATION_RUNNER", "compose") === "kubectl") {
-    const args = [];
-    const context = env("KUBE_CONTEXT", "");
-    if (context) {
-      args.push("--context", context);
-    }
-    args.push(
-      "-n",
-      env("KUBE_NAMESPACE", "reef-local"),
-      "exec",
-      "-i",
-      `statefulset/${target.service}`,
-      "--",
-      ...psqlArgs,
-    );
-    return { cmd: "kubectl", args };
-  }
-
-  return {
-    cmd: "docker",
-    args: composeArgs(["exec", "-T", target.service, ...psqlArgs]),
-  };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

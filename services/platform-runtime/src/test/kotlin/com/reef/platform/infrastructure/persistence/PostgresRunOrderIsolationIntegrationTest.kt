@@ -73,26 +73,7 @@ class PostgresRunOrderIsolationIntegrationTest {
         )
         try {
         val persistence = resultsAndViewsApart(source)
-        val capturedIds = mutableListOf<String>()
-        try {
-            assertCanonicalRunOrderLifecycleIsolation(persistence) { commandId, payload ->
-                source.connection.use { connection ->
-                    connection.prepareStatement("INSERT INTO command_log.command_payloads (command_id, payload_json) VALUES (?, ?::jsonb)").use { statement ->
-                        statement.setString(1, commandId)
-                        statement.setString(2, payload)
-                        statement.executeUpdate()
-                    }
-                }
-                capturedIds += commandId
-            }
-        } finally {
-            source.connection.use { connection ->
-                connection.prepareStatement("DELETE FROM command_log.command_payloads WHERE command_id = ?").use { statement ->
-                    capturedIds.forEach { statement.setString(1, it); statement.addBatch() }
-                    statement.executeBatch()
-                }
-            }
-        }
+        assertCanonicalRunOrderLifecycleIsolation(persistence)
         } finally {
             (source as? AutoCloseable)?.close()
         }

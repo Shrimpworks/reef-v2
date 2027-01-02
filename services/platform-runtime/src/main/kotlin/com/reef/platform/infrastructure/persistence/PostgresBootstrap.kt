@@ -35,9 +35,7 @@ object PostgresSchemaRequirements {
         val runtimeEvents = PostgresSchemaObject.parse(names.runtimeEvents)
         val runtimeEventPayloads = PostgresSchemaObject.parse(names.runtimeEventPayloads)
         val canonicalVenueEventBatches = PostgresSchemaObject.parse(names.canonicalVenueEventBatches)
-        val canonicalVenueEventBatchesArchive = PostgresSchemaObject.parse(names.canonicalVenueEventBatchesArchive)
         val canonicalCommandOutcomes = PostgresSchemaObject.parse(names.canonicalCommandOutcomes)
-        val canonicalCommandOutcomesArchive = PostgresSchemaObject.parse(names.canonicalCommandOutcomesArchive)
         val projectionWatermarks = PostgresSchemaObject.parse(names.projectionWatermarks)
         val projectionBatchClaims = PostgresSchemaObject.parse(names.projectionBatchClaims)
         val projectionBatchClaimFrontiers = PostgresSchemaObject.parse(names.projectionBatchClaimFrontiers)
@@ -46,9 +44,7 @@ object PostgresSchemaRequirements {
         val orders = PostgresSchemaObject.parse(names.orders)
         val executions = PostgresSchemaObject.parse(names.executions)
         val trades = PostgresSchemaObject.parse(names.trades)
-        val tradesArchive = PostgresSchemaObject.parse(names.tradesArchive)
         val submitResults = PostgresSchemaObject.parse(names.submitResults)
-        val runtimeEventsArchive = PostgresSchemaObject.parse(names.runtimeEventsArchive)
         return PostgresSchemaRequirement(
             tables = listOf(
                 names.referenceInstruments,
@@ -57,16 +53,12 @@ object PostgresSchemaRequirements {
                 names.orders,
                 names.executions,
                 names.trades,
-                names.tradesArchive,
                 names.runtimeEvents,
                 names.runtimeEventPayloads,
-                names.runtimeEventsArchive,
                 names.runtimeTraceSequences,
                 names.submitResults,
                 names.canonicalVenueEventBatches,
-                names.canonicalVenueEventBatchesArchive,
                 names.canonicalCommandOutcomes,
-                names.canonicalCommandOutcomesArchive,
                 names.projectionWatermarks,
                 names.projectionBatchClaims,
                 names.projectionBatchClaimFrontiers,
@@ -79,7 +71,6 @@ object PostgresSchemaRequirements {
             ).map(PostgresSchemaObject::parse),
             functions = listOf(
                 names.validateReferenceDataFunction,
-                names.persistSubmitOutcomeFunction,
                 names.persistSubmitOutcomesFunction,
                 names.persistSubmitOutcomeStatusStageFunction,
                 names.persistSubmitOutcomeTimelineStageFunction,
@@ -120,11 +111,6 @@ object PostgresSchemaRequirements {
                 PostgresSchemaColumn(trades, "price_num", "numeric"),
                 PostgresSchemaColumn(trades, "occurred_at", "text"),
                 PostgresSchemaColumn(trades, "occurred_at_ts", "timestamp with time zone"),
-                PostgresSchemaColumn(tradesArchive, "event_id", "text"),
-                PostgresSchemaColumn(tradesArchive, "instrument_id", "text"),
-                PostgresSchemaColumn(tradesArchive, "price_num", "numeric"),
-                PostgresSchemaColumn(tradesArchive, "occurred_at_ts", "timestamp with time zone"),
-                PostgresSchemaColumn(tradesArchive, "archived_at", "timestamp with time zone"),
                 PostgresSchemaColumn(runtimeEvents, "run_id", "text"),
                 PostgresSchemaColumn(runtimeEvents, "event_id", "text"),
                 PostgresSchemaColumn(runtimeEvents, "event_id_uuid", "uuid"),
@@ -137,11 +123,6 @@ object PostgresSchemaRequirements {
                 PostgresSchemaColumn(runtimeEvents, "sequence_number", "bigint"),
                 PostgresSchemaColumn(runtimeEventPayloads, "event_id", "text"),
                 PostgresSchemaColumn(runtimeEventPayloads, "payload_json", "jsonb"),
-                PostgresSchemaColumn(runtimeEventsArchive, "event_id", "text"),
-                PostgresSchemaColumn(runtimeEventsArchive, "event_id_uuid", "uuid"),
-                PostgresSchemaColumn(runtimeEventsArchive, "occurred_at_ts", "timestamp with time zone"),
-                PostgresSchemaColumn(runtimeEventsArchive, "payload_json", "jsonb"),
-                PostgresSchemaColumn(runtimeEventsArchive, "archived_at", "timestamp with time zone"),
                 PostgresSchemaColumn(submitResults, "command_id", "text"),
                 PostgresSchemaColumn(submitResults, "event_id", "text"),
                 PostgresSchemaColumn(submitResults, "event_id_uuid", "uuid"),
@@ -153,20 +134,10 @@ object PostgresSchemaRequirements {
                 PostgresSchemaColumn(canonicalVenueEventBatches, "payload_checksum", "text"),
                 PostgresSchemaColumn(canonicalVenueEventBatches, "payload_json", "jsonb"),
                 PostgresSchemaColumn(canonicalVenueEventBatches, "created_at_ts", "timestamp with time zone"),
-                PostgresSchemaColumn(canonicalVenueEventBatchesArchive, "batch_id", "text"),
-                PostgresSchemaColumn(canonicalVenueEventBatchesArchive, "payload_checksum", "text"),
-                PostgresSchemaColumn(canonicalVenueEventBatchesArchive, "payload_json", "jsonb"),
-                PostgresSchemaColumn(canonicalVenueEventBatchesArchive, "materialized_at", "timestamp with time zone"),
-                PostgresSchemaColumn(canonicalVenueEventBatchesArchive, "archived_at", "timestamp with time zone"),
                 PostgresSchemaColumn(canonicalCommandOutcomes, "command_id", "text"),
                 PostgresSchemaColumn(canonicalCommandOutcomes, "stream_sequence", "bigint"),
                 PostgresSchemaColumn(canonicalCommandOutcomes, "result_payload", "jsonb"),
                 PostgresSchemaColumn(canonicalCommandOutcomes, "occurred_at_ts", "timestamp with time zone"),
-                PostgresSchemaColumn(canonicalCommandOutcomesArchive, "command_id", "text"),
-                PostgresSchemaColumn(canonicalCommandOutcomesArchive, "stream_sequence", "bigint"),
-                PostgresSchemaColumn(canonicalCommandOutcomesArchive, "result_payload", "jsonb"),
-                PostgresSchemaColumn(canonicalCommandOutcomesArchive, "materialized_at", "timestamp with time zone"),
-                PostgresSchemaColumn(canonicalCommandOutcomesArchive, "archived_at", "timestamp with time zone"),
                 PostgresSchemaColumn(projectionWatermarks, "projection_name", "text"),
                 PostgresSchemaColumn(projectionWatermarks, "partition_id", "integer"),
                 PostgresSchemaColumn(projectionWatermarks, "last_partition_seq", "bigint"),

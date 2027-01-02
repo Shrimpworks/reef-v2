@@ -49,10 +49,6 @@ class PlatformApi(
         else -> error("no checks for $route")
     }
 
-    internal fun bindCapturedCommandPayloadLookup(lookup: (String) -> String?) {
-        orderService.bindCapturedCommandPayloadLookup(lookup)
-    }
-
     fun health(): String {
         return """{"service":"platform-runtime","status":"ok"}"""
     }

@@ -218,8 +218,6 @@ enum class ProjectionStage(val configValue: String) {
 }
 
 interface RuntimePersistence {
-    fun bindCapturedCommandPayloadLookup(lookup: (String) -> String?) {}
-
     fun acceptedOrder(identity: RuntimeOrderIdentity): PersistedOrder? =
         acceptedOrders().singleOrNull { it.runId == identity.runId && it.orderId == identity.orderId }
     fun acceptedOrdersByIdentity(identities: Set<RuntimeOrderIdentity>): Map<RuntimeOrderIdentity, PersistedOrder> =

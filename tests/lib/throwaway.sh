@@ -12,13 +12,11 @@ start_database() {
   for _ in $(seq 60); do docker exec "$1" pg_isready -q -h 127.0.0.1 -U reef && break; sleep 0.5; done
 
   echo "applying the migrations"
-  {
-    cat scripts/dev/db/init/*.sql
-    # Each in its own connection and transaction, as migrate.mjs does it.
-    node --input-type=module -e '
-      import { discoverMigrations, validateMigrationOrder } from "./scripts/dev/db/migrate.mjs";
-      const migrations = await discoverMigrations();
-      validateMigrationOrder(migrations);
-      for (const { sql } of migrations) console.log(`\n\\connect\nBEGIN;\n${sql}\nCOMMIT;`);'
-  } | docker exec -i -e PGOPTIONS="-c client_min_messages=warning" "$1" psql -U reef -d reef -X -q -v ON_ERROR_STOP=1 >/dev/null
+  # Each in its own connection and transaction, as migrate.mjs does it.
+  node --input-type=module -e '
+    import { discoverMigrations, validateMigrationOrder } from "./scripts/dev/db/migrate.mjs";
+    const migrations = await discoverMigrations();
+    validateMigrationOrder(migrations);
+    for (const { sql } of migrations) console.log(`\n\\connect\nBEGIN;\n${sql}\nCOMMIT;`);' |
+    docker exec -i -e PGOPTIONS="-c client_min_messages=warning" "$1" psql -U reef -d reef -X -q -v ON_ERROR_STOP=1 >/dev/null
 }

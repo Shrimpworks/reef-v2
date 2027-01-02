@@ -104,17 +104,15 @@ internal fun assertCanonicalRunOrderProjectionIsolation(persistence: RuntimePers
 }
 
 internal fun assertCanonicalRunOrderLifecycleIsolation(
-    persistence: RuntimePersistence,
-    captureCommand: (String, String) -> Unit
+    persistence: RuntimePersistence
 ) {
     assertCanonicalRunOrderProjectionIsolation(persistence)
     val commands = listOf("ModifyOrder" to "run-a", "CancelOrder" to "run-b")
     val outcomes = commands.mapIndexed { index, (type, run) ->
         val commandId = "lifecycle-$run-${java.util.UUID.randomUUID()}"
-        captureCommand(commandId, """{"commandId":"$commandId","commandType":"$type","runId":"$run","orderId":"shared","quantityUnits":"12","limitPrice":"110"}""")
         VenueCommandOutcomeFact(
             commandId, type, index + 3L, 1, "hash-lifecycle-$run", "AAPL", "shared", "accepted",
-            resultPayloadJson = """{"eventId":"lifecycle-event-$run","orderId":"shared","engineOrderId":"shared","occurredAt":"2026-10-01T00:03:00Z","quantityUnits":"12","limitPrice":"110"}"""
+            resultPayloadJson = """{"eventId":"lifecycle-event-$run","orderId":"shared","engineOrderId":"shared","occurredAt":"2026-10-01T00:03:00Z","runId":"$run","quantityUnits":"12","limitPrice":"110"}"""
         )
     }
     val batch = VenueEventBatchFact("lifecycle-batch", "shard", 0, "commands", "events", 3, 4, 2, "2026-10-01T00:04:00Z", payloadChecksum = "lifecycle", outcomes = outcomes)

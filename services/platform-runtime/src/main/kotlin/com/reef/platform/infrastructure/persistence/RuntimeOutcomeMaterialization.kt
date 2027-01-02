@@ -8,17 +8,10 @@ import com.reef.platform.domain.PersistedOrder
 import com.reef.platform.domain.RuntimeEvent
 import com.reef.platform.domain.SubmitOrderResult
 
-internal fun CanonicalCommandOutcome.toPersistableSubmitOutcome(
-    commandPayloadJson: String = "{}",
-    includeFills: Boolean = true
-): PersistableSubmitOutcome {
+internal fun CanonicalCommandOutcome.toPersistableSubmitOutcome(includeFills: Boolean = true): PersistableSubmitOutcome {
     val resultPayload = JsonCodec.parseLegacyObjectOrEmpty(resultPayloadJson)
     val embeddedAcceptedOrder = resultPayload.obj("acceptedOrder")
-    val commandPayload = JsonCodec.parseLegacyObjectOrEmpty(commandPayloadJson)
-    val runtimeRunId = commandPayload.string("runId").ifBlank { embeddedAcceptedOrder.string("runId") }.ifBlank { resultPayload.string("runId") }
-    val traceId = commandPayload.string("traceId").ifBlank { commandId }
-    val causationId = commandPayload.string("causationId").ifBlank { commandId }
-    val correlationId = commandPayload.string("correlationId").ifBlank { commandId }
+    val runtimeRunId = embeddedAcceptedOrder.string("runId").ifBlank { resultPayload.string("runId") }
     val eventId = jsonString(resultPayloadJson, "eventId").ifBlank { "evt-$commandId" }
     val occurredAt = jsonString(resultPayloadJson, "occurredAt")
     val rejected = resultStatus == "rejected" || resultStatus == "failed"
@@ -52,25 +45,22 @@ internal fun CanonicalCommandOutcome.toPersistableSubmitOutcome(
         commandType == "SubmitOrder" &&
         (!rejected || rejectCodeValue !in NonLifecycleRejectCodes)
     ) {
-        fun orderField(key: String): String {
-            return embeddedAcceptedOrder.string(key).ifBlank { commandPayload.string(key) }
-        }
         PersistedOrder(
-            orderId = orderField("orderId").ifBlank { orderId },
-            engineOrderId = if (rejected) "" else orderField("engineOrderId").ifBlank { jsonString(resultPayloadJson, "engineOrderId") },
-            instrumentId = orderField("instrumentId"),
-            participantId = orderField("participantId"),
-            accountId = orderField("accountId"),
-            side = orderField("side"),
-            orderType = orderField("orderType"),
-            quantityUnits = orderField("quantityUnits"),
-            limitPrice = orderField("limitPrice"),
-            currency = orderField("currency"),
-            timeInForce = orderField("timeInForce"),
-            acceptedAt = orderField("acceptedAt").ifBlank { occurredAt },
-            clientOrderId = orderField("clientOrderId"),
-            runId = orderField("runId"),
-            venueSessionId = orderField("venueSessionId")
+            orderId = embeddedAcceptedOrder.string("orderId").ifBlank { orderId },
+            engineOrderId = if (rejected) "" else embeddedAcceptedOrder.string("engineOrderId").ifBlank { jsonString(resultPayloadJson, "engineOrderId") },
+            instrumentId = embeddedAcceptedOrder.string("instrumentId"),
+            participantId = embeddedAcceptedOrder.string("participantId"),
+            accountId = embeddedAcceptedOrder.string("accountId"),
+            side = embeddedAcceptedOrder.string("side"),
+            orderType = embeddedAcceptedOrder.string("orderType"),
+            quantityUnits = embeddedAcceptedOrder.string("quantityUnits"),
+            limitPrice = embeddedAcceptedOrder.string("limitPrice"),
+            currency = embeddedAcceptedOrder.string("currency"),
+            timeInForce = embeddedAcceptedOrder.string("timeInForce"),
+            acceptedAt = embeddedAcceptedOrder.string("acceptedAt").ifBlank { occurredAt },
+            clientOrderId = embeddedAcceptedOrder.string("clientOrderId"),
+            runId = embeddedAcceptedOrder.string("runId"),
+            venueSessionId = embeddedAcceptedOrder.string("venueSessionId")
         ).takeIf {
             it.orderId.isNotBlank() &&
             it.instrumentId.isNotBlank() &&
@@ -89,9 +79,9 @@ internal fun CanonicalCommandOutcome.toPersistableSubmitOutcome(
                 eventId = eventId,
                 eventType = lifecycleEventType(commandType, rejected),
                 orderId = orderId,
-                traceId = traceId,
-                causationId = causationId,
-                correlationId = correlationId,
+                traceId = commandId,
+                causationId = commandId,
+                correlationId = commandId,
                 actorId = "",
                 producer = "venue-event-batch-projector",
                 schemaVersion = "v1",

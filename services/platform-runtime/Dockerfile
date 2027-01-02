@@ -6,7 +6,6 @@ COPY services/platform-runtime/gradlew services/platform-runtime/settings.gradle
 RUN ./gradlew --no-daemon dependencies
 
 COPY services/platform-runtime/src src
-COPY scripts/dev/db/migrations/runtime /app/scripts/dev/db/migrations/runtime
 RUN ./gradlew --no-daemon installDist \
     && rm -f build/install/platform-runtime/bin/*.bat \
     && jlink \
@@ -18,7 +17,7 @@ RUN ./gradlew --no-daemon installDist \
         --output /opt/jre
 
 FROM debian:bookworm-slim
-LABEL org.opencontainers.image.source="https://github.com/dills122/reef"
+LABEL org.opencontainers.image.source="https://github.com/Shrimpworks/reef-v2"
 LABEL org.opencontainers.image.description="Reef platform runtime"
 ENV JAVA_HOME=/opt/java/openjdk
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
