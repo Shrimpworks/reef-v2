@@ -15,11 +15,10 @@ Reusable scenario packs for deterministic lifecycle simulation.
 scenarios/
   v1/                                  lifecycle scenario specs (P1, P2, ...)
 persona-session.example.yaml           example persona session
-stream-ack-submit-stress.yaml          stream-ack submit stress workload
 ```
 
-The `scenarios/v1` specs follow the template below. The root-level YAML files are consumed by
-`scripts/dev` tooling and use their own shapes.
+The `scenarios/v1` specs follow the template below. The persona session is for the load tester
+(`--session-config`) and has its own shape.
 
 ## Spec template
 
@@ -50,4 +49,3 @@ Each scenario file should include:
 - `expectedEventTimeline` uses scenario-start-relative `occurredAtOffsetSeconds`
   values and must match `expectedEvents` order when present.
 - `scenarioRunId`, `seed`, `correlationId`, and `causationId` are required metadata in scenario-driven events.
-- First-wave target contracts are defined in [`../../docs/SCENARIO_CONTRACTS.md`](../../docs/SCENARIO_CONTRACTS.md). Live lock criteria are defined in [`../../docs/SCENARIO_ASSERTION_PLAN.md`](../../docs/SCENARIO_ASSERTION_PLAN.md). When YAML fixtures differ from those documents, update fixtures and golden artifacts deliberately before treating a scenario as locked.

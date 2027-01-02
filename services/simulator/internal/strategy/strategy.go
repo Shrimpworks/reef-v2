@@ -40,10 +40,6 @@ func ActionMixForStrategyName(name string) (ActionMix, bool) {
 	return mix, ok
 }
 
-func IsKnownStrategy(name string) bool {
-	return strategyname.Known(name)
-}
-
 func intParam(params map[string]interface{}, key string) (int, bool) {
 	if params == nil {
 		return 0, false

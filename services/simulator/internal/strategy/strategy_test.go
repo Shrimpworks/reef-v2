@@ -45,15 +45,6 @@ func TestResolveActionMixUnknownStrategy(t *testing.T) {
 	}
 }
 
-func TestIsKnownStrategy(t *testing.T) {
-	if !IsKnownStrategy("two_sided_quote") {
-		t.Fatal("expected two_sided_quote to be known")
-	}
-	if IsKnownStrategy("not_a_real_strategy") {
-		t.Fatal("expected unknown strategy name to be unrecognized")
-	}
-}
-
 func TestActionMixForProfileUnknownBaseStrategy(t *testing.T) {
 	profile := sessionconfig.StrategyProfile{Strategy: "not_a_real_strategy"}
 	mix, ok := ActionMixForProfile(profile)
