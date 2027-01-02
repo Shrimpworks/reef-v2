@@ -672,15 +672,4 @@ class PostgresSchemaRequirementsTest {
             requirements.columns.map { it.qualifiedName }.toSet()
         )
     }
-
-    @Test
-    fun analyticsRunExportsRequirementsCoverExportTable() {
-        val requirements = PostgresSchemaRequirements.analyticsRunExports("analytics.simulation_run_exports")
-
-        assertEquals(setOf("analytics.simulation_run_exports"), requirements.tables.map { it.qualifiedName }.toSet())
-        assertTrue(requirements.columns.any { it.qualifiedName == "analytics.simulation_run_exports.run_id" && it.expectedDataType == "text" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "analytics.simulation_run_exports.attempted_count" && it.expectedDataType == "bigint" })
-        assertTrue(requirements.columns.any { it.qualifiedName == "analytics.simulation_run_exports.artifact_manifest" && it.expectedDataType == "jsonb" })
-        assertEquals(21, requirements.columns.size)
-    }
 }

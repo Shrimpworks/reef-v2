@@ -4,6 +4,8 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
+class AuthorizationException(message: String) : RuntimeException(message)
+
 data class AdminOAuthStart(
     val stateToken: String,
     val redirectPath: String,
