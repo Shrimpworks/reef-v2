@@ -209,8 +209,6 @@ function applyStreamDirectNoDbProfile() {
   setDefault("STREAM_ACK_PUBLISH_PIPELINE_MAX_IN_FLIGHT_PER_LANE", "256");
   setDefault("STREAM_ACK_PUBLISH_PIPELINE_BATCH_SIZE", "1");
   setDefault("STREAM_ACK_PUBLISH_PIPELINE_BATCH_LINGER_MS", "0");
-  setDefault("STREAM_INGRESS_ENABLED", "false");
-  setDefault("STREAM_INGRESS_PORT", "8090");
   setDefault("STREAM_ACK_PARTITION_COUNT", "16");
   setDefault("MATCHING_ENGINE_DIRECT_STREAM_PARTITIONS", "0..15");
   setDefault("MATCHING_ENGINE_KAFKA_COMPRESSION_TYPE", "none");
@@ -255,8 +253,6 @@ function applyStreamDirectNoDbProfile() {
   console.log(`  publishPipelineInFlightPerLane=${env("STREAM_ACK_PUBLISH_PIPELINE_MAX_IN_FLIGHT_PER_LANE")}`);
   console.log(`  publishPipelineBatchSize=${env("STREAM_ACK_PUBLISH_PIPELINE_BATCH_SIZE")}`);
   console.log(`  publishPipelineBatchLingerMs=${env("STREAM_ACK_PUBLISH_PIPELINE_BATCH_LINGER_MS")}`);
-  console.log(`  streamIngress=${env("STREAM_INGRESS_ENABLED")}`);
-  console.log(`  streamIngressPort=${env("STREAM_INGRESS_PORT")}`);
   console.log(`  httpServer=${env("PLATFORM_HTTP_SERVER")}`);
   console.log(`  streamWorker=${env("STREAM_ACK_WORKER_ENABLED")}`);
   console.log(`  streamProjector=${env("STREAM_ACK_PROJECTOR_ENABLED")}`);

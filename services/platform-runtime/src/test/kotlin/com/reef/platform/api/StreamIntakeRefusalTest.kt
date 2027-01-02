@@ -101,15 +101,12 @@ class StreamIntakeRefusalTest : PlatformHttpBoundaryTestSupport() {
                 if (wanted?.first == "CURRENCY_MISMATCH" && actor !in setOf("trader", "superuser")) {
                     wanted = "AUTHORIZATION_ERROR" to "actorId missing permission order.submit"
                 }
-                val entries = mutableMapOf<String, (String) -> HttpResponse>(
+                val entries = mapOf<String, (String) -> HttpResponse>(
                     "netty" to { text -> fast.send(route, text) },
                     "jdk" to { text ->
                         post(jdk.address.port, "/api/v1/orders/$route", mapOf("X-Client-Id" to "client-1", "Idempotency-Key" to "jdk-$number"), text)
                     }
                 )
-                if (route == "submit") entries["line"] = { text ->
-                    fast.handleStreamIngressSubmitAsync(text).get().let { HttpResponse(it.status, it.body) }
-                }
                 entries.forEach { (entry, send) ->
                     val id = "$entry-$number"
                     val published = stream.published.size
@@ -167,10 +164,6 @@ class StreamIntakeRefusalTest : PlatformHttpBoundaryTestSupport() {
                 val order = body(route, "$field-$route").trimEnd().removeSuffix("}") + ""","$field":"bot-1"}"""
                 assertEquals(told, refusal(direct.send(route, order).body), "direct $route")
                 assertEquals(told, refusal(fast.send(route, order).body), "fast $route")
-                if (route == "submit") {
-                    val line = fast.handleStreamIngressSubmitAsync(order).get()
-                    assertEquals(400 to told.second, line.status to JsonCodec.parseObject(line.body).string("message"), "line")
-                }
                 assertNull(store.findByCommandId("cmd-$field-$route"))
             }
         }

@@ -43,8 +43,7 @@ class PlatformNettyHotPathServer(
     private val applicationThreads: Int =
         RuntimeEnv.int("PLATFORM_NETTY_APPLICATION_THREADS", defaultApplicationThreads(), min = 1),
     private val applicationMaxPendingTasks: Int =
-        RuntimeEnv.int("PLATFORM_NETTY_APPLICATION_MAX_PENDING_TASKS", defaultApplicationMaxPendingTasks(), min = 1),
-    private val streamIngressEnabled: Boolean = RuntimeEnv.bool("STREAM_INGRESS_ENABLED", false)
+        RuntimeEnv.int("PLATFORM_NETTY_APPLICATION_MAX_PENDING_TASKS", defaultApplicationMaxPendingTasks(), min = 1)
 ) {
     fun start(): RunningPlatformNettyServer {
         delegate.prepareIntake()
@@ -76,14 +75,9 @@ class PlatformNettyHotPathServer(
                 .channel()
             channelStarted = true
             delegate.startRuntimeLoops()
-            val streamIngress = if (streamIngressEnabled) {
-                PlatformStreamIngressServer(delegate).start()
-            } else {
-                null
-            }
             val boundPort = (channel.localAddress() as InetSocketAddress).port
             println("platform-runtime adapter=netty-hot-path listening on :$boundPort")
-            return RunningPlatformNettyServer(channel, bossGroup, workerGroup, applicationGroup, streamIngress, boundPort)
+            return RunningPlatformNettyServer(channel, bossGroup, workerGroup, applicationGroup, boundPort)
         } catch (ex: Exception) {
             applicationGroup.shutdownGracefully()
             workerGroup.shutdownGracefully()
@@ -202,11 +196,9 @@ class RunningPlatformNettyServer internal constructor(
     private val bossGroup: EventLoopGroup,
     private val workerGroup: EventLoopGroup,
     private val applicationGroup: DefaultEventExecutorGroup,
-    private val streamIngress: RunningPlatformStreamIngressServer?,
     val port: Int
 ) {
     fun stop() {
-        streamIngress?.stop()
         channel.close().syncUninterruptibly()
         applicationGroup.shutdownGracefully().syncUninterruptibly()
         workerGroup.shutdownGracefully().syncUninterruptibly()

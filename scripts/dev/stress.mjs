@@ -39,8 +39,6 @@ const profile = env("DEV_STRESS_PROFILE", "default");
 const runKind = env("DEV_STRESS_RUN_KIND", "stress");
 const scenarioId = env("DEV_STRESS_SCENARIO_ID", `${mode}:${profile}`);
 const sessionConfig = env("DEV_STRESS_SESSION_CONFIG", "");
-const commandTransport = env("DEV_STRESS_TRANSPORT", env("REEF_TRANSPORT", "http"));
-const streamAddress = env("DEV_STRESS_STREAM_ADDRESS", env("REEF_STREAM_ADDRESS", "127.0.0.1:8090"));
 const rateSchedule = env("DEV_STRESS_RATE_SCHEDULE", env("REEF_RATE_SCHEDULE", "drop"));
 const rateQueueDepth = env("DEV_STRESS_RATE_QUEUE_DEPTH", env("REEF_RATE_QUEUE_DEPTH", ""));
 const telemetryIntervalMs = Number(env("DEV_STRESS_TELEMETRY_INTERVAL_MS", "1000"));
@@ -454,9 +452,6 @@ async function runStressStep({ runtimeUrl, duration, workers, rate, rateSchedule
         ...(sessionConfig ? ["--session-config", sessionConfig] : []),
         "--base-url",
         runtimeUrl,
-        "--transport",
-        commandTransport,
-        ...(commandTransport === "stream" ? ["--stream-address", streamAddress] : []),
         "--duration",
         duration,
         "--workers",
@@ -576,8 +571,6 @@ async function buildStressRunMetadata() {
     scenarioId,
     runtimeUrl,
     engineUrl,
-    commandTransport,
-    streamAddress: commandTransport === "stream" ? streamAddress : "",
     sessionConfig: sessionConfig
       ? {
           path: resolve(sessionConfig),

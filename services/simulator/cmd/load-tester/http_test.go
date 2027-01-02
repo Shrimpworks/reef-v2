@@ -57,10 +57,10 @@ func TestSubmitCommandUsesHTTPTransport(t *testing.T) {
 	}))
 	defer server.Close()
 
-	cfg := Config{BaseURL: server.URL, Transport: transportHTTP, UseApiV1: true, ClientIDPrefix: "bot", APIBearerToken: "token-1"}
+	cfg := Config{BaseURL: server.URL, UseApiV1: true, ClientIDPrefix: "bot", APIBearerToken: "token-1"}
 	client := &http.Client{Timeout: 2 * time.Second}
 
-	status, body, err := submitCommand(client, nil, cfg, 0, "cmd-1", "trace-1", map[string]string{"orderId": "ord-1"}, ActionSubmit)
+	status, body, err := submitCommand(client, cfg, 0, "cmd-1", "trace-1", map[string]string{"orderId": "ord-1"}, ActionSubmit)
 	if err != nil {
 		t.Fatalf("submitCommand failed: %v", err)
 	}
@@ -86,10 +86,10 @@ func TestSubmitCommandUsesCancelRoute(t *testing.T) {
 	}))
 	defer server.Close()
 
-	cfg := Config{BaseURL: server.URL, Transport: transportHTTP, UseApiV1: false}
+	cfg := Config{BaseURL: server.URL, UseApiV1: false}
 	client := &http.Client{Timeout: 2 * time.Second}
 
-	if _, _, err := submitCommand(client, nil, cfg, 0, "cmd-1", "trace-1", map[string]string{"orderId": "ord-1"}, ActionCancel); err != nil {
+	if _, _, err := submitCommand(client, cfg, 0, "cmd-1", "trace-1", map[string]string{"orderId": "ord-1"}, ActionCancel); err != nil {
 		t.Fatalf("submitCommand failed: %v", err)
 	}
 	if gotPath != "/orders/cancel" {

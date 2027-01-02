@@ -502,14 +502,6 @@ class PlatformHttpServer(
     private val streamCommandDrainBackpressureSampler: StreamCommandDrainBackpressureSampler? by lazy {
         buildStreamCommandDrainBackpressureSampler()
     }
-    private val streamIngressSubmitHandler: StreamIngressSubmitHandler by lazy {
-        StreamIngressSubmitHandler(
-            maxRequestBodyBytes = maxRequestBodyBytes,
-            commandProcessingMode = commandProcessingMode
-        ) { route, clientId, idempotencyKey, correlationId, body ->
-            handleStreamAckMutationResponse(route, clientId, "", idempotencyKey, correlationId, body)
-        }
-    }
     private val legacySetupRoutes: PlatformLegacySetupRoutes by lazy {
         PlatformLegacySetupRoutes(
             maxRequestBodyBytes = maxRequestBodyBytes,
@@ -1693,10 +1685,6 @@ class PlatformHttpServer(
                 .thenApply<PlatformHotPathResponse?> { it }
         }
         return CompletableFuture.completedFuture(handleHotPathRequest(request))
-    }
-
-    internal fun handleStreamIngressSubmitAsync(body: String): CompletableFuture<PlatformHotPathResponse> {
-        return streamIngressSubmitHandler.handle(body)
     }
 
     private fun simpleErrorJson(error: String, message: String? = null): String {

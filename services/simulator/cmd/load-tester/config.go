@@ -10,7 +10,6 @@ import (
 
 	sessionconfig "github.com/dills122/reef/services/simulator/internal/config"
 	"github.com/dills122/reef/services/simulator/internal/envutil"
-	"github.com/dills122/reef/services/simulator/internal/strategy"
 )
 
 type Config struct {
@@ -28,8 +27,6 @@ type Config struct {
 	StrategyProfiles    map[string]sessionconfig.StrategyProfile
 	Faults              []sessionconfig.FaultRule
 	BaseURL             string
-	Transport           string
-	StreamAddress       string
 	Duration            time.Duration
 	Workers             int
 	RatePerSecond       int
@@ -89,65 +86,6 @@ const (
 	profileNoise         = "noise"
 )
 
-const (
-	transportHTTP   = "http"
-	transportStream = "stream"
-)
-
-func validTransport(transport string) bool {
-	switch strings.ToLower(strings.TrimSpace(transport)) {
-	case transportHTTP, transportStream:
-		return true
-	default:
-		return false
-	}
-}
-
-func validateStreamTransportActionSupport(cfg Config) error {
-	if strings.ToLower(strings.TrimSpace(cfg.Transport)) != transportStream || !streamTransportMayUseLifecycleActions(cfg) {
-		return nil
-	}
-	return errors.New("transport=stream currently supports submit orders only; set submit-pct=100, modify-pct=0, and cancel-pct=0 or use transport=http until stream modify/cancel envelopes are supported")
-}
-
-func streamTransportMayUseLifecycleActions(cfg Config) bool {
-	if cfg.Mode == "capacity-baseline" {
-		return true
-	}
-	if cfg.ModifyPct > 0 || cfg.CancelPct > 0 {
-		return true
-	}
-	if cfg.ActionMixOverride || !cfg.HasSessionConfig {
-		return false
-	}
-	if len(cfg.SessionActors) == 0 {
-		return true
-	}
-	totalWeight := 0
-	for _, actor := range cfg.SessionActors {
-		totalWeight += actor.Weight
-		if actor.Weight <= 0 {
-			continue
-		}
-		if actorCanUseLifecycleActions(actor, cfg) {
-			return true
-		}
-	}
-	return totalWeight <= 0
-}
-
-func actorCanUseLifecycleActions(actor sessionconfig.Actor, cfg Config) bool {
-	if mix, ok := strategy.ResolveActionMix(&actor, cfg.StrategyProfiles); ok {
-		return mix.ModifyPct > 0 || mix.CancelPct > 0
-	}
-	switch normalizeProfile(actor.ActorType) {
-	case profileMarketMaker, profileInstitutional, profileRetail, profileNoise:
-		return true
-	default:
-		return false
-	}
-}
-
 var defaultInvalidIntentRejectCodes = []string{"INVALID_STATE", "NOT_FOUND", "SELF_TRADE_PREVENTION", "VALIDATION_ERROR"}
 
 func parseConfig() (Config, error) {
@@ -156,8 +94,6 @@ func parseConfig() (Config, error) {
 
 	flag.StringVar(&cfg.SessionConfigPath, "session-config", envutil.Or("REEF_SESSION_CONFIG", ""), "path to persona session config (yaml/json)")
 	flag.StringVar(&cfg.BaseURL, "base-url", cfg.BaseURL, "platform runtime base url")
-	flag.StringVar(&cfg.Transport, "transport", cfg.Transport, "command submit transport: http or stream")
-	flag.StringVar(&cfg.StreamAddress, "stream-address", cfg.StreamAddress, "stream ingress host:port when transport=stream")
 	flag.DurationVar(&cfg.Duration, "duration", cfg.Duration, "test duration")
 	flag.IntVar(&cfg.Workers, "workers", cfg.Workers, "concurrent workers")
 	flag.Int64Var(&cfg.Seed, "seed", cfg.Seed, "deterministic random seed")
@@ -229,13 +165,6 @@ func parseConfig() (Config, error) {
 	if cfg.Duration <= 0 || cfg.Workers <= 0 {
 		return cfg, errors.New("duration and workers must be > 0")
 	}
-	if !validTransport(cfg.Transport) {
-		return cfg, errors.New("transport must be http or stream")
-	}
-	cfg.Transport = strings.ToLower(strings.TrimSpace(cfg.Transport))
-	if cfg.Transport == transportStream && strings.TrimSpace(cfg.StreamAddress) == "" {
-		return cfg, errors.New("stream-address must be non-empty when transport=stream")
-	}
 	if cfg.QuantityMin <= 0 || cfg.QuantityMax < cfg.QuantityMin {
 		return cfg, errors.New("invalid quantity range")
 	}
@@ -244,9 +173,6 @@ func parseConfig() (Config, error) {
 	}
 	if cfg.SubmitPct+cfg.ModifyPct+cfg.CancelPct != 100 {
 		return cfg, errors.New("submit-pct + modify-pct + cancel-pct must equal 100")
-	}
-	if err := validateStreamTransportActionSupport(cfg); err != nil {
-		return cfg, err
 	}
 	if cfg.RateQueueDepth < 0 {
 		return cfg, errors.New("rate-queue-depth must be >= 0")
@@ -298,8 +224,6 @@ func parseConfig() (Config, error) {
 func defaultConfigFromEnv() Config {
 	return Config{
 		BaseURL:             envutil.Or("REEF_BASE_URL", "http://localhost:8080"),
-		Transport:           envutil.Or("REEF_TRANSPORT", transportHTTP),
-		StreamAddress:       envutil.Or("REEF_STREAM_ADDRESS", "127.0.0.1:8090"),
 		Duration:            envutil.Duration("REEF_DURATION", 30*time.Second),
 		Workers:             envutil.Int("REEF_WORKERS", 8),
 		Seed:                envutil.Int64("REEF_SEED", 0),
@@ -387,12 +311,6 @@ func mergeSessionConfig(defaults Config, session sessionconfig.RuntimeConfig) Co
 func applyFlagOverrides(cfg *Config, parsed Config, explicit map[string]bool) {
 	if explicit["base-url"] {
 		cfg.BaseURL = parsed.BaseURL
-	}
-	if explicit["transport"] {
-		cfg.Transport = parsed.Transport
-	}
-	if explicit["stream-address"] {
-		cfg.StreamAddress = parsed.StreamAddress
 	}
 	if explicit["duration"] {
 		cfg.Duration = parsed.Duration

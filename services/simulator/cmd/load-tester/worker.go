@@ -1,12 +1,10 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
 	"math/rand"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -60,14 +58,6 @@ func runWorker(
 	rng := rand.New(rand.NewSource(time.Now().UnixNano() + int64(workerID)*7919))
 	if cfg.Seed != 0 {
 		rng = rand.New(rand.NewSource(cfg.Seed + int64(workerID)*7919))
-	}
-	var stream *streamSubmitter
-	if cfg.Transport == transportStream {
-		stream = &streamSubmitter{
-			address: cfg.StreamAddress,
-			timeout: cfg.RequestTimeout,
-		}
-		defer stream.close()
 	}
 	state := workerState{orders: make([]trackedOrder, 0, 128)}
 	var localSeq int64
@@ -151,7 +141,7 @@ func runWorker(
 			payload["limitPrice"] = fmt.Sprintf("%d", profilePrice(rng, cfg, effectiveProfile, instrument))
 			payload["currency"] = "USD"
 			payload["timeInForce"] = "DAY"
-			status, body, err := submitCommand(client, stream, cfg, workerID, commandID, traceID, payload, ActionSubmit)
+			status, body, err := submitCommand(client, cfg, workerID, commandID, traceID, payload, ActionSubmit)
 			fillResult(&result, status, body, err, start)
 			if result.Success {
 				state.orders = append(state.orders, trackedOrder{
@@ -252,7 +242,6 @@ func runWorker(
 
 func submitCommand(
 	client *http.Client,
-	stream *streamSubmitter,
 	cfg Config,
 	workerID int,
 	commandID string,
@@ -260,87 +249,12 @@ func submitCommand(
 	payload map[string]string,
 	action Action,
 ) (int, []byte, error) {
-	if cfg.Transport == transportStream && action == ActionSubmit {
-		return stream.submit(payload)
-	}
 	return doPOST(
 		client,
 		cfg.BaseURL+commandRoute(cfg, action),
 		payload,
 		commandHeaders(cfg, workerID, commandID, traceID),
 	)
-}
-
-type streamSubmitter struct {
-	address string
-	timeout time.Duration
-	conn    net.Conn
-	reader  *bufio.Reader
-	writer  *bufio.Writer
-}
-
-func (s *streamSubmitter) submit(payload map[string]string) (int, []byte, error) {
-	if err := s.ensureConnected(); err != nil {
-		return 0, nil, err
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return 0, nil, err
-	}
-	if err := s.conn.SetDeadline(time.Now().Add(s.timeout)); err != nil {
-		s.close()
-		return 0, nil, err
-	}
-	if _, err := s.writer.Write(body); err != nil {
-		s.close()
-		return 0, nil, err
-	}
-	if err := s.writer.WriteByte('\n'); err != nil {
-		s.close()
-		return 0, nil, err
-	}
-	if err := s.writer.Flush(); err != nil {
-		s.close()
-		return 0, nil, err
-	}
-	line, err := s.reader.ReadString('\n')
-	if err != nil {
-		s.close()
-		return 0, nil, err
-	}
-	line = strings.TrimSpace(line)
-	statusText, bodyText, hasBody := strings.Cut(line, "\t")
-	status, err := strconv.Atoi(statusText)
-	if err != nil {
-		return 0, nil, err
-	}
-	if hasBody {
-		return status, []byte(bodyText), nil
-	}
-	return status, nil, nil
-}
-
-func (s *streamSubmitter) ensureConnected() error {
-	if s.conn != nil {
-		return nil
-	}
-	conn, err := net.DialTimeout("tcp", s.address, s.timeout)
-	if err != nil {
-		return err
-	}
-	s.conn = conn
-	s.reader = bufio.NewReaderSize(conn, 64*1024)
-	s.writer = bufio.NewWriterSize(conn, 64*1024)
-	return nil
-}
-
-func (s *streamSubmitter) close() {
-	if s.conn != nil {
-		_ = s.conn.Close()
-	}
-	s.conn = nil
-	s.reader = nil
-	s.writer = nil
 }
 
 func fillResult(result *requestResult, status int, body []byte, err error, start time.Time) {
