@@ -433,10 +433,7 @@ object StreamCommandIntakeFactory {
 
     fun defaultPublisher(): StreamCommandPublisher {
         val publisher = when (val override = RuntimeEnv.string("STREAM_ACK_PUBLISHER", "").trim().lowercase()) {
-            "", "log", "stream" -> when (StreamCommandLogProvider.fromEnv()) {
-                StreamCommandLogProvider.JetStream -> NatsJetStreamCommandPublisher()
-                StreamCommandLogProvider.Kafka -> KafkaStreamCommandPublisher()
-            }
+            "", "log", "stream" -> KafkaStreamCommandPublisher()
             "noop" -> NoopStreamCommandPublisher()
             else -> throw IllegalArgumentException(
                 "Unsupported STREAM_ACK_PUBLISHER '$override'; expected empty/log/stream or noop"

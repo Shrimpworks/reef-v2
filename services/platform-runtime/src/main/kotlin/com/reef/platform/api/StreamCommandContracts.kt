@@ -10,25 +10,6 @@ data class StreamCommandConfig(
     val partitionCount: Int = RuntimeEnv.int("STREAM_ACK_PARTITION_COUNT", 16, min = 1)
 )
 
-enum class StreamCommandLogProvider(val configValue: String) {
-    JetStream("jetstream"),
-    Kafka("kafka");
-
-    companion object {
-        fun fromEnv(lookup: (String) -> String? = { key -> System.getenv(key) }): StreamCommandLogProvider {
-            return when (
-                val raw = RuntimeEnv.string("STREAM_ACK_LOG_PROVIDER", JetStream.configValue, lookup).trim().lowercase()
-            ) {
-                JetStream.configValue, "nats", "nats-jetstream" -> JetStream
-                Kafka.configValue -> Kafka
-                else -> throw IllegalArgumentException(
-                    "Unsupported STREAM_ACK_LOG_PROVIDER '$raw'; expected jetstream or kafka"
-                )
-            }
-        }
-    }
-}
-
 data class StreamCommandReference(
     val commandId: String,
     val clientId: String = "",
@@ -63,7 +44,7 @@ data class StreamCommandEnvelope(
     val payloadJson: String
 ) {
     val scope: String = "$clientId|$route"
-    val natsMessageId: String = "$scope|$idempotencyKey"
+    val messageKey: String = "$scope|$idempotencyKey"
 
     fun reference(streamName: String, streamSequence: Long = 0L): StreamCommandReference {
         return StreamCommandReference(

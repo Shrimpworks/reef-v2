@@ -1,7 +1,5 @@
 package com.reef.platform.api
 
-import com.reef.platform.application.OrderApplicationService
-import com.reef.platform.application.defaultRuntimePersistence
 import com.reef.platform.infrastructure.persistence.ProjectionStage
 import java.time.Duration
 
@@ -17,15 +15,8 @@ internal class RuntimeLoopStarter(
     private val runtimeRole: PlatformRuntimeRole,
     private val commandProcessingMode: CommandProcessingMode,
     private val streamCommandConfig: StreamCommandConfig,
-    private val streamCommandIntakeStore: StreamCommandIntakeStore?,
-    private val streamCommandWorkerBatchSize: Int,
-    private val streamCommandWorkerPollMs: Long,
-    private val streamCommandWorkerFetchTimeoutMs: Long,
-    private val streamCommandWorkerDedicatedRuntimePoolEnabled: Boolean,
-    private val streamCommandWorkerPartitions: String,
     private val streamAckProjectorPartitions: String,
     private val streamAckProjectionName: String,
-    private val streamAckProjectionSource: CanonicalProjectionSource,
     private val streamAckProjectionEventStream: String,
     private val streamAckProjectionStage: ProjectionStage,
     private val streamAckProjectorBatchSize: Int,
@@ -46,31 +37,6 @@ internal class RuntimeLoopStarter(
 ) {
     val workerHealth = WorkerHealth()
 
-    fun startStreamCommandWorkers() {
-        val partitions = streamWorkerPartitions()
-        if (partitions.isEmpty()) {
-            System.err.println("stream_command_worker_unavailable reason=no_partitions_configured")
-            return
-        }
-        val workerApi = streamCommandWorkerApi()
-        partitions.forEach { partition ->
-            val source = StreamCommandWorkerFactory.sourceForPartition(streamCommandConfig, partition)
-            if (source is StreamCommandTelemetrySource) {
-                StreamCommandWorkerMetrics.registerConsumerTelemetry(partition, source)
-            }
-            StreamCommandWorker(
-                source = source,
-                api = workerApi,
-                publicationMarker = streamCommandIntakeStore,
-                partition = partition,
-                batchSize = streamCommandWorkerBatchSize,
-                pollIntervalMs = streamCommandWorkerPollMs,
-                fetchTimeout = Duration.ofMillis(streamCommandWorkerFetchTimeoutMs),
-                workerName = "reef-stream-command-worker-p$partition"
-            ).start()
-        }
-    }
-
     fun startCanonicalProjector() {
         val partitions = projectorPartitions()
         if (partitions.isEmpty()) {
@@ -80,7 +46,6 @@ internal class RuntimeLoopStarter(
         CanonicalProjectionWorker(
             api = api,
             projectionName = streamAckProjectionName,
-            projectionSource = streamAckProjectionSource,
             eventStream = streamAckProjectionEventStream,
             projectionStage = streamAckProjectionStage,
             partitions = partitions,
@@ -131,11 +96,6 @@ internal class RuntimeLoopStarter(
     }
 
     fun startVenueEventMaterializer() {
-        val provider = StreamCommandLogProvider.fromEnv()
-        if (provider != StreamCommandLogProvider.Kafka) {
-            System.err.println("venue_event_materializer_unavailable reason=unsupported_log_provider provider=${provider.configValue}")
-            return
-        }
         VenueEventBatchMaterializer(
             source = venueEventBatchSourceWithLocalFaultHooks(KafkaVenueEventBatchSource()),
             api = api,
@@ -149,18 +109,5 @@ internal class RuntimeLoopStarter(
 
     fun projectorPartitions(): List<Int> {
         return configuredRuntimePartitions(streamAckProjectorPartitions, streamCommandConfig.partitionCount)
-    }
-
-    fun streamWorkerPartitions(): List<Int> {
-        return configuredRuntimePartitions(streamCommandWorkerPartitions, streamCommandConfig.partitionCount)
-    }
-
-    private fun streamCommandWorkerApi(): PlatformApi {
-        if (!streamCommandWorkerDedicatedRuntimePoolEnabled) return api
-        return PlatformApi(
-            OrderApplicationService(
-                runtimePersistence = defaultRuntimePersistence("stream-runtime")
-            )
-        )
     }
 }

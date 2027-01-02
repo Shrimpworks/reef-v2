@@ -17,7 +17,7 @@ Current state:
 - `POST /orders/modify`
 - with the log enabled, orders come in through the log only: the three routes above and gRPC are closed
 - gRPC server scaffold behind env flag (`MATCHING_ENGINE_ENABLE_GRPC=1`)
-- opt-in engine-direct JetStream or Kafka command consumer behind env flag (`MATCHING_ENGINE_DIRECT_STREAM_ENABLED=1`)
+- opt-in engine-direct Kafka command consumer behind env flag (`MATCHING_ENGINE_DIRECT_STREAM_ENABLED=1`)
 - hidden-book matching behavior with price-time ordering
 - shard-local in-memory hot book using ordered price levels, FIFO queues per price, and direct order-id unlinking
 - partial-fill and multi-match behavior
@@ -43,7 +43,7 @@ Run with engine-direct stream ingestion enabled:
 ```bash
 cd services/matching-engine
 MATCHING_ENGINE_DIRECT_STREAM_ENABLED=1 \
-STREAM_ACK_NATS_URL=nats://localhost:4222 \
+STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS=localhost:9092 \
 STREAM_ACK_COMMAND_STREAM=REEF_COMMANDS \
 STREAM_ACK_SUBJECT_PREFIX=reef.cmd.v1 \
 STREAM_ACK_PARTITION_COUNT=64 \
@@ -52,8 +52,6 @@ MATCHING_ENGINE_EVENT_STREAM=REEF_VENUE_EVENTS \
 MATCHING_ENGINE_EVENT_SUBJECT_PREFIX=reef.venue.events.v1 \
 GOCACHE=/tmp/reef-go-build-cache go run ./cmd/matching-engine
 ```
-
-Use `STREAM_ACK_LOG_PROVIDER=kafka` with `STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS=localhost:9092` to run the same direct path against Kafka command and venue-event topics.
 
 The engine ends itself when one of its lanes cannot go on, for example after Kafka was away. Whatever runs it must start
 it again (Compose does); it then takes the lanes over and rebuilds its books from the log.

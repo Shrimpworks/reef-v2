@@ -43,7 +43,6 @@ const marketDataProjectionName = env("DEV_VENUE_EVENT_MATERIALIZER_MARKET_DATA_P
 const depthProjectionName = env("DEV_VENUE_EVENT_MATERIALIZER_DEPTH_PROJECTION_NAME", `market-data-depth-${smokeId}`);
 const streamToken = smokeId.replace(/[^A-Za-z0-9_-]/g, "_");
 
-setValue("STREAM_ACK_LOG_PROVIDER", "kafka");
 setDefault("STREAM_ACK_COMMAND_STREAM", `REEF_MATERIALIZER_SMOKE_COMMANDS_${streamToken.toUpperCase()}`);
 setDefault("STREAM_ACK_SUBJECT_PREFIX", `reef.materializer.smoke.${streamToken}.cmd.v1`);
 setDefault("STREAM_ACK_PARTITION_COUNT", "4");
@@ -57,9 +56,8 @@ setValue("PLATFORM_INTERNAL_HTTP_MODE", "enabled");
 setDefault("VENUE_EVENT_MATERIALIZER_BATCH_SIZE", "50");
 setDefault("VENUE_EVENT_MATERIALIZER_POLL_MS", "10");
 setDefault("VENUE_EVENT_MATERIALIZER_FETCH_TIMEOUT_MS", "200");
-setDefault("DEV_COMPOSE_PROFILES", appendProfiles(env("DEV_COMPOSE_PROFILES"), ["kafka", "venue-event-materializer"]));
+setDefault("DEV_COMPOSE_PROFILES", appendProfiles(env("DEV_COMPOSE_PROFILES"), ["venue-event-materializer"]));
 setValue("DEV_STREAM_DIRECT_NODB_PROJECTOR_ENABLED", "1");
-setValue("STREAM_ACK_PROJECTION_SOURCE", "venue-event-batch");
 setValue("STREAM_ACK_PROJECTION_NAME", projectionName);
 setValue("STREAM_ACK_PROJECTION_EVENT_STREAM", env("MATCHING_ENGINE_EVENT_STREAM"));
 setDefault("STREAM_ACK_PROJECTOR_BATCH_SIZE", "1000");

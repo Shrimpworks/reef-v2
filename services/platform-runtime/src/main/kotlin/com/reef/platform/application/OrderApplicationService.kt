@@ -22,8 +22,6 @@ import com.reef.platform.infrastructure.engine.defaultEngineGateway
 import com.reef.platform.infrastructure.config.RuntimeEnv
 import com.reef.platform.infrastructure.diagnostics.HotPathMetrics
 import com.reef.platform.infrastructure.persistence.CanonicalCommandOutcome
-import com.reef.platform.infrastructure.persistence.CanonicalCommandResult
-import com.reef.platform.infrastructure.persistence.CanonicalSubmitOutcome
 import com.reef.platform.infrastructure.persistence.InMemoryRuntimePersistence
 import com.reef.platform.infrastructure.persistence.NoopRuntimePersistence
 import com.reef.platform.infrastructure.persistence.PersistableSubmitOutcome
@@ -320,20 +318,6 @@ class OrderApplicationService(
         }
     }
 
-    fun appendCanonicalSubmitOutcomes(outcomes: List<CanonicalSubmitOutcome>) {
-        if (outcomes.isEmpty()) return
-        HotPathMetrics.time("runtime.persistence.appendCanonicalSubmitOutcomes") {
-            runtimePersistence.appendCanonicalSubmitOutcomes(outcomes)
-        }
-    }
-
-    fun projectCanonicalSubmitOutcomes(projectionName: String, batchSize: Int, partitions: List<Int> = emptyList()): Long {
-        if (batchSize <= 0) return 0
-        return HotPathMetrics.time("runtime.persistence.projectCanonicalSubmitOutcomes") {
-            runtimePersistence.projectCanonicalSubmitOutcomes(projectionName, batchSize, partitions)
-        }
-    }
-
     fun projectCanonicalCommandOutcomes(
         projectionName: String,
         batchSize: Int,
@@ -353,23 +337,20 @@ class OrderApplicationService(
 
     fun projectionStatus(
         projectionName: String,
-        partitions: List<Int> = emptyList(),
-        source: String = "canonical-submit"
+        partitions: List<Int> = emptyList()
     ): ProjectionStatus {
-        return runtimePersistence.projectionStatus(projectionName, partitions, source)
+        return runtimePersistence.projectionStatus(projectionName, partitions)
     }
 
     fun projectionStatusWithoutCount(
         projectionName: String,
-        partitions: List<Int> = emptyList(),
-        source: String = "canonical-submit"
-    ): ProjectionStatus = runtimePersistence.projectionStatusWithoutCount(projectionName, partitions, source)
+        partitions: List<Int> = emptyList()
+    ): ProjectionStatus = runtimePersistence.projectionStatusWithoutCount(projectionName, partitions)
 
     fun projectionLag(
         projectionName: String,
-        partitions: List<Int> = emptyList(),
-        source: String = "canonical-submit"
-    ) = runtimePersistence.projectionLag(projectionName, partitions, source)
+        partitions: List<Int> = emptyList()
+    ) = runtimePersistence.projectionLag(projectionName, partitions)
 
     fun materializeVenueEventBatch(batch: VenueEventBatchFact): Long {
         return HotPathMetrics.time("runtime.persistence.materializeVenueEventBatch") {
@@ -386,12 +367,6 @@ class OrderApplicationService(
     fun canonicalCommandOutcome(commandId: String): CanonicalCommandOutcome? {
         return HotPathMetrics.time("runtime.persistence.canonicalCommandOutcome") {
             runtimePersistence.canonicalCommandOutcome(commandId)
-        }
-    }
-
-    fun canonicalCommandResult(commandId: String): CanonicalCommandResult? {
-        return HotPathMetrics.time("runtime.persistence.canonicalCommandResult") {
-            runtimePersistence.canonicalCommandResult(commandId)
         }
     }
 
@@ -829,8 +804,8 @@ class OrderApplicationService(
 
     fun projectionDirtyQueueStats() = runtimePersistence.projectionDirtyQueueStats()
     fun projectionDirtyQueueMarkerStats() = runtimePersistence.projectionDirtyQueueMarkerStats()
-    fun projectionLagUpTo(projectionName: String, partitions: List<Int>, source: String, threshold: Long) =
-        runtimePersistence.projectionLagUpTo(projectionName, partitions, source, threshold)
+    fun projectionLagUpTo(projectionName: String, partitions: List<Int>, threshold: Long) =
+        runtimePersistence.projectionLagUpTo(projectionName, partitions, threshold)
 
     fun orderLifecycleState(identity: RuntimeOrderIdentity) = runtimePersistence.orderLifecycleState(identity)
 

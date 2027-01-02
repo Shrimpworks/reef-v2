@@ -17,16 +17,6 @@ func TestStartRunnerRequiresPartitions(t *testing.T) {
 	}
 }
 
-func TestStartRunnerRejectsUnsupportedProvider(t *testing.T) {
-	_, err := StartRunner(context.Background(), app.NewService(), RuntimeConfig{
-		Partitions:  []int{0},
-		LogProvider: "carrier-pigeon",
-	})
-	if err == nil {
-		t.Fatal("expected error for unsupported log provider")
-	}
-}
-
 func TestStartRunnerWithRetrySucceedsImmediately(t *testing.T) {
 	calls := 0
 	start := func(context.Context, *app.Service, RuntimeConfig) (*Runner, error) {

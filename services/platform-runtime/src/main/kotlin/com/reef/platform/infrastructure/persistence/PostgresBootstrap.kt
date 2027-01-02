@@ -34,8 +34,6 @@ object PostgresSchemaRequirements {
     fun runtime(names: PostgresRuntimeSqlNames): PostgresSchemaRequirement {
         val runtimeEvents = PostgresSchemaObject.parse(names.runtimeEvents)
         val runtimeEventPayloads = PostgresSchemaObject.parse(names.runtimeEventPayloads)
-        val canonicalCommandResults = PostgresSchemaObject.parse(names.canonicalCommandResults)
-        val canonicalVenueEvents = PostgresSchemaObject.parse(names.canonicalVenueEvents)
         val canonicalVenueEventBatches = PostgresSchemaObject.parse(names.canonicalVenueEventBatches)
         val canonicalVenueEventBatchesArchive = PostgresSchemaObject.parse(names.canonicalVenueEventBatchesArchive)
         val canonicalCommandOutcomes = PostgresSchemaObject.parse(names.canonicalCommandOutcomes)
@@ -65,8 +63,6 @@ object PostgresSchemaRequirements {
                 names.runtimeEventsArchive,
                 names.runtimeTraceSequences,
                 names.submitResults,
-                names.canonicalCommandResults,
-                names.canonicalVenueEvents,
                 names.canonicalVenueEventBatches,
                 names.canonicalVenueEventBatchesArchive,
                 names.canonicalCommandOutcomes,
@@ -88,8 +84,6 @@ object PostgresSchemaRequirements {
                 names.persistSubmitOutcomeStatusStageFunction,
                 names.persistSubmitOutcomeTimelineStageFunction,
                 names.rejectExecutionReplayConflictFunction,
-                names.appendCanonicalSubmitOutcomesFunction,
-                names.projectCanonicalSubmitOutcomesFunction,
                 names.projectCanonicalCommandOutcomesFunction,
                 names.projectionBatchIdentityV1Function,
                 names.claimProjectionBatchV1Function,
@@ -155,16 +149,6 @@ object PostgresSchemaRequirements {
                 PostgresSchemaColumn(submitResults, "occurred_at_ts", "timestamp with time zone"),
                 PostgresSchemaColumn(submitResults, "run_id", "text"),
                 PostgresSchemaColumn(submitResults, "result_type", "text"),
-                PostgresSchemaColumn(canonicalCommandResults, "command_id", "text"),
-                PostgresSchemaColumn(canonicalCommandResults, "partition_seq", "bigint"),
-                PostgresSchemaColumn(canonicalCommandResults, "stream_seq", "bigint"),
-                PostgresSchemaColumn(canonicalCommandResults, "result_payload", "jsonb"),
-                PostgresSchemaColumn(canonicalCommandResults, "accepted_at_ts", "timestamp with time zone"),
-                PostgresSchemaColumn(canonicalCommandResults, "completed_at_ts", "timestamp with time zone"),
-                PostgresSchemaColumn(canonicalVenueEvents, "event_id", "text"),
-                PostgresSchemaColumn(canonicalVenueEvents, "event_seq", "bigint"),
-                PostgresSchemaColumn(canonicalVenueEvents, "payload", "jsonb"),
-                PostgresSchemaColumn(canonicalVenueEvents, "emitted_at_ts", "timestamp with time zone"),
                 PostgresSchemaColumn(canonicalVenueEventBatches, "batch_id", "text"),
                 PostgresSchemaColumn(canonicalVenueEventBatches, "payload_checksum", "text"),
                 PostgresSchemaColumn(canonicalVenueEventBatches, "payload_json", "jsonb"),

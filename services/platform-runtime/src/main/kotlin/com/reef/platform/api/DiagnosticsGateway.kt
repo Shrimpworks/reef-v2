@@ -19,7 +19,6 @@ internal data class ProjectionDiagnosticsConfig(
     val downstreamProjectionInstrumentationEnabled: Boolean,
     val streamAckProjectorEnabled: Boolean,
     val streamAckProjectionName: String,
-    val streamAckProjectionSource: CanonicalProjectionSource,
     val streamAckProjectionEventStream: String,
     val streamAckProjectionStage: ProjectionStage,
     val orderLifecycleProjectorWorkers: Int = 1
@@ -41,16 +40,10 @@ internal class DiagnosticsGateway(
     private val streamCommandMaxStorageUtilization: Double,
     private val streamCommandBackpressureSampleMs: Long,
     private val streamCommandDrainBackpressurePolicy: StreamCommandDrainBackpressurePolicy,
-    private val streamCommandMaxWorkerStreamLag: Long,
+    private val streamCommandMaxEngineLag: Long,
     private val streamCommandMaxProjectorLag: Long,
     private val streamCommandDrainBackpressureSampleMs: Long,
     private val streamCommandMarkPublishedMode: String,
-    private val streamCommandBackpressureWorkerDurables: String,
-    private val streamCommandWorkerEnabled: Boolean,
-    private val streamCommandWorkerBatchSize: Int,
-    private val streamCommandWorkerPollMs: Long,
-    private val streamCommandWorkerFetchTimeoutMs: Long,
-    private val streamCommandWorkerDedicatedRuntimePoolEnabled: Boolean,
     private val projectionConfig: ProjectionDiagnosticsConfig,
     private val api: PlatformApi,
     private val runtimeLoopStarter: RuntimeLoopStarter
@@ -60,14 +53,12 @@ internal class DiagnosticsGateway(
         val status = if (includeProjectedCount) {
             api.projectionStatus(
                 projectionConfig.streamAckProjectionName,
-                partitions,
-                projectionConfig.streamAckProjectionSource.configValue
+                partitions
             )
         } else {
             api.projectionStatusWithoutCount(
                 projectionConfig.streamAckProjectionName,
-                partitions,
-                projectionConfig.streamAckProjectionSource.configValue
+                partitions
             )
         }
         val metrics = CanonicalProjectionMetrics.snapshot()
@@ -77,8 +68,8 @@ internal class DiagnosticsGateway(
             "status" to if (
                 runtimeRole == PlatformRuntimeRole.Projector && projectionConfig.streamAckProjectorEnabled
             ) "running" else "inactive",
-            "implementation" to "canonical-submit-projector",
-            "source" to projectionConfig.streamAckProjectionSource.configValue,
+            "implementation" to "canonical-projector",
+            "source" to PROJECTION_SOURCE,
             "eventStream" to projectionConfig.streamAckProjectionEventStream,
             "projectionStage" to projectionConfig.streamAckProjectionStage.configValue,
             "orderLifecycleProjectorEnabled" to projectionConfig.orderLifecycleProjectorEnabled,
@@ -159,10 +150,9 @@ internal class DiagnosticsGateway(
             "backpressureSampleMs" to streamCommandBackpressureSampleMs,
             "drainBackpressure" to mapOf(
                 "policy" to streamCommandDrainBackpressurePolicy.configValue,
-                "maxWorkerStreamLag" to streamCommandMaxWorkerStreamLag,
+                "maxEngineLag" to streamCommandMaxEngineLag,
                 "maxProjectorLag" to streamCommandMaxProjectorLag,
-                "sampleMs" to streamCommandDrainBackpressureSampleMs,
-                "workerDurables" to streamCommandBackpressureWorkerDurableNames()
+                "sampleMs" to streamCommandDrainBackpressureSampleMs
             ),
             "markPublishedMode" to streamCommandMarkPublishedMode,
             "publishMode" to snapshot.publishMode,
@@ -223,73 +213,6 @@ internal class DiagnosticsGateway(
             "producerMetrics" to snapshot.producerMetrics,
             "checkedAt" to snapshot.checkedAt.toString(),
             "error" to snapshot.error
-        )
-    }
-
-    fun streamCommandWorkerStatsJson(): String {
-        val stats = StreamCommandWorkerMetrics.snapshot()
-        return JsonCodec.writeObject(
-            "enabled" to streamCommandWorkerEnabled,
-            "processingMode" to commandProcessingMode.configValue,
-            "partitions" to runtimeLoopStarter.streamWorkerPartitions(),
-            "batchSize" to streamCommandWorkerBatchSize,
-            "pollIntervalMs" to streamCommandWorkerPollMs,
-            "fetchTimeoutMs" to streamCommandWorkerFetchTimeoutMs,
-            "dedicatedRuntimePoolEnabled" to streamCommandWorkerDedicatedRuntimePoolEnabled,
-            "metrics" to mapOf(
-                "fetched" to stats.fetched,
-                "completed" to stats.completed,
-                "failed" to stats.failed,
-                "ackFailed" to stats.ackFailed,
-                "unsupported" to stats.unsupported,
-                "emptyPolls" to stats.emptyPolls,
-                "lastFetchedAt" to stats.lastFetchedAt,
-                "lastCompletedAt" to stats.lastCompletedAt,
-                "lastFailedAt" to stats.lastFailedAt,
-                "lastAckFailedAt" to stats.lastAckFailedAt,
-                "lastError" to stats.lastError
-            ),
-            "partitionMetrics" to stats.partitions.map { partition ->
-                mapOf(
-                    "partition" to partition.partition,
-                    "fetched" to partition.fetched,
-                    "completed" to partition.completed,
-                    "failed" to partition.failed,
-                    "ackFailed" to partition.ackFailed,
-                    "unsupported" to partition.unsupported,
-                    "localInFlight" to partition.localInFlight,
-                    "maxDeliveredCount" to partition.maxDeliveredCount,
-                    "lastFetchedStreamSequence" to partition.lastFetchedStreamSequence,
-                    "lastCompletedStreamSequence" to partition.lastCompletedStreamSequence,
-                    "lastFetchedAt" to partition.lastFetchedAt,
-                    "lastCompletedAt" to partition.lastCompletedAt,
-                    "lastFailedAt" to partition.lastFailedAt,
-                    "lastAckFailedAt" to partition.lastAckFailedAt,
-                    "oldestLocalInFlightAt" to partition.oldestLocalInFlightAt,
-                    "oldestLocalInFlightAgeMs" to partition.oldestLocalInFlightAgeMs,
-                    "lastError" to partition.lastError
-                )
-            },
-            "consumerMetrics" to stats.consumers.map { consumer ->
-                mapOf(
-                    "partition" to consumer.partition,
-                    "durableName" to consumer.durableName,
-                    "filterSubject" to consumer.filterSubject,
-                    "pending" to consumer.pending,
-                    "waiting" to consumer.waiting,
-                    "ackPending" to consumer.ackPending,
-                    "redelivered" to consumer.redelivered,
-                    "deliveredConsumerSequence" to consumer.deliveredConsumerSequence,
-                    "deliveredStreamSequence" to consumer.deliveredStreamSequence,
-                    "ackFloorConsumerSequence" to consumer.ackFloorConsumerSequence,
-                    "ackFloorStreamSequence" to consumer.ackFloorStreamSequence,
-                    "streamLastSequence" to consumer.streamLastSequence,
-                    "streamLag" to consumer.streamLag,
-                    "lastActiveAt" to consumer.lastActiveAt,
-                    "sampledAt" to consumer.sampledAt,
-                    "error" to consumer.error
-                )
-            }
         )
     }
 
@@ -518,12 +441,4 @@ internal class DiagnosticsGateway(
             )
         }
     )
-
-    private fun streamCommandBackpressureWorkerDurableNames(): List<String> {
-        return streamCommandBackpressureWorkerDurables
-            .split(',')
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-            .distinct()
-    }
 }

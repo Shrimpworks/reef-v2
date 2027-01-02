@@ -25,7 +25,6 @@ import org.apache.kafka.common.header.internals.RecordHeader
 import org.apache.kafka.common.serialization.StringDeserializer
 import org.apache.kafka.common.serialization.StringSerializer
 import java.time.Duration
-import java.time.Instant
 import java.util.ArrayDeque
 import java.util.Properties
 import java.util.concurrent.CompletableFuture
@@ -161,7 +160,7 @@ class KafkaStreamCommandPublisher(
         val record = ProducerRecord(
             topic,
             envelope.partition,
-            envelope.natsMessageId,
+            envelope.messageKey,
             envelope.payloadJson,
             listOf(RecordHeader(STREAM_SUBJECT_HEADER, envelope.subject.toByteArray(Charsets.UTF_8)))
         )
@@ -437,119 +436,42 @@ private val KAFKA_PRODUCER_METRIC_NAMES = setOf(
     "waiting-threads"
 )
 
-class KafkaStreamCommandSource(
+/**
+ * How many orders of one partition the engine still has to work off: the end of the log less the position the engine last
+ * committed under its name, [durableName].
+ */
+class KafkaCommandLagSource(
     private val bootstrapServers: String = RuntimeEnv.string("STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"),
     private val config: StreamCommandConfig = StreamCommandConfig(),
     private val partition: Int,
     private val durableName: String
-) : StreamCommandSource, StreamCommandTelemetrySource {
-    private val topic = config.streamName
-    private val topicPartition = TopicPartition(topic, partition)
-    private val ackedOffsets = sortedSetOf<Long>()
-    private val pendingRecords = ArrayDeque<ConsumerRecord<String, String>>()
-    private var nextCommitOffset: Long? = null
-    private var rewindOffset: Long? = null
+) : StreamCommandTelemetrySource {
+    private val topicPartition = TopicPartition(config.streamName, partition)
     private val consumer by lazy { openConsumer() }
-
-    override fun fetch(batchSize: Int, timeout: Duration): List<StreamCommandDelivery> {
-        synchronized(this) {
-            rewindOffset?.let { offset ->
-                consumer.seek(topicPartition, offset)
-                pendingRecords.removeIf { it.offset() >= offset }
-                rewindOffset = null
-            }
-            if (pendingRecords.isEmpty()) {
-                pendingRecords.addAll(consumer.poll(timeout).records(topicPartition))
-            }
-            val deliveryCount = minOf(batchSize, pendingRecords.size)
-            return buildList(deliveryCount) {
-                repeat(deliveryCount) {
-                    val record = pendingRecords.removeFirst()
-                    val subject = record.headers().lastHeader(STREAM_SUBJECT_HEADER)?.value()?.toString(Charsets.UTF_8)
-                        ?: StreamCommandWorkerFactory.subjectForPartitionCommand(config, partition, "SubmitOrder")
-                    add(
-                        KafkaStreamCommandDelivery(
-                            subject = subject,
-                            payloadJson = record.value(),
-                            streamSequence = kafkaStreamSequence(record.partition(), record.offset()),
-                            onAck = { recordAck(record.offset()) },
-                            onNak = { recordNak(record.offset()) }
-                        )
-                    )
-                }
-            }
-        }
-    }
 
     override fun consumerSnapshot(): StreamCommandConsumerSnapshot {
         return try {
             synchronized(this) {
                 val committed = consumer.committed(setOf(topicPartition))[topicPartition]?.offset()
-                    ?: beginningOffset()
+                    ?: consumer.beginningOffsets(listOf(topicPartition)).getValue(topicPartition)
                 val end = consumer.endOffsets(listOf(topicPartition)).getValue(topicPartition)
-                StreamCommandConsumerSnapshot(
-                    partition = partition,
-                    durableName = durableName,
-                    filterSubject = topic,
-                    pending = (end - committed).coerceAtLeast(0L),
-                    deliveredStreamSequence = consumer.position(topicPartition),
-                    ackFloorStreamSequence = committed,
-                    streamLastSequence = end,
-                    streamLag = (end - committed).coerceAtLeast(0L),
-                    sampledAt = Instant.now().toString()
-                )
+                StreamCommandConsumerSnapshot(partition, durableName, streamLag = (end - committed).coerceAtLeast(0L))
             }
         } catch (ex: Exception) {
-            StreamCommandConsumerSnapshot(
-                partition = partition,
-                durableName = durableName,
-                filterSubject = topic,
-                error = ex.message ?: ex::class.simpleName ?: "unknown"
-            )
+            StreamCommandConsumerSnapshot(partition, durableName, error = ex.message ?: ex::class.simpleName ?: "unknown")
         }
     }
 
     private fun openConsumer(): KafkaConsumer<String, String> {
-        val consumer = KafkaConsumer<String, String>(
+        return KafkaConsumer(
             Properties().apply {
                 put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers)
                 put(ConsumerConfig.GROUP_ID_CONFIG, durableName)
                 put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer::class.java.name)
                 put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer::class.java.name)
                 put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false")
-                put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
-                put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, RuntimeEnv.int("STREAM_ACK_KAFKA_MAX_POLL_RECORDS", 1_000, min = 1).toString())
             }
         )
-        consumer.assign(listOf(topicPartition))
-        nextCommitOffset = consumer.committed(setOf(topicPartition))[topicPartition]?.offset()
-            ?: consumer.beginningOffsets(listOf(topicPartition)).getValue(topicPartition)
-        return consumer
-    }
-
-    private fun recordAck(offset: Long) {
-        synchronized(this) {
-            var next = nextCommitOffset ?: beginningOffset()
-            if (offset < next) return
-            ackedOffsets.add(offset)
-            while (ackedOffsets.remove(next)) {
-                next += 1
-            }
-            if (next != nextCommitOffset) {
-                consumer.commitSync(mapOf(topicPartition to org.apache.kafka.clients.consumer.OffsetAndMetadata(next)))
-                nextCommitOffset = next
-            }
-        }
-    }
-
-    private fun recordNak(offset: Long) {
-        synchronized(this) {
-            rewindOffset = minOf(rewindOffset ?: offset, offset)
-        }
-    }
-
-    private fun beginningOffset(): Long {
-        return consumer.beginningOffsets(listOf(topicPartition)).getValue(topicPartition)
     }
 }
 
@@ -783,28 +705,6 @@ internal fun kafkaVenueEventConsumerProperties(
     put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, maxPollRecords.coerceAtLeast(1).toString())
     // How long nothing is stored after a crash: Kafka holds the work for the dead one until this has passed. Default: 45 s.
     put(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, "10000")
-}
-
-private class KafkaStreamCommandDelivery(
-    override val subject: String,
-    override val payloadJson: String,
-    override val streamSequence: Long,
-    private val onAck: () -> Unit,
-    private val onNak: () -> Unit
-) : StreamCommandDelivery {
-    override val deliveredCount: Long = 1L
-
-    override fun ack() {
-        onAck()
-    }
-
-    override fun nak() {
-        onNak()
-    }
-
-    override fun term() {
-        onAck()
-    }
 }
 
 private class KafkaVenueEventBatchDelivery(

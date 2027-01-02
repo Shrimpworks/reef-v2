@@ -68,9 +68,7 @@ object RuntimeDataSources {
             "default" -> globalDefault
             "runtime" -> globalDefault.coerceAtMost(16)
             "stream-intake" -> globalDefault.coerceAtLeast(32)
-            "stream-runtime" -> globalDefault.coerceAtLeast(24)
             "runtime-projection" -> globalDefault.coerceAtMost(16)
-            "stream-runtime-projection" -> globalDefault.coerceAtLeast(24)
             "command-capture", "idempotency" -> globalDefault.coerceAtMost(8)
             "admin-runtime" -> globalDefault.coerceAtMost(4)
             else -> globalDefault.coerceAtMost(8)
@@ -81,7 +79,7 @@ object RuntimeDataSources {
         val roleDefault = when (poolName) {
             "default" -> globalDefault
             "runtime" -> globalDefault.coerceAtMost(4)
-            "stream-intake", "stream-runtime", "stream-runtime-projection" -> globalDefault.coerceAtLeast(8)
+            "stream-intake" -> globalDefault.coerceAtLeast(8)
             "runtime-projection" -> globalDefault.coerceAtMost(4)
             else -> globalDefault.coerceAtMost(2)
         }

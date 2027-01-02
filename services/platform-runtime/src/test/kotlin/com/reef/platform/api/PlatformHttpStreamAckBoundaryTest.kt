@@ -38,7 +38,7 @@ class PlatformHttpStreamAckBoundaryTest : PlatformHttpBoundaryTestSupport() {
             assertContains(response.body, "\"processingMode\":\"stream-ack\"")
             assertContains(response.body, "\"statusUrl\":\"/api/v1/commands/cmd-stream-1\"")
             assertEquals(1, publisher.published.size)
-            assertEquals("client-1|/api/v1/orders/submit|idem-stream-1", publisher.published.single().natsMessageId)
+            assertEquals("client-1|/api/v1/orders/submit|idem-stream-1", publisher.published.single().messageKey)
             assertEquals(0, gateway.submitCalls)
 
             val hotPath = get(server.address.port, "/internal/perf/hot-path")

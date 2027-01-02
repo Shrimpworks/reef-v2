@@ -4,7 +4,6 @@ import { expectedRolesForRunProfile } from "./run-profile-roles.mjs";
 runTest("control room materializer profile treats projectors as optional", () => {
   const roles = expectedRolesForRunProfile("materializer-soak");
   assert.deepEqual(roles, {
-    workers: "stopped or disabled",
     materializers: "online",
     projectors: "optional unless read-model freshness is being measured",
   });
@@ -13,8 +12,7 @@ runTest("control room materializer profile treats projectors as optional", () =>
 runTest("stress metadata expected roles keep stable string shape", () => {
   for (const profile of ["stream-ack", "materializer-soak", "direct-nodb", "custom"]) {
     const roles = expectedRolesForRunProfile(profile);
-    assert.deepEqual(Object.keys(roles).sort(), ["materializers", "projectors", "workers"]);
-    assert.equal(typeof roles.workers, "string");
+    assert.deepEqual(Object.keys(roles).sort(), ["materializers", "projectors"]);
     assert.equal(typeof roles.materializers, "string");
     assert.equal(typeof roles.projectors, "string");
   }

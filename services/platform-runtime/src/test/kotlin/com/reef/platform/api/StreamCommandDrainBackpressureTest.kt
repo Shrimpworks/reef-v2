@@ -7,21 +7,21 @@ import kotlin.test.assertNull
 
 class StreamCommandDrainBackpressureTest {
     @Test
-    fun rejectsWhenWorkerStreamLagReachesThreshold() {
+    fun rejectsWhenTheEngineIsTooFarBehind() {
         val snapshot = StreamCommandDrainBackpressureSampler(
-            workerSources = listOf(FixedStreamCommandTelemetrySource(streamLag = 250))
+            engineSources = listOf(FixedStreamCommandTelemetrySource(streamLag = 250))
         ).snapshot()
 
-        val error = snapshot.backpressure(maxWorkerStreamLag = 200, maxProjectorLag = 0)
+        val error = snapshot.backpressure(maxEngineLag = 200, maxProjectorLag = 0)
 
-        assertEquals("STREAM_COMMAND_WORKER_BACKPRESSURE", error?.code)
-        assertEquals(250L, snapshot.maxWorkerStreamLag)
+        assertEquals("STREAM_COMMAND_ENGINE_BACKPRESSURE", error?.code)
+        assertEquals(250L, snapshot.maxEngineLag)
     }
 
     @Test
     fun rejectsWhenProjectorLagReachesThreshold() {
         val snapshot = StreamCommandDrainBackpressureSampler(
-            workerSources = emptyList(),
+            engineSources = emptyList(),
             projectionLagProvider = {
                 ProjectionLag(
                     projectionName = "runtime-normalized-submit",
@@ -30,7 +30,7 @@ class StreamCommandDrainBackpressureTest {
             }
         ).snapshot()
 
-        val error = snapshot.backpressure(maxWorkerStreamLag = 0, maxProjectorLag = 400)
+        val error = snapshot.backpressure(maxEngineLag = 0, maxProjectorLag = 400)
 
         assertEquals("STREAM_COMMAND_PROJECTOR_BACKPRESSURE", error?.code)
         assertEquals(500L, snapshot.projectorLag)
@@ -39,7 +39,7 @@ class StreamCommandDrainBackpressureTest {
     @Test
     fun allowsProjectorLagWhenVenueCorePolicyIsConfigured() {
         val snapshot = StreamCommandDrainBackpressureSampler(
-            workerSources = emptyList(),
+            engineSources = emptyList(),
             projectionLagProvider = {
                 ProjectionLag(
                     projectionName = "runtime-normalized-submit",
@@ -49,7 +49,7 @@ class StreamCommandDrainBackpressureTest {
         ).snapshot()
 
         val error = snapshot.backpressure(
-            maxWorkerStreamLag = 0,
+            maxEngineLag = 0,
             maxProjectorLag = 400,
             policy = StreamCommandDrainBackpressurePolicy.VenueCore
         )
@@ -71,36 +71,19 @@ class StreamCommandDrainBackpressureTest {
     }
 
     @Test
-    fun derivesBackpressureWorkerDurablesFromPartitionsAndWorkerCount() {
-        val durables = streamCommandBackpressureWorkerDurableNames(
-            config = StreamCommandConfig(partitionCount = 64),
-            explicitDurables = "",
-            workerCount = 4
-        )
+    fun namesTheEnginesPositionsAsTheEngineDoes() {
+        val names = engineDurableNames(StreamCommandConfig(partitionCount = 64), "reef-engine-direct")
 
-        assertEquals(64, durables.size)
-        assertEquals("reef-stream-worker-w0-p00", durables.first())
-        assertEquals("reef-stream-worker-w0-p15", durables[15])
-        assertEquals("reef-stream-worker-w1-p16", durables[16])
-        assertEquals("reef-stream-worker-w3-p63", durables.last())
-    }
-
-    @Test
-    fun explicitBackpressureWorkerDurablesOverrideDerivedNames() {
-        assertEquals(
-            listOf("worker-a", "worker-b"),
-            streamCommandBackpressureWorkerDurableNames(
-                config = StreamCommandConfig(partitionCount = 64),
-                explicitDurables = " worker-a,worker-b,worker-a ",
-                workerCount = 4
-            )
-        )
+        assertEquals(64, names.size)
+        assertEquals("reef-engine-direct-p00", names.first())
+        assertEquals("reef-engine-direct-p63", names.last())
+        assertEquals("reef-engine-direct-p005", engineDurableNames(StreamCommandConfig(partitionCount = 128), "reef-engine-direct")[5])
     }
 
     @Test
     fun allowsIntakeWhenDrainLagIsBelowThresholds() {
         val snapshot = StreamCommandDrainBackpressureSampler(
-            workerSources = listOf(FixedStreamCommandTelemetrySource(streamLag = 25)),
+            engineSources = listOf(FixedStreamCommandTelemetrySource(streamLag = 25)),
             projectionLagProvider = {
                 ProjectionLag(
                     projectionName = "runtime-normalized-submit",
@@ -109,7 +92,7 @@ class StreamCommandDrainBackpressureTest {
             }
         ).snapshot()
 
-        val error = snapshot.backpressure(maxWorkerStreamLag = 100, maxProjectorLag = 100)
+        val error = snapshot.backpressure(maxEngineLag = 100, maxProjectorLag = 100)
 
         assertNull(error)
     }
@@ -121,8 +104,7 @@ private class FixedStreamCommandTelemetrySource(
     override fun consumerSnapshot(): StreamCommandConsumerSnapshot {
         return StreamCommandConsumerSnapshot(
             partition = 0,
-            durableName = "reef-stream-worker-w0-p00",
-            filterSubject = "reef.cmd.v1.p00.>",
+            durableName = "reef-engine-direct-p00",
             streamLag = streamLag
         )
     }

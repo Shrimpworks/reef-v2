@@ -5,19 +5,17 @@ runTest("allows non stream-ack stress without session config", () => {
   validateStressRunShape({
     profile: "default",
     sessionConfig: "",
-    captureStreamAckWorkerStats: false,
     captureStreamAckProjectorStats: false,
   });
 });
 
-runTest("requires session config for stream-ack worker diagnostics", () => {
+runTest("requires session config for projector statistics", () => {
   assert.throws(
     () =>
       validateStressRunShape({
         profile: "stream-submit",
         sessionConfig: "",
-        captureStreamAckWorkerStats: true,
-        captureStreamAckProjectorStats: false,
+        captureStreamAckProjectorStats: true,
       }),
     /stream-ack stress requires DEV_STRESS_SESSION_CONFIG/,
   );
@@ -27,7 +25,6 @@ runTest("allows stream-ack when a session config is supplied", () => {
   validateStressRunShape({
     profile: "stream-submit",
     sessionConfig: "/tmp/stream-ack-submit-spread.yaml",
-    captureStreamAckWorkerStats: true,
     captureStreamAckProjectorStats: true,
   });
 });
@@ -36,7 +33,6 @@ runTest("allows materializer profile without stream-ack session config", () => {
   validateStressRunShape({
     profile: "capacity-heavy",
     sessionConfig: "",
-    captureStreamAckWorkerStats: false,
     captureStreamAckProjectorStats: false,
     captureStreamDirectStats: true,
     captureVenueEventMaterializerStats: true,

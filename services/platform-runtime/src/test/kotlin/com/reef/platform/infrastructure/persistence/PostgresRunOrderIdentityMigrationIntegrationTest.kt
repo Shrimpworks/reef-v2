@@ -51,20 +51,7 @@ class PostgresRunOrderIdentityMigrationIntegrationTest {
                 kotlin.test.assertContains(conflict.message.orEmpty(), "replay conflict")
             }
             val fresh = PostgresRuntimePersistence(source)
-            // Retained canonical snapshots carry proven scope; legacy projection rows are never copied.
-            fresh.appendCanonicalSubmitOutcomes(retainedOutcomes.mapIndexed { index, outcome ->
-                CanonicalSubmitOutcome(
-                    runId = requireNotNull(outcome.acceptedOrder).runId, venueSessionId = "session",
-                    partitionId = 0, partitionSequence = index + 1L, streamName = "commands",
-                    streamSequence = index + 1L, commandId = outcome.commandId, idempotencyKey = outcome.commandId,
-                    payloadHash = "hash-${outcome.commandId}", instrumentId = "AAPL", commandType = "SubmitOrder",
-                    resultStatus = "accepted", rejectCode = "", acceptedAt = "2026-10-01T00:00:00Z",
-                    completedAt = "2026-10-01T00:01:00Z", engineShardId = "shard", outcome = outcome
-                )
-            })
-            assertEquals(2, fresh.projectCanonicalSubmitOutcomes("fresh-rebuild", 500))
-            assertEquals(0, fresh.projectCanonicalSubmitOutcomes("fresh-rebuild", 500))
-            assertEquals(2, fresh.projectCanonicalSubmitOutcomes("fresh-replay", 500))
+            fresh.persistSubmitOutcomes(retainedOutcomes)
             assertEquals(2, fresh.rebuildOrderLifecycleState())
             for (run in listOf("run-a", "run-b")) {
                 val identity = RuntimeOrderIdentity(run, "shared")

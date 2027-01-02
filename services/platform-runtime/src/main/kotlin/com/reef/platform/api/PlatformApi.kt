@@ -17,8 +17,6 @@ import com.reef.platform.domain.SupportedIntradayBarIntervals
 import com.reef.platform.domain.TradeCreated
 import com.reef.platform.infrastructure.diagnostics.HotPathMetrics
 import com.reef.platform.infrastructure.persistence.CanonicalCommandOutcome
-import com.reef.platform.infrastructure.persistence.CanonicalCommandResult
-import com.reef.platform.infrastructure.persistence.CanonicalSubmitOutcome
 import com.reef.platform.infrastructure.persistence.MarketDataDepthLevel
 import com.reef.platform.infrastructure.persistence.MarketDataDepthSnapshot
 import com.reef.platform.infrastructure.persistence.MarketDataSnapshot
@@ -39,7 +37,6 @@ private const val MaxIntradayBarBuckets = 1_500L
 class PlatformApi(
     private val orderService: OrderApplicationService = OrderApplicationService()
 ) {
-    private val defaultProjectionSource = "venue-event-batch"
     private val defaultVenueProjectionName = "runtime-normalized-venue-outcomes"
     private val defaultMarketDataProjectionName = "market-data-top-of-book"
 
@@ -111,14 +108,6 @@ class PlatformApi(
         orderService.persistSubmitOutcomes(outcomes)
     }
 
-    fun appendCanonicalSubmitOutcomes(outcomes: List<CanonicalSubmitOutcome>) {
-        orderService.appendCanonicalSubmitOutcomes(outcomes)
-    }
-
-    fun projectCanonicalSubmitOutcomes(projectionName: String, batchSize: Int, partitions: List<Int> = emptyList()): Long {
-        return orderService.projectCanonicalSubmitOutcomes(projectionName, batchSize, partitions)
-    }
-
     fun projectCanonicalCommandOutcomes(
         projectionName: String,
         batchSize: Int,
@@ -135,34 +124,30 @@ class PlatformApi(
 
     fun projectionStatus(
         projectionName: String,
-        partitions: List<Int> = emptyList(),
-        source: String = "canonical-submit"
+        partitions: List<Int> = emptyList()
     ): ProjectionStatus {
-        return orderService.projectionStatus(projectionName, partitions, source)
+        return orderService.projectionStatus(projectionName, partitions)
     }
 
     fun projectionStatusWithoutCount(
         projectionName: String,
-        partitions: List<Int> = emptyList(),
-        source: String = "canonical-submit"
-    ): ProjectionStatus = orderService.projectionStatusWithoutCount(projectionName, partitions, source)
+        partitions: List<Int> = emptyList()
+    ): ProjectionStatus = orderService.projectionStatusWithoutCount(projectionName, partitions)
 
     fun projectionLag(
         projectionName: String,
-        partitions: List<Int> = emptyList(),
-        source: String = "canonical-submit"
-    ): ProjectionLag = orderService.projectionLag(projectionName, partitions, source)
+        partitions: List<Int> = emptyList()
+    ): ProjectionLag = orderService.projectionLag(projectionName, partitions)
 
     fun dataAvailability(
         venueProjectionName: String = defaultVenueProjectionName,
-        marketDataProjectionName: String = defaultMarketDataProjectionName,
-        source: String = defaultProjectionSource
+        marketDataProjectionName: String = defaultMarketDataProjectionName
     ): String {
-        val venueStatus = projectionStatus(venueProjectionName, source = source)
-        val marketDataStatus = projectionStatus(marketDataProjectionName, source = source)
+        val venueStatus = projectionStatus(venueProjectionName)
+        val marketDataStatus = projectionStatus(marketDataProjectionName)
         return JsonCodec.writeObject(
             "generatedAt" to java.time.Instant.now().toString(),
-            "source" to source,
+            "source" to PROJECTION_SOURCE,
             "projections" to listOf(
                 projectionStatusMap(venueStatus, "canonical venue outcome projection"),
                 projectionStatusMap(marketDataStatus, "top-of-book market data projection")
@@ -253,10 +238,6 @@ class PlatformApi(
 
     fun canonicalCommandOutcome(commandId: String): CanonicalCommandOutcome? {
         return orderService.canonicalCommandOutcome(commandId)
-    }
-
-    fun canonicalCommandResult(commandId: String): CanonicalCommandResult? {
-        return orderService.canonicalCommandResult(commandId)
     }
 
     fun venueEventBatchCommandReference(commandId: String): VenueEventBatchCommandReference? {
@@ -471,8 +452,8 @@ class PlatformApi(
 
     fun projectionDirtyQueueStats() = orderService.projectionDirtyQueueStats()
     fun projectionDirtyQueueMarkerStats() = orderService.projectionDirtyQueueMarkerStats()
-    fun projectionLagUpTo(projectionName: String, partitions: List<Int>, source: String, threshold: Long) =
-        orderService.projectionLagUpTo(projectionName, partitions, source, threshold)
+    fun projectionLagUpTo(projectionName: String, partitions: List<Int>, threshold: Long) =
+        orderService.projectionLagUpTo(projectionName, partitions, threshold)
 
     fun marketDataSnapshot(
         instrumentId: String,

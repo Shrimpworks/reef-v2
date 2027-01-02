@@ -70,13 +70,13 @@ class PlatformHttpLegacyMutationGateBoundaryTest : PlatformHttpBoundaryTestSuppo
     }
 
     @Test
-    fun workerRoleDoesNotExposePublicCommandIntake() {
+    fun projectorRoleDoesNotExposePublicCommandIntake() {
         val server = testServerWithGateway(
             gateway = EchoOrderEngineGateway(),
-            runtimeRole = PlatformRuntimeRole.Worker
+            runtimeRole = PlatformRuntimeRole.Projector
         )
         try {
-            val internal = get(server.address.port, "/internal/stream-ack/worker/stats")
+            val internal = get(server.address.port, "/internal/perf/hot-path")
             val publicSubmit = post(
                 port = server.address.port,
                 path = "/api/v1/orders/submit",

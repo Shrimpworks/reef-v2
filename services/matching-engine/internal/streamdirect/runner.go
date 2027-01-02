@@ -73,14 +73,7 @@ func StartRunner(parent context.Context, service *app.Service, config RuntimeCon
 	if len(config.Partitions) == 0 {
 		return nil, fmt.Errorf("matching-engine direct stream requires at least one partition")
 	}
-	switch config.LogProvider {
-	case "", "jetstream":
-		return startRunnerWithRetry(parent, service, config, startNatsRunner)
-	case "kafka":
-		return startRunnerWithRetry(parent, service, config, startKafkaRunner)
-	default:
-		return nil, fmt.Errorf("unsupported direct stream provider %q", config.LogProvider)
-	}
+	return startRunnerWithRetry(parent, service, config, startKafkaRunner)
 }
 
 func startRunnerWithRetry(parent context.Context, service *app.Service, config RuntimeConfig, start func(context.Context, *app.Service, RuntimeConfig) (*Runner, error)) (*Runner, error) {
@@ -103,7 +96,7 @@ func startRunnerWithRetry(parent context.Context, service *app.Service, config R
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("matching-engine direct stream startup failed after %s: %w", timeout, lastErr)
 		}
-		log.Printf("matching-engine direct stream startup waiting for provider=%s: %v", config.LogProvider, err)
+		log.Printf("matching-engine direct stream startup waiting for Kafka: %v", err)
 		timer := time.NewTimer(time.Second)
 		select {
 		case <-parent.Done():
@@ -112,53 +105,6 @@ func startRunnerWithRetry(parent context.Context, service *app.Service, config R
 		case <-timer.C:
 		}
 	}
-}
-
-func startNatsRunner(parent context.Context, service *app.Service, config RuntimeConfig) (*Runner, error) {
-	natsConfig := NatsConfig{
-		URL:                  config.NatsURL,
-		CommandStream:        config.CommandStream,
-		CommandSubjectPrefix: config.CommandSubjectPrefix,
-		EventStream:          config.EventStream,
-		EventSubjectPrefix:   config.EventSubjectPrefix,
-		PartitionCount:       config.PartitionCount,
-		AckWait:              config.AckWait,
-		MaxAckPending:        config.MaxAckPending,
-	}
-	nc, js, err := ConnectNats(natsConfig)
-	if err != nil {
-		return nil, err
-	}
-	if err := EnsureEventStream(js, config.EventStream, config.EventSubjectPrefix); err != nil {
-		nc.Close()
-		return nil, err
-	}
-	ctx, cancel := context.WithCancel(parent)
-	runner := newRunner(cancel)
-	runner.close = nc.Close
-	for _, partition := range config.Partitions {
-		source := NewNatsCommandSource(js, natsConfig, partition, config.DurablePrefix)
-		commandSource := wrapCommandSourceWithLocalFaultHooks(source, config)
-		publisher := wrapEventBatchPublisherWithLocalFaultHooks(
-			NewNatsEventBatchPublisher(js, config.EventStream, config.EventSubjectPrefix, config.PartitionCount),
-			config,
-		)
-		processor := NewProcessor(service, commandSource, publisher, ProcessorConfig{
-			ShardID:              config.ShardID,
-			Partition:            partition,
-			BatchSize:            config.BatchSize,
-			FetchTimeout:         config.FetchTimeout,
-			PollInterval:         config.PollInterval,
-			CommandStream:        config.CommandStream,
-			EventStreamName:      config.EventStream,
-			Source:               "jetstream",
-			StopAfterAckFail:     config.TestStopAfterAckFail,
-			StopAfterPublishFail: config.TestStopAfterPublishFail,
-		})
-		runner.processors = append(runner.processors, processor)
-		runner.startLane(ctx, partition, processor)
-	}
-	return runner, nil
 }
 
 func startKafkaRunner(parent context.Context, service *app.Service, config RuntimeConfig) (*Runner, error) {
@@ -276,42 +222,6 @@ func startKafkaRunner(parent context.Context, service *app.Service, config Runti
 		runner.startLane(ctx, lane.partition, lane.processor)
 	}
 	return runner, nil
-}
-
-func wrapCommandSourceWithLocalFaultHooks(source CommandSource, config RuntimeConfig) CommandSource {
-	if !config.TestFailAckOnce {
-		return source
-	}
-	return &localAckFailureSource{
-		delegate:             source,
-		injectedFailureCount: &atomic.Uint64{},
-	}
-}
-
-type localAckFailureSource struct {
-	delegate             CommandSource
-	injectedFailureCount *atomic.Uint64
-}
-
-func (s *localAckFailureSource) Fetch(ctx context.Context, batchSize int, timeout time.Duration) ([]CommandDelivery, error) {
-	return s.delegate.Fetch(ctx, batchSize, timeout)
-}
-
-func (s *localAckFailureSource) AckBatch(deliveries []CommandDelivery) (int, error) {
-	if s.injectedFailureCount.CompareAndSwap(0, 1) {
-		return 0, errors.New("injected matching-engine ack failure before command offset commit")
-	}
-	if batchAcker, ok := s.delegate.(BatchCommandAcker); ok {
-		return batchAcker.AckBatch(deliveries)
-	}
-	acked := 0
-	for _, delivery := range deliveries {
-		if err := delivery.Ack(); err != nil {
-			return acked, err
-		}
-		acked++
-	}
-	return acked, nil
 }
 
 func wrapEventBatchPublisherWithLocalFaultHooks(publisher EventBatchPublisher, config RuntimeConfig) EventBatchPublisher {

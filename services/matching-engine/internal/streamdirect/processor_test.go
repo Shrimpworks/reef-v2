@@ -406,7 +406,25 @@ func TestProcessorRecordsUnackedLagWhenAckFailsAfterEventPublish(t *testing.T) {
 	}
 }
 
-func TestLocalAckFailureHookFailsOnceAfterEventPublish(t *testing.T) {
+// localAckFailureSource refuses the first acknowledgement.
+type localAckFailureSource struct {
+	delegate CommandSource
+	refused  bool
+}
+
+func (s *localAckFailureSource) Fetch(ctx context.Context, batchSize int, timeout time.Duration) ([]CommandDelivery, error) {
+	return s.delegate.Fetch(ctx, batchSize, timeout)
+}
+
+func (s *localAckFailureSource) AckBatch(deliveries []CommandDelivery) (int, error) {
+	if !s.refused {
+		s.refused = true
+		return 0, errors.New("injected matching-engine ack failure before command offset commit")
+	}
+	return s.delegate.(BatchCommandAcker).AckBatch(deliveries)
+}
+
+func TestRefusedAckAfterPublishIsDoneAgainOnRedelivery(t *testing.T) {
 	payload := map[string]string{
 		"commandId":     "cmd-local-ack-fail",
 		"occurredAt":    "2026-07-04T00:00:00Z",
@@ -426,12 +444,9 @@ func TestLocalAckFailureHookFailsOnceAfterEventPublish(t *testing.T) {
 	publisher := &fakePublisher{}
 
 	first := newFakeDelivery("reef.cmd.v1.p00.session.STK001.SubmitOrder", 15, payload)
-	firstSource := wrapCommandSourceWithLocalFaultHooks(&fakeBatchAckSource{
+	firstSource := &localAckFailureSource{delegate: &fakeBatchAckSource{
 		fakeSource: fakeSource{deliveries: []CommandDelivery{first}},
-	}, RuntimeConfig{
-		TestFailAckOnce:      true,
-		TestStopAfterAckFail: true,
-	})
+	}}
 	firstProcessor := NewProcessor(service, firstSource, publisher, ProcessorConfig{
 		ShardID:          "engine-test",
 		Partition:        0,
@@ -453,9 +468,9 @@ func TestLocalAckFailureHookFailsOnceAfterEventPublish(t *testing.T) {
 	}
 
 	redelivered := newFakeDelivery("reef.cmd.v1.p00.session.STK001.SubmitOrder", 15, payload)
-	redeliverySource := wrapCommandSourceWithLocalFaultHooks(&fakeBatchAckSource{
+	redeliverySource := &fakeBatchAckSource{
 		fakeSource: fakeSource{deliveries: []CommandDelivery{redelivered}},
-	}, RuntimeConfig{})
+	}
 	redeliveryProcessor := NewProcessor(service, redeliverySource, publisher, ProcessorConfig{
 		ShardID:   "engine-test",
 		Partition: 0,

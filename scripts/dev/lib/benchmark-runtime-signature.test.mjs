@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { collectBenchmarkRuntimeSnapshot, buildRuntimeConfigurationEvidence, runtimeConfigurationSignature } from "./benchmark-runtime-signature.mjs";
 
-const names = ["postgres", "boundary-postgres", "projection-postgres", "nats", "matching-engine", "platform-api", "platform-worker-0", "platform-projector-0", "platform-materializer"];
+const names = ["postgres", "boundary-postgres", "projection-postgres", "kafka", "matching-engine", "platform-api", "platform-projector-0", "platform-materializer"];
 function fixture({ toggle = "true", change = () => {}, failDb = false } = {}) {
   const containers = names.map((name) => ({ Id: name, Image: `sha256:${"a".repeat(64)}`, State: { Running: true }, Config: { Labels: { "com.docker.compose.service": name }, Env: [`PASSWORD=secret`, `PROJECTION_DOWNSTREAM_INSTRUMENTATION_ENABLED=${toggle}`], Cmd: ["server"], Entrypoint: [], WorkingDir: "/app", User: "reef" }, HostConfig: { Memory: 1024 }, Mounts: [] }));
   change(containers);
@@ -27,7 +27,7 @@ test("hashes effective config without secrets and excludes only instrumentation 
 
 test("runtime changes affect fingerprint", async () => {
   const baseline = await collectBenchmarkRuntimeSnapshot({ run: fixture() });
-  for (const change of [c => c[5].Config.Env.push("PROJECTION_BATCH_SIZE=1"), c => c[5].Config.Env.push("POOL_SIZE=2"), c => c[5].Image = `sha256:${"b".repeat(64)}`, c => c[5].HostConfig.Memory = 2048, c => c[5].Config.Cmd = ["other"], c => c.push({ ...structuredClone(c[7]), Id: "extra", Config: { ...c[7].Config, Labels: { "com.docker.compose.service": "platform-projector-1" } } })]) {
+  for (const change of [c => c[5].Config.Env.push("PROJECTION_BATCH_SIZE=1"), c => c[5].Config.Env.push("POOL_SIZE=2"), c => c[5].Image = `sha256:${"b".repeat(64)}`, c => c[5].HostConfig.Memory = 2048, c => c[5].Config.Cmd = ["other"], c => c.push({ ...structuredClone(c[6]), Id: "extra", Config: { ...c[6].Config, Labels: { "com.docker.compose.service": "platform-projector-1" } } })]) {
     const changed = await collectBenchmarkRuntimeSnapshot({ run: fixture({ change }) });
     assert.equal(changed.complete, true);
     assert.notEqual(changed.fingerprint, baseline.fingerprint);
@@ -36,18 +36,12 @@ test("runtime changes affect fingerprint", async () => {
 });
 
 test("missing roles or database settings fail closed without leaking errors", async () => {
-  for (const run of [fixture({ change: c => c.splice(7, 1) }), fixture({ failDb: true }), async () => { throw Error("PASSWORD=secret"); }]) {
+  for (const run of [fixture({ change: c => c.splice(6, 1) }), fixture({ failDb: true }), async () => { throw Error("PASSWORD=secret"); }]) {
     const snapshot = await collectBenchmarkRuntimeSnapshot({ run });
     assert.equal(snapshot.complete, false);
     assert.equal(JSON.stringify(snapshot).includes("secret"), false);
     assert.equal(runtimeConfigurationSignature(buildRuntimeConfigurationEvidence(snapshot, snapshot)), null);
   }
-});
-
-
-test("direct venue-core profile does not require stream-ack workers", async () => {
-  const snapshot = await collectBenchmarkRuntimeSnapshot({ run: fixture({ change: c => c.splice(6, 1) }) });
-  assert.equal(snapshot.complete, true);
 });
 
 test("host and effective database changes reject equality", async () => {

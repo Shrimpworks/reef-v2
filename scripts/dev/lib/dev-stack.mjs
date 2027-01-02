@@ -10,34 +10,6 @@ export async function devUp(options = {}) {
   await startFullStack(context);
 }
 
-export async function devReset(options = {}) {
-  const context = createContext(options);
-  configureComposeProfiles(context);
-
-  context.log("stopping stack and removing volumes...");
-  await context.run(
-    "docker",
-    composeArgs(["--profile", "*", "down", "--volumes", "--remove-orphans"], context.processEnv),
-  );
-
-  context.log("starting postgres...");
-  await startPostgres(context);
-  await runMigrations(context);
-
-  context.log("starting stack...");
-  await startFullStack(context);
-
-  if (context.runSmoke) {
-    context.log(`running smoke verification (timeout=${context.smokeWaitTimeoutSeconds}s)...`);
-    if (!context.processEnv.DEV_WAIT_TIMEOUT_SECONDS) {
-      context.processEnv.DEV_WAIT_TIMEOUT_SECONDS = context.smokeWaitTimeoutSeconds;
-    }
-    await context.run("node", ["scripts/dev/smoke.mjs"]);
-  } else {
-    context.log("skipping smoke verification (set DEV_RESET_RUN_SMOKE=1 to enable)");
-  }
-}
-
 function createContext(options) {
   const env = options.env ?? readEnv;
   return {
@@ -48,8 +20,6 @@ function createContext(options) {
     profiles: env("DEV_COMPOSE_PROFILES", ""),
     buildImages: env("DEV_COMPOSE_BUILD", "1") !== "0",
     waitTimeoutSeconds: env("DEV_COMPOSE_WAIT_TIMEOUT_SECONDS", "300"),
-    runSmoke: env("DEV_RESET_RUN_SMOKE", "0") === "1",
-    smokeWaitTimeoutSeconds: env("DEV_RESET_SMOKE_WAIT_TIMEOUT_SECONDS", "45"),
   };
 }
 

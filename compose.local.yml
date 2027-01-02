@@ -129,32 +129,9 @@ services:
       timeout: 3s
       retries: 20
 
-  nats:
-    image: nats:2.15-alpine
-    container_name: reef-nats
-    command: ["-js", "-sd", "/data/jetstream", "-m", "8222"]
-    ports:
-      - "${REEF_NATS_HOST_PORT:-4222}:4222"
-      - "${REEF_NATS_MONITOR_HOST_PORT:-8222}:8222"
-    volumes:
-      - reef-nats-data:/data/jetstream
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:8222/healthz"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
-  nats-box:
-    image: natsio/nats-box:0.20.0
-    profiles: ["stream-ack-tools"]
-    depends_on:
-      nats:
-        condition: service_healthy
-
   kafka:
     image: apache/kafka:4.4.0
     container_name: reef-kafka
-    profiles: ["kafka"]
     environment:
       KAFKA_NODE_ID: "1"
       KAFKA_PROCESS_ROLES: "broker,controller"
@@ -206,26 +183,6 @@ services:
     ports:
       - "${REEF_PLATFORM_API_HOST_PORT:-8080}:8080"
 
-  platform-worker-0:
-    container_name: reef-platform-worker-0
-    ports:
-      - "${REEF_PLATFORM_WORKER_0_HOST_PORT:-8082}:8080"
-
-  platform-worker-1:
-    container_name: reef-platform-worker-1
-    ports:
-      - "${REEF_PLATFORM_WORKER_1_HOST_PORT:-8083}:8080"
-
-  platform-worker-2:
-    container_name: reef-platform-worker-2
-    ports:
-      - "${REEF_PLATFORM_WORKER_2_HOST_PORT:-8086}:8080"
-
-  platform-worker-3:
-    container_name: reef-platform-worker-3
-    ports:
-      - "${REEF_PLATFORM_WORKER_3_HOST_PORT:-8087}:8080"
-
   platform-projector-0:
     container_name: reef-platform-projector-0
     ports:
@@ -270,5 +227,4 @@ volumes:
   reef-postgres-data:
   reef-boundary-postgres-data:
   reef-projection-postgres-data:
-  reef-nats-data:
   reef-kafka-data:

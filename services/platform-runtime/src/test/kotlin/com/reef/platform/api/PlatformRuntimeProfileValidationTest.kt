@@ -102,35 +102,19 @@ class PlatformRuntimeProfileValidationTest {
     }
 
     @Test
-    fun rejectsNoopPublisherWithVenueEventBatchProjectionSource() {
+    fun rejectsNoopPublisherWithProjectorEnabled() {
         val config = PlatformRuntimeProfileConfig.fromEnv(
             envLookup(
                 "EXTERNAL_API_COMMAND_PROCESSING_MODE" to "stream-ack",
                 "STREAM_ACK_PUBLISHER" to "noop",
                 "STREAM_ACK_INTAKE_STORE" to "postgres",
-                "STREAM_ACK_PROJECTOR_ENABLED" to "true",
-                "STREAM_ACK_PROJECTION_SOURCE" to "venue-event-batch"
+                "STREAM_ACK_PROJECTOR_ENABLED" to "true"
             )
         )
 
         val issues = PlatformRuntimeProfileValidator.violations(config)
         assertEquals(1, issues.size)
-        assertTrue(issues.single().contains("STREAM_ACK_PROJECTION_SOURCE=venue-event-batch"))
-    }
-
-    @Test
-    fun noopPublisherWithCanonicalSubmitProjectionSourceIsAllowed() {
-        val config = PlatformRuntimeProfileConfig.fromEnv(
-            envLookup(
-                "EXTERNAL_API_COMMAND_PROCESSING_MODE" to "stream-ack",
-                "STREAM_ACK_PUBLISHER" to "noop",
-                "STREAM_ACK_INTAKE_STORE" to "postgres",
-                "STREAM_ACK_PROJECTOR_ENABLED" to "true",
-                "STREAM_ACK_PROJECTION_SOURCE" to "canonical-submit"
-            )
-        )
-
-        assertEquals(emptyList(), PlatformRuntimeProfileValidator.violations(config))
+        assertTrue(issues.single().contains("STREAM_ACK_PROJECTOR_ENABLED=true"))
     }
 
     @Test
@@ -176,7 +160,6 @@ class PlatformRuntimeProfileValidationTest {
                 "STREAM_ACK_INTAKE_STORE" to "inmemory",
                 "STREAM_ACK_INMEMORY_INTAKE_MAX_ENTRIES" to "0",
                 "STREAM_ACK_PROJECTOR_ENABLED" to "true",
-                "STREAM_ACK_PROJECTION_SOURCE" to "venue-event-batch",
                 "VENUE_EVENT_MATERIALIZER_ENABLED" to "true",
                 "MARKET_DATA_PROJECTOR_ENABLED" to "true",
                 "ORDER_LIFECYCLE_PROJECTOR_ENABLED" to "true"
@@ -209,25 +192,7 @@ class PlatformRuntimeProfileValidationTest {
         PlatformRuntimeProfileValidator.requireValidProfile(config)
     }
 
-    // --- durable JetStream / Kafka stream-ack profiles pass when properly bounded ---
-
-    @Test
-    fun jetStreamDurablePublisherProfileWithPostgresStoreIsValid() {
-        val config = PlatformRuntimeProfileConfig.fromEnv(
-            envLookup(
-                "EXTERNAL_API_COMMAND_PROCESSING_MODE" to "stream-ack",
-                "STREAM_ACK_PUBLISHER" to "log",
-                "STREAM_ACK_LOG_PROVIDER" to "jetstream",
-                "STREAM_ACK_INTAKE_STORE" to "postgres",
-                "VENUE_EVENT_MATERIALIZER_ENABLED" to "true",
-                "STREAM_ACK_PROJECTOR_ENABLED" to "true",
-                "STREAM_ACK_PROJECTION_SOURCE" to "venue-event-batch"
-            )
-        )
-
-        assertEquals(PlatformRuntimeProfilePublisherKind.JetStream, config.resolvedPublisherKind)
-        assertEquals(emptyList(), PlatformRuntimeProfileValidator.violations(config))
-    }
+    // --- durable stream-ack profiles pass when properly bounded ---
 
     @Test
     fun kafkaDurablePublisherProfileWithBoundedInMemoryStoreIsValid() {
@@ -235,7 +200,6 @@ class PlatformRuntimeProfileValidationTest {
             envLookup(
                 "EXTERNAL_API_COMMAND_PROCESSING_MODE" to "stream-ack",
                 "STREAM_ACK_PUBLISHER" to "stream",
-                "STREAM_ACK_LOG_PROVIDER" to "kafka",
                 "STREAM_ACK_INTAKE_STORE" to "inmemory",
                 "STREAM_ACK_INMEMORY_INTAKE_MAX_ENTRIES" to "250000",
                 "VENUE_EVENT_MATERIALIZER_ENABLED" to "true"
@@ -247,12 +211,11 @@ class PlatformRuntimeProfileValidationTest {
     }
 
     @Test
-    fun blankPublisherFollowsTheLogProvider() {
+    fun blankPublisherIsKafka() {
         val config = PlatformRuntimeProfileConfig.fromEnv(
             envLookup(
                 "EXTERNAL_API_COMMAND_PROCESSING_MODE" to "stream-ack",
-                "STREAM_ACK_PUBLISHER" to "",
-                "STREAM_ACK_LOG_PROVIDER" to "kafka"
+                "STREAM_ACK_PUBLISHER" to ""
             )
         )
 
@@ -304,10 +267,10 @@ class PlatformRuntimeProfileValidationTest {
     }
 
     @Test
-    fun defaultPublisherAndProviderResolveToJetStreamWhenUnset() {
+    fun defaultPublisherAndStoreWhenUnset() {
         val config = PlatformRuntimeProfileConfig.fromEnv(envLookup())
 
-        assertEquals(PlatformRuntimeProfilePublisherKind.JetStream, config.resolvedPublisherKind)
+        assertEquals(PlatformRuntimeProfilePublisherKind.Kafka, config.resolvedPublisherKind)
         assertEquals(PlatformRuntimeProfileIntakeStoreKind.Postgres, config.resolvedIntakeStoreKind)
         // stream-ack is not even the default processing mode, so this config is valid regardless.
         assertEquals(emptyList(), PlatformRuntimeProfileValidator.violations(config))

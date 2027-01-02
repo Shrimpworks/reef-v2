@@ -96,32 +96,6 @@ internal fun PersistableSubmitOutcome.toJsonObject(): String {
         "\"events\":${lifecycleEvents.toJsonArray { it.toJsonObject() }}}"
 }
 
-internal fun CanonicalSubmitOutcome.toJsonObject(): String {
-    val fields = listOf(
-        "runId" to runId,
-        "venueSessionId" to venueSessionId,
-        "partitionId" to partitionId.toString(),
-        "partitionSequence" to partitionSequence.toString(),
-        "streamName" to streamName,
-        "streamSequence" to streamSequence.toString(),
-        "commandId" to commandId,
-        "idempotencyKey" to idempotencyKey,
-        "payloadHash" to payloadHash,
-        "instrumentId" to instrumentId,
-        "commandType" to commandType,
-        "resultStatus" to resultStatus,
-        "rejectCode" to rejectCode,
-        "acceptedAt" to acceptedAt,
-        "completedAt" to completedAt,
-        "engineShardId" to engineShardId
-    ).joinToString(",") { (key, value) ->
-        "\"${escapeJson(key)}\":\"${escapeJson(value)}\""
-    }
-    return "{$fields," +
-        "\"resultPayload\":${outcome.toJsonObject()}," +
-        "\"events\":${outcome.lifecycleEvents.toJsonArray { it.toJsonObject() }}}"
-}
-
 internal fun VenueEventBatchFact.toJsonObject(): String {
     val fields = listOf(
         "batchId" to batchId,

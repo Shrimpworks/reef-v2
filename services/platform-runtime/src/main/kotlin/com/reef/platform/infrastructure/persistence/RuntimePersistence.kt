@@ -34,40 +34,6 @@ data class PersistableSubmitOutcome(
     val runId: String = ""
 )
 
-data class CanonicalSubmitOutcome(
-    val runId: String,
-    val venueSessionId: String,
-    val partitionId: Int,
-    val partitionSequence: Long,
-    val streamName: String,
-    val streamSequence: Long,
-    val commandId: String,
-    val idempotencyKey: String,
-    val payloadHash: String,
-    val instrumentId: String,
-    val commandType: String,
-    val resultStatus: String,
-    val rejectCode: String,
-    val acceptedAt: String,
-    val completedAt: String,
-    val engineShardId: String,
-    val outcome: PersistableSubmitOutcome
-)
-
-data class CanonicalCommandResult(
-    val commandId: String,
-    val partition: Int,
-    val commandStream: String,
-    val streamSequence: Long,
-    val commandType: String,
-    val payloadHash: String,
-    val instrumentId: String,
-    val resultStatus: String,
-    val rejectCode: String,
-    val engineShardId: String,
-    val resultPayloadJson: String
-)
-
 data class ProjectionWatermark(
     val projectionName: String,
     val partitionId: Int,
@@ -322,12 +288,6 @@ interface RuntimePersistence {
     fun persistSubmitOutcomes(outcomes: List<PersistableSubmitOutcome>) {
         outcomes.forEach { persistSubmitOutcome(it) }
     }
-    fun appendCanonicalSubmitOutcomes(outcomes: List<CanonicalSubmitOutcome>) {
-        // In-memory/default persistence keeps canonical append as a no-op unless implemented by the store.
-    }
-    fun projectCanonicalSubmitOutcomes(projectionName: String, batchSize: Int, partitions: List<Int> = emptyList()): Long {
-        return 0
-    }
     fun projectCanonicalCommandOutcomes(
         projectionName: String,
         batchSize: Int,
@@ -340,23 +300,20 @@ interface RuntimePersistence {
     }
     fun projectionStatus(
         projectionName: String,
-        partitions: List<Int> = emptyList(),
-        source: String = "canonical-submit"
+        partitions: List<Int> = emptyList()
     ): ProjectionStatus {
         return ProjectionStatus(projectionName, projectedCount = 0, lag = 0, watermarks = emptyList())
     }
     /** Status for frequent polling; projectedCount is not populated. */
     fun projectionStatusWithoutCount(
         projectionName: String,
-        partitions: List<Int> = emptyList(),
-        source: String = "canonical-submit"
-    ): ProjectionStatus = projectionStatus(projectionName, partitions, source).copy(projectedCount = 0L)
+        partitions: List<Int> = emptyList()
+    ): ProjectionStatus = projectionStatus(projectionName, partitions).copy(projectedCount = 0L)
     fun projectionLag(
         projectionName: String,
-        partitions: List<Int> = emptyList(),
-        source: String = "canonical-submit"
+        partitions: List<Int> = emptyList()
     ): ProjectionLag {
-        val status = projectionStatus(projectionName, partitions, source)
+        val status = projectionStatus(projectionName, partitions)
         return ProjectionLag(status.projectionName, status.lag)
     }
     fun committedProjectionFrontier(projectionName: String, partitions: List<Int>): CommittedProjectionFrontier {
@@ -372,8 +329,8 @@ interface RuntimePersistence {
         )
     }
     fun projectionDirtyQueueMarkerStats(): ProjectionDirtyQueueStats = projectionDirtyQueueStats()
-    fun projectionLagUpTo(projectionName: String, partitions: List<Int>, source: String, threshold: Long): ProjectionLag =
-        projectionLag(projectionName, partitions, source)
+    fun projectionLagUpTo(projectionName: String, partitions: List<Int>, threshold: Long): ProjectionLag =
+        projectionLag(projectionName, partitions)
     fun materializeVenueEventBatch(batch: VenueEventBatchFact): Long {
         return 0
     }
@@ -381,9 +338,6 @@ interface RuntimePersistence {
         return batches.sumOf { materializeVenueEventBatch(it) }
     }
     fun canonicalCommandOutcome(commandId: String): CanonicalCommandOutcome? {
-        return null
-    }
-    fun canonicalCommandResult(commandId: String): CanonicalCommandResult? {
         return null
     }
     fun venueEventBatchCommandReference(commandId: String): VenueEventBatchCommandReference? {

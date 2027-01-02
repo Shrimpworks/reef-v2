@@ -378,7 +378,7 @@ class InMemoryRuntimePersistenceTest {
         assertEquals("venue-event-batch-projector", events.first().producer)
         assertEquals("""{"accepted":{"eventId":"evt-1","engineOrderId":"eng-ord-1","occurredAt":"2026-07-04T18:00:01Z"}}""", events.first().payloadJson)
 
-        val status = persistence.projectionStatus("runtime-normalized-venue-outcomes", source = "venue-event-batch")
+        val status = persistence.projectionStatus("runtime-normalized-venue-outcomes")
         assertEquals(0, status.lag)
         assertEquals(42L, status.watermarks.single().lastPartitionSequence)
         assertEquals(42L, status.watermarks.single().canonicalMaxPartitionSequence)
@@ -406,7 +406,7 @@ class InMemoryRuntimePersistenceTest {
         assertEquals("evt-1", result.accepted?.eventId)
         assertTrue(persistence.eventsForOrder("ord-1").isEmpty())
 
-        val status = persistence.projectionStatus("runtime-command-status", source = "venue-event-batch")
+        val status = persistence.projectionStatus("runtime-command-status")
         assertEquals(0, status.lag)
         assertEquals(42L, status.watermarks.single().lastPartitionSequence)
     }
@@ -433,7 +433,7 @@ class InMemoryRuntimePersistenceTest {
         assertEquals(1, events.size)
         assertEquals("OrderAccepted", events.first().eventType)
 
-        val status = persistence.projectionStatus("runtime-timeline", source = "venue-event-batch")
+        val status = persistence.projectionStatus("runtime-timeline")
         assertEquals(0, status.lag)
         assertEquals(42L, status.watermarks.single().lastPartitionSequence)
     }
@@ -528,7 +528,7 @@ class InMemoryRuntimePersistenceTest {
         assertEquals(listOf("OrderCancelled", "OrderRejected"), events.map { it.eventType })
         assertEquals(listOf("cmd-cancel-1", "cmd-modify-1"), events.map { it.traceId })
 
-        val status = persistence.projectionStatus("runtime-normalized-venue-outcomes", source = "venue-event-batch")
+        val status = persistence.projectionStatus("runtime-normalized-venue-outcomes")
         assertEquals(0, status.lag)
         assertEquals(51L, status.watermarks.single().lastPartitionSequence)
         assertEquals(51L, status.watermarks.single().canonicalMaxPartitionSequence)

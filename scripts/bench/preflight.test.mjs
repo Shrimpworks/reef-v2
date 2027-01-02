@@ -54,7 +54,6 @@ test("class C launcher annotations match the launcher scripts", () => {
 
 test("compose default claims in the C profile hold on compose.base.yml", () => {
   assert.equal(composeDef.PLATFORM_HTTP_SERVER, "jdk");
-  assert.equal(composeDef.STREAM_ACK_LOG_PROVIDER, "jetstream");
   assert.equal(composeDef.STREAM_ACK_INTAKE_STORE, "postgres");
   assert.equal(composeDef.EXTERNAL_API_IDEMPOTENCY_STORE, "postgres");
   assert.equal(composeDef.STREAM_ACK_PARTITION_COUNT, "64");
@@ -86,7 +85,6 @@ for (const [name, key, bad] of [
   ["wrong HTTP server (jdk)", "PLATFORM_HTTP_SERVER", "jdk"],
   ["postgres intake store", "STREAM_ACK_INTAKE_STORE", "postgres"],
   ["postgres idempotency store", "EXTERNAL_API_IDEMPOTENCY_STORE", "postgres"],
-  ["jetstream log provider", "STREAM_ACK_LOG_PROVIDER", "jetstream"],
   ["64 partitions", "STREAM_ACK_PARTITION_COUNT", "64"],
   ["publish pipeline missing", "STREAM_ACK_PUBLISH_PIPELINE_ENABLED", "false"],
   ["unbounded intake", "STREAM_ACK_INMEMORY_INTAKE_MAX_ENTRIES", "0"],
@@ -102,14 +100,14 @@ for (const [name, key, bad] of [
 test("class C: raw compose defaults (nothing set, no launcher) trip every hot-path trap", () => {
   const results = runChecks({ cls: "c", profile: profiles.c, resolved: {}, facts: { ...goodFacts, host: droplet }, launcher: "none", target: "local", entry: "soak", processEnv: {}, composeDef });
   const failed = results.filter((r) => r.status === checks.FAIL).map((r) => r.id);
-  for (const id of ["env:PLATFORM_HTTP_SERVER", "env:STREAM_ACK_INTAKE_STORE", "env:EXTERNAL_API_IDEMPOTENCY_STORE", "env:STREAM_ACK_LOG_PROVIDER",
+  for (const id of ["env:PLATFORM_HTTP_SERVER", "env:STREAM_ACK_INTAKE_STORE", "env:EXTERNAL_API_IDEMPOTENCY_STORE",
     "env:STREAM_ACK_PARTITION_COUNT", "env:STREAM_ACK_PUBLISH_PIPELINE_ENABLED"]) assert.ok(failed.includes(id), id);
 });
 
-test("class C: STREAM_ACK_LOG_PROVIDER is forced to kafka by the nodb launcher", () => {
-  const results = evalC({ STREAM_ACK_LOG_PROVIDER: null }, "nodb");
-  assert.equal(byId(results, "env:STREAM_ACK_LOG_PROVIDER").status, checks.PASS);
-  assert.equal(byId(evalC({ STREAM_ACK_LOG_PROVIDER: null }, "materializer"), "env:STREAM_ACK_LOG_PROVIDER").status, checks.PASS);
+test("class C: a launcher-forced key that is not set passes", () => {
+  const results = evalC({ STREAM_ACK_INTAKE_STORE: null }, "nodb");
+  assert.equal(byId(results, "env:STREAM_ACK_INTAKE_STORE").status, checks.PASS);
+  assert.equal(byId(evalC({ STREAM_ACK_INTAKE_STORE: null }, "materializer"), "env:STREAM_ACK_INTAKE_STORE").status, checks.PASS);
 });
 
 test("class C: a launcher-forced key with a wrong .env value only warns", () => {

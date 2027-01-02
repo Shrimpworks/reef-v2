@@ -188,12 +188,11 @@ work already.
 Needs Docker, Go and Node.
 
 ```bash
-DEV_COMPOSE_PROFILES=kafka,venue-event-materializer DEV_STRESS_RATES=7500,10000 DEV_STRESS_DURATION=30s DEV_STRESS_SWEEP_WORKERS=256 node scripts/dev/venue-event-materializer-stress.mjs
+DEV_COMPOSE_PROFILES=venue-event-materializer DEV_STRESS_RATES=7500,10000 DEV_STRESS_DURATION=30s DEV_STRESS_SWEEP_WORKERS=256 node scripts/dev/venue-event-materializer-stress.mjs
 ```
 
-For the order views add `STREAM_ACK_PROJECTOR_ENABLED=true`, `STREAM_ACK_PROJECTION_SOURCE=venue-event-batch`
-and `ORDER_LIFECYCLE_PROJECTOR_ENABLED=true`. The runs above also set both updaters' batch size to 1000 and
-their poll time to 10 ms.
+For the order views add `STREAM_ACK_PROJECTOR_ENABLED=true` and `ORDER_LIFECYCLE_PROJECTOR_ENABLED=true`.
+The runs above also set both updaters' batch size to 1000 and their poll time to 10 ms.
 
 The figures above used images built beforehand (`DEV_COMPOSE_BUILD=0`, with
 `REEF_PLATFORM_RUNTIME_IMAGE` and `REEF_MATCHING_ENGINE_IMAGE` naming them) and empty databases each

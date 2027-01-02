@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import {
-  aggregateReports,
   canonicalEvidenceSummary,
   canonicalThroughput,
-  stableReportFingerprint,
 } from "./report-taxonomy.mjs";
 
 const report = {
@@ -115,30 +113,3 @@ assert.deepEqual(
     },
   },
 );
-
-assert.deepEqual(stableReportFingerprint(report), {
-  scenarioId: "demo",
-  seed: 4242,
-  mode: "strict-lifecycle",
-  totalRequests: 10,
-  totalSuccess: 9,
-  totalFailures: 1,
-  statusCodes: { 202: 9, 409: 1 },
-  byAction: { submit: { requests: 10, success: 9, failures: 1 } },
-  rejectTaxonomy: [{ code: "INVALID_STATE", count: 1 }],
-  quality: { invalidIntentRejectCount: 1, systemFailureCount: 0 },
-  traceChecks: { checked: 5, pass: 5, fail: 0 },
-});
-
-const aggregate = aggregateReports([
-  { path: "/tmp/a.json", data: report },
-  { path: "/tmp/b.json", data: { ...report, throughputRps: 80, acceptedBusinessOpsRps: 70 } },
-]);
-
-assert.equal(aggregate.runCount, 2);
-assert.equal(aggregate.totals.requests, 20);
-assert.equal(aggregate.throughput.attemptedPerSecond.min, 80);
-assert.equal(aggregate.throughput.attemptedPerSecond.max, 100);
-assert.equal(aggregate.throughput.acceptedPerSecond.avg, 80);
-assert.equal(aggregate.p99LatencyMs.avg, 25);
-assert.equal(aggregate.runs[0].evidence.materialized, 7);

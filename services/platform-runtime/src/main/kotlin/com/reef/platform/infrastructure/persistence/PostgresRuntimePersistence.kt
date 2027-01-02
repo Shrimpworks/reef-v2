@@ -102,8 +102,6 @@ class PostgresRuntimePersistence(
         "1h" to "1 hour"
     )
 
-    private val streamAckCanonicalEventRowsEnabled: Boolean =
-        RuntimeEnv.bool("STREAM_ACK_CANONICAL_EVENT_ROWS_ENABLED", true)
     private val projectorDbRetryAttempts: Int =
         RuntimeEnv.int("STREAM_ACK_PROJECTOR_DB_RETRY_ATTEMPTS", 3, min = 1, lookup = envLookup)
     private val projectorDbRetryBackoffMs: Long =
@@ -195,58 +193,6 @@ class PostgresRuntimePersistence(
         projectionConnection().use { conn ->
             conn.prepareStatement(
                 "SELECT run_id, result_type, event_id, order_id, engine_order_id, code, reason, occurred_at, cancelled::TEXT AS cancellation_json, matching_facts::TEXT AS matching_facts_json FROM ${names.submitResults} WHERE command_id = ?"
-            ).use { ps ->
-                ps.setString(1, commandId)
-                ps.executeQuery().use { rs ->
-                    if (!rs.next()) return canonicalSubmitResult(commandId)
-                    val resultType = rs.getString("result_type")
-                    val orderId = rs.getString("order_id")
-                    return if (resultType == "accepted") {
-                        SubmitOrderResult(
-                            cancelled = rs.getString("cancellation_json")?.let { cancellationFromResultPayload("{\"cancelled\":$it}") },
-                            accepted = EngineOrderAccepted(
-                                eventId = rs.getString("event_id"),
-                                orderId = orderId,
-                                engineOrderId = rs.getString("engine_order_id"),
-                                occurredAt = rs.getString("occurred_at")
-                            ),
-                            executions = rs.getString("matching_facts_json")?.let { executionsFromResultPayload(it).map { fact -> fact.copy(runId = rs.getString("run_id")) } } ?: executionsForOrder(RuntimeOrderIdentity(rs.getString("run_id"), orderId)),
-                            trades = rs.getString("matching_facts_json")?.let { tradesFromResultPayload(it).map { fact -> fact.copy(runId = rs.getString("run_id")) } } ?: tradesForOrder(RuntimeOrderIdentity(rs.getString("run_id"), orderId))
-                        )
-                    } else {
-                        SubmitOrderResult(
-                            rejected = EngineOrderRejected(
-                                eventId = rs.getString("event_id"),
-                                orderId = orderId,
-                                code = rs.getString("code"),
-                                reason = rs.getString("reason"),
-                                occurredAt = rs.getString("occurred_at")
-                            )
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    private fun canonicalSubmitResult(commandId: String): SubmitOrderResult? {
-        canonicalConnection().use { conn ->
-            conn.prepareStatement(
-                """
-                SELECT
-                  run_id,
-                  result_payload->>'resultType' AS result_type,
-                  result_payload->>'eventId' AS event_id,
-                  result_payload->>'orderId' AS order_id,
-                  result_payload->>'engineOrderId' AS engine_order_id,
-                  result_payload->>'code' AS code,
-                  result_payload->>'reason' AS reason,
-                  result_payload->>'occurredAt' AS occurred_at,
-                  (result_payload->'cancelled')::TEXT AS cancellation_json,
-                  result_payload::TEXT AS matching_facts_json
-                FROM ${names.canonicalCommandResults}
-                WHERE command_id = ?
-                """.trimIndent()
             ).use { ps ->
                 ps.setString(1, commandId)
                 ps.executeQuery().use { rs ->
@@ -453,53 +399,6 @@ class PostgresRuntimePersistence(
         }
     }
 
-    override fun appendCanonicalSubmitOutcomes(outcomes: List<CanonicalSubmitOutcome>) {
-        if (outcomes.isEmpty()) return
-        canonicalConnection().use { conn ->
-            conn.prepareStatement(
-                "SELECT set_config('reef.stream_ack_canonical_event_rows_enabled', ?, FALSE)"
-            ).use { ps ->
-                ps.setString(1, streamAckCanonicalEventRowsEnabled.toString())
-                ps.execute()
-            }
-            conn.prepareStatement(
-                """
-                SELECT ${names.appendCanonicalSubmitOutcomesFunction}(?::jsonb)
-                """.trimIndent()
-            ).use { ps ->
-                ps.setString(1, outcomes.toJsonArray { it.toJsonObject() })
-                ps.executeQuery().use { rs ->
-                    rs.next()
-                    check(rs.getLong(1) == outcomes.size.toLong()) {
-                        "Appended canonical submit outcome count did not match requested batch size"
-                    }
-                }
-            }
-        }
-    }
-
-    override fun projectCanonicalSubmitOutcomes(projectionName: String, batchSize: Int, partitions: List<Int>): Long {
-        if (batchSize <= 0) return 0
-        if (projectionStoreSeparated()) {
-            return projectCanonicalSubmitOutcomesAcrossStores(projectionName, batchSize, partitions)
-        }
-        canonicalConnection().use { conn ->
-            conn.prepareStatement(
-                """
-                SELECT ${names.projectCanonicalSubmitOutcomesFunction}(?, ?, ?)
-                """.trimIndent()
-            ).use { ps ->
-                ps.setString(1, projectionName)
-                ps.setInt(2, batchSize)
-                ps.setArray(3, conn.createArrayOf("integer", partitions.toTypedArray()))
-                ps.executeQuery().use { rs ->
-                    rs.next()
-                    return rs.getLong(1)
-                }
-            }
-        }
-    }
-
     fun projectCanonicalCommandOutcomes(
         projectionName: String,
         batchSize: Int,
@@ -541,48 +440,6 @@ class PostgresRuntimePersistence(
                     }
                 }
             }
-        }
-    }
-
-    private fun projectCanonicalSubmitOutcomesAcrossStores(
-        projectionName: String,
-        batchSize: Int,
-        partitions: List<Int>
-    ): Long {
-        val ownedPartitions = ownedProjectionPartitions(partitions)
-        if (ownedPartitions.isEmpty()) return 0
-        val candidates = HotPathMetrics.time("projector.canonicalSubmit.canonicalRead") {
-            val watermarks = projectionWatermarkMap(projectionName, ownedPartitions)
-            val perPartitionLimit = ((batchSize + ownedPartitions.size - 1) / ownedPartitions.size).coerceAtLeast(1)
-            ownedPartitions
-                .flatMap { partitionId ->
-                    canonicalProjectionCandidates(
-                        partitionId = partitionId,
-                        afterPartitionSequence = watermarks[partitionId] ?: 0L,
-                        limit = perPartitionLimit
-                    ).mapIndexed { index, candidate -> candidate.copy(partitionRow = index + 1) }
-                }
-                .sortedWith(
-                    compareBy<ProjectionCandidate> { it.partitionRow }
-                        .thenBy { it.partitionId }
-                        .thenBy { it.partitionSequence }
-                )
-                .take(batchSize)
-        }
-        if (candidates.isEmpty()) return 0
-
-        return executeProjectionTransactionWithRetry(projectionName, "projector.canonicalSubmit") { conn ->
-            val payloadJson = HotPathMetrics.time("projector.canonicalSubmit.transform") {
-                candidates.joinToString(prefix = "[", postfix = "]") { it.resultPayload }
-            }
-            HotPathMetrics.time("projector.canonicalSubmit.projectionSql") {
-                persistSubmitOutcomePayloads(conn, payloadJson, candidates.size)
-            }
-            maybeFailAfterProjectorRowsBeforeWatermark()
-            HotPathMetrics.time("projector.canonicalSubmit.watermark") {
-                updateProjectionWatermarks(conn, projectionName, candidates)
-            }
-            candidates.size.toLong()
         }
     }
 
@@ -897,25 +754,6 @@ class PostgresRuntimePersistence(
         error("injected projector rollback after read-model rows before watermark")
     }
 
-    private fun ownedProjectionPartitions(partitions: List<Int>): List<Int> {
-        if (partitions.isNotEmpty()) return partitions.distinct().sorted()
-        canonicalConnection().use { conn ->
-            conn.prepareStatement(
-                """
-                SELECT DISTINCT partition_id
-                FROM ${names.canonicalCommandResults}
-                ORDER BY partition_id
-                """.trimIndent()
-            ).use { ps ->
-                ps.executeQuery().use { rs ->
-                    val out = mutableListOf<Int>()
-                    while (rs.next()) out.add(rs.getInt("partition_id"))
-                    return out
-                }
-            }
-        }
-    }
-
     private fun ownedCommandProjectionPartitions(partitions: List<Int>, eventStream: String = ""): List<Int> {
         if (partitions.isNotEmpty()) return partitions.distinct().sorted()
         canonicalConnection().use { conn ->
@@ -955,42 +793,6 @@ class PostgresRuntimePersistence(
                 ps.executeQuery().use { rs ->
                     val out = mutableMapOf<Int, Long>()
                     while (rs.next()) out[rs.getInt("partition_id")] = rs.getLong("last_partition_seq")
-                    return out
-                }
-            }
-        }
-    }
-
-    private fun canonicalProjectionCandidates(
-        partitionId: Int,
-        afterPartitionSequence: Long,
-        limit: Int
-    ): List<ProjectionCandidate> {
-        canonicalConnection().use { conn ->
-            conn.prepareStatement(
-                """
-                SELECT partition_id, partition_seq, result_payload::TEXT AS result_payload
-                FROM ${names.canonicalCommandResults}
-                WHERE partition_id = ?
-                  AND partition_seq > ?
-                ORDER BY partition_seq
-                LIMIT ?
-                """.trimIndent()
-            ).use { ps ->
-                ps.setInt(1, partitionId)
-                ps.setLong(2, afterPartitionSequence)
-                ps.setInt(3, limit)
-                ps.executeQuery().use { rs ->
-                    val out = mutableListOf<ProjectionCandidate>()
-                    while (rs.next()) {
-                        out.add(
-                            ProjectionCandidate(
-                                partitionId = rs.getInt("partition_id"),
-                                partitionSequence = rs.getLong("partition_seq"),
-                                resultPayload = rs.getString("result_payload")
-                            )
-                        )
-                    }
                     return out
                 }
             }
@@ -1230,37 +1032,35 @@ class PostgresRuntimePersistence(
         }
     }
 
-    override fun projectionStatus(projectionName: String, partitions: List<Int>, source: String): ProjectionStatus =
-        projectionStatusInternal(projectionName, partitions, source, includeProjectedCount = true)
+    override fun projectionStatus(projectionName: String, partitions: List<Int>): ProjectionStatus =
+        projectionStatusInternal(projectionName, partitions, includeProjectedCount = true)
 
-    override fun projectionStatusWithoutCount(projectionName: String, partitions: List<Int>, source: String): ProjectionStatus =
-        projectionStatusInternal(projectionName, partitions, source, includeProjectedCount = false)
+    override fun projectionStatusWithoutCount(projectionName: String, partitions: List<Int>): ProjectionStatus =
+        projectionStatusInternal(projectionName, partitions, includeProjectedCount = false)
 
-    override fun projectionLag(projectionName: String, partitions: List<Int>, source: String): ProjectionLag {
-        val status = projectionStatusInternal(projectionName, partitions, source, includeProjectedCount = false)
+    override fun projectionLag(projectionName: String, partitions: List<Int>): ProjectionLag {
+        val status = projectionStatusInternal(projectionName, partitions, includeProjectedCount = false)
         return ProjectionLag(status.projectionName, status.lag)
     }
 
     override fun projectionLagUpTo(
         projectionName: String,
         partitions: List<Int>,
-        source: String,
         threshold: Long
     ): ProjectionLag {
-        if (threshold <= 0L) return projectionLag(projectionName, partitions, source)
+        if (threshold <= 0L) return projectionLag(projectionName, partitions)
         // Read watermark first. New canonical commits between stores can only make this
         // conservative; they cannot hide backlog behind a newer watermark.
         val watermarks = projectionWatermarkRows(projectionName, partitions)
         val watermarkPartitions = watermarks.keys.filter { it >= 0 }.sorted()
         val watermarkSequences = watermarkPartitions.map { watermarks.getValue(it).lastPartitionSequence }
         canonicalConnection().use { conn ->
-            val canonicalRowsSql = canonicalProjectionRowsSql(source)
             conn.prepareStatement(
                 """
                 WITH RECURSIVE watermark_partitions AS (
                   SELECT * FROM unnest(?::INTEGER[], ?::BIGINT[]) AS watermark(partition_id, last_partition_seq)
                 ),
-                canonical_rows AS NOT MATERIALIZED ($canonicalRowsSql),
+                canonical_rows AS NOT MATERIALIZED ($canonicalProjectionRowsSql),
                 discovered(partition_id) AS (
                   SELECT MIN(partition_id) FROM canonical_rows WHERE cardinality(?::INTEGER[]) = 0
                   UNION ALL
@@ -1305,14 +1105,12 @@ class PostgresRuntimePersistence(
     private fun projectionStatusInternal(
         projectionName: String,
         partitions: List<Int>,
-        source: String,
         includeProjectedCount: Boolean
     ): ProjectionStatus {
         if (projectionStoreSeparated()) {
-            return projectionStatusAcrossStores(projectionName, partitions, source, includeProjectedCount)
+            return projectionStatusAcrossStores(projectionName, partitions, includeProjectedCount)
         }
         canonicalConnection().use { conn ->
-            val canonicalRowsSql = canonicalProjectionRowsSql(source)
             val watermarks = conn.prepareStatement(
                 """
                 WITH requested_partitions AS (
@@ -1334,7 +1132,7 @@ class PostgresRuntimePersistence(
                     )
                 ),
                 canonical_rows AS (
-                  $canonicalRowsSql
+                  $canonicalProjectionRowsSql
                 ),
                 canonical_partitions AS (
                   SELECT
@@ -1523,11 +1321,10 @@ class PostgresRuntimePersistence(
 
     private fun projectionStatusWatermarks(
         projectionName: String,
-        partitions: List<Int>,
-        source: String
+        partitions: List<Int>
     ): List<ProjectionWatermark> {
         val watermarkRows = projectionWatermarkRows(projectionName, partitions)
-        val canonicalStatsByPartition = canonicalPartitionStats(partitions, watermarkRows, source)
+        val canonicalStatsByPartition = canonicalPartitionStats(partitions, watermarkRows)
         val partitionIds = (partitions + canonicalStatsByPartition.keys + watermarkRows.keys)
             .filter { it >= 0 }
             .distinct()
@@ -1551,10 +1348,9 @@ class PostgresRuntimePersistence(
     private fun projectionStatusAcrossStores(
         projectionName: String,
         partitions: List<Int>,
-        source: String,
         includeProjectedCount: Boolean
     ): ProjectionStatus {
-        val watermarks = projectionStatusWatermarks(projectionName, partitions, source)
+        val watermarks = projectionStatusWatermarks(projectionName, partitions)
         val projectedCount = if (includeProjectedCount) {
             projectionConnection().use { conn ->
                 conn.prepareStatement("SELECT COUNT(*) FROM ${names.submitResults}").use { ps ->
@@ -1657,47 +1453,6 @@ class PostgresRuntimePersistence(
                         orderId = rs.getString("order_id"),
                         resultStatus = rs.getString("result_status"),
                         rejectCode = rs.getString("reject_code"),
-                        resultPayloadJson = rs.getString("result_payload")
-                    )
-                }
-            }
-        }
-    }
-
-    override fun canonicalCommandResult(commandId: String): CanonicalCommandResult? {
-        canonicalConnection().use { conn ->
-            conn.prepareStatement(
-                """
-                SELECT
-                  command_id,
-                  partition_id,
-                  stream_name,
-                  stream_seq,
-                  command_type,
-                  payload_hash,
-                  instrument_id,
-                  result_status,
-                  reject_code,
-                  engine_shard_id,
-                  result_payload::TEXT AS result_payload
-                FROM ${names.canonicalCommandResults}
-                WHERE command_id = ?
-                """.trimIndent()
-            ).use { ps ->
-                ps.setString(1, commandId)
-                ps.executeQuery().use { rs ->
-                    if (!rs.next()) return null
-                    return CanonicalCommandResult(
-                        commandId = rs.getString("command_id"),
-                        partition = rs.getInt("partition_id"),
-                        commandStream = rs.getString("stream_name"),
-                        streamSequence = rs.getLong("stream_seq"),
-                        commandType = rs.getString("command_type"),
-                        payloadHash = rs.getString("payload_hash"),
-                        instrumentId = rs.getString("instrument_id"),
-                        resultStatus = rs.getString("result_status"),
-                        rejectCode = rs.getString("reject_code"),
-                        engineShardId = rs.getString("engine_shard_id"),
                         resultPayloadJson = rs.getString("result_payload")
                     )
                 }
@@ -2019,7 +1774,7 @@ class PostgresRuntimePersistence(
         // current by the incremental OrderLifecycleProjectionWorker, so a
         // synchronous full-venue rebuild here is redundant.
         val sourceStatus = projectionStatusInternal(
-            sourceProjectionName, emptyList(), "venue-event-batch", includeProjectedCount = false
+            sourceProjectionName, emptyList(), includeProjectedCount = false
         )
         val lastPartitionSequence = sourceStatus.watermarks
             .filter { it.partitionId >= 0 }
@@ -2149,7 +1904,7 @@ class PostgresRuntimePersistence(
         if (batchSize <= 0) return 0
         if (projectLifecycleFirst) projectOrderLifecycleState(batchSize)
         // Market metadata needs the source frontier and lag, not a global result count.
-        val sourceWatermarks = projectionStatusWatermarks(sourceProjectionName, emptyList(), "venue-event-batch")
+        val sourceWatermarks = projectionStatusWatermarks(sourceProjectionName, emptyList())
         val lastPartitionSequence = sourceWatermarks
             .filter { it.partitionId >= 0 }
             .maxOfOrNull { it.lastPartitionSequence } ?: 0L
@@ -2225,7 +1980,7 @@ class PostgresRuntimePersistence(
         // order/execution/event in the system. Callers that need a forced
         // full rebuild use the dedicated rebuildOrderLifecycleState route.
         val sourceStatus = projectionStatusInternal(
-            sourceProjectionName, emptyList(), "venue-event-batch", includeProjectedCount = false
+            sourceProjectionName, emptyList(), includeProjectedCount = false
         )
         val lastPartitionSequence = sourceStatus.watermarks
             .filter { it.partitionId >= 0 }
@@ -2307,11 +2062,9 @@ class PostgresRuntimePersistence(
 
     private fun canonicalPartitionStats(
         partitions: List<Int>,
-        watermarks: Map<Int, ProjectionWatermark>,
-        source: String
+        watermarks: Map<Int, ProjectionWatermark>
     ): Map<Int, CanonicalPartitionStats> {
         canonicalConnection().use { conn ->
-            val canonicalRowsSql = canonicalProjectionRowsSql(source)
             val watermarkPartitions = watermarks.keys.filter { it >= 0 }.sorted()
             val watermarkSequences = watermarkPartitions.map { watermarks.getValue(it).lastPartitionSequence }
             conn.prepareStatement(
@@ -2321,7 +2074,7 @@ class PostgresRuntimePersistence(
                   FROM unnest(?::INTEGER[], ?::BIGINT[]) AS watermark(partition_id, last_partition_seq)
                 ),
                 canonical_rows AS NOT MATERIALIZED (
-                  $canonicalRowsSql
+                  $canonicalProjectionRowsSql
                 ),
                 partition_ids(partition_id) AS (
                   SELECT MIN(partition_id) FROM canonical_rows
@@ -2365,21 +2118,12 @@ class PostgresRuntimePersistence(
         }
     }
 
-    private fun canonicalProjectionRowsSql(source: String): String {
-        return when (source.trim().lowercase()) {
-            "venue-event-batch", "event-batch", "venue-events", "canonical-command-outcomes" ->
-                """
-                SELECT partition_id, stream_sequence AS partition_seq
-                FROM ${names.canonicalCommandOutcomes}
-                WHERE command_type IN ('SubmitOrder', 'ModifyOrder', 'CancelOrder')
-                """.trimIndent()
-            else ->
-                """
-                SELECT partition_id, partition_seq
-                FROM ${names.canonicalCommandResults}
-                """.trimIndent()
-        }
-    }
+    private val canonicalProjectionRowsSql =
+        """
+        SELECT partition_id, stream_sequence AS partition_seq
+        FROM ${names.canonicalCommandOutcomes}
+        WHERE command_type IN ('SubmitOrder', 'ModifyOrder', 'CancelOrder')
+        """.trimIndent()
 
     private fun projectionWatermarkRows(
         projectionName: String,

@@ -32,7 +32,8 @@ and its tests run on 31 December 2026. "Read" means judged from the code only.
 ## Leave behind
 
 - Bot arena, bot SDK and arena web app (a separate project)
-- Command-log, captured-ack, accepted-async and JetStream paths
+- The Command-log, captured-ack and accepted-async paths; NATS; the worker that took orders from the log and asked the
+  engine for each. The engine reads the log itself
 - Kafka Streams finance service, its single-copy settings and the finite P3 profile
 - The settlement placeholder: its tables, routes, exception queue and scores. The record names are worth a look in v1 when
   post-trade is built; the failed-payment scenario (`P2_SETTLEMENT_BREAK_REPAIR.yaml`) is kept

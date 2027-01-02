@@ -104,7 +104,7 @@ An unknown value for one of the modes below stops the start.
 - `EXTERNAL_API_REFERENCE_DATA_CACHE_TTL_MS` (default `1000`) bounds how long submit hot paths reuse instrument/participant/account validation results before rechecking persistence.
 - `EXTERNAL_API_IDEMPOTENCY_STORE=inmemory|postgres` (default `inmemory`)
 - `EXTERNAL_API_COMMAND_CAPTURE_MODE=postgres|inmemory|disabled` (default `postgres`)
-- `EXTERNAL_API_COMMAND_PROCESSING_MODE=sync-result|stream-ack` (default `sync-result`, which waits for the engine; `stream-ack` is the fast path and requires the configured JetStream or Kafka-compatible durable provider)
+- `EXTERNAL_API_COMMAND_PROCESSING_MODE=sync-result|stream-ack` (default `sync-result`, which waits for the engine; `stream-ack` is the fast path: the order goes into Kafka and the engine reads it from there)
   Both make the same checks. On the fast path, a command whose actor lacks the permission gets 403 `AUTHORIZATION_ERROR`,
   and an order naming an instrument, participant or account that does not exist gets 400 `REFERENCE_DATA_ERROR`, before
   anything reaches the log. Repeating an accepted command still gets 202. These refusals are stored only with
@@ -112,6 +112,7 @@ An unknown value for one of the modes below stops the start.
 - `RUNTIME_PERSISTENCE=postgres|inmemory|noop` has no default: without it the runtime does not start. `inmemory` loses all orders and trades at a restart (`noop` is benchmark-only: keeps reference/auth setup data but drops command outcomes, orders, trades, events, canonical facts, and projections)
 - `STREAM_ACK_INTAKE_STORE=postgres|inmemory` selects stream-ack idempotency/intake reservation storage. For no-DB long soaks with `inmemory`, keep `STREAM_ACK_INMEMORY_INTAKE_MAX_ENTRIES` positive to bound replay-window memory and use `STREAM_ACK_INMEMORY_INTAKE_SHARDS` to reduce monitor contention.
 - `STREAM_ACK_PUBLISHER=stream|log|noop` selects the stream-ack publisher override. `noop` is benchmark-only and must not be used for durable acceptance claims because the response no longer proves broker append.
+- `STREAM_ACK_MAX_ENGINE_LAG` (default `0`, off): when the engine is this many commands behind in any partition, new orders get 429 `STREAM_COMMAND_ENGINE_BACKPRESSURE` until it has caught up. `MATCHING_ENGINE_DIRECT_STREAM_DURABLE_PREFIX` must be the same here as in the engine.
 - `PLATFORM_RUNTIME_ROLE=materializer` consumes durable venue-event batches and persists compact canonical command outcomes. Submit outcome payloads carry the `acceptedOrder` projection fact, so no-DB direct-consume projection can rebuild order rows without enabling `command_log.command_payloads`.
   A command that reached the engine twice has two results. The first keeps the command id. A later one is stored as
   `<command id>#<partition>:<stream sequence>`: in full if the engine accepted it, or as a record tied to no order if it

@@ -25,7 +25,6 @@ const adminToken = randomUUID()
 
 const jdbc = (schema) => `jdbc:postgresql://127.0.0.1:${DATABASE_PORT}/reef?currentSchema=${schema}`
 const log = {
-  STREAM_ACK_LOG_PROVIDER: 'kafka',
   STREAM_ACK_KAFKA_BOOTSTRAP_SERVERS: `localhost:${KAFKA_PORT}`,
   STREAM_ACK_PARTITION_COUNT: '4',
 }
@@ -64,11 +63,11 @@ const parts = {
       MATCHING_ENGINE_DIRECT_STREAM_ENABLED: 'true',
     },
   },
-  intake: runtime('api', { ADMIN_API_TOKEN: adminToken }),
+  // Far more than what piles up while the engine is killed and starts again.
+  intake: runtime('api', { ADMIN_API_TOKEN: adminToken, STREAM_ACK_MAX_ENGINE_LAG: '2000' }),
   materializer: runtime('materializer', { VENUE_EVENT_MATERIALIZER_ENABLED: 'true' }),
   projector: runtime('projector', {
     STREAM_ACK_PROJECTOR_ENABLED: 'true',
-    STREAM_ACK_PROJECTION_SOURCE: 'venue-event-batch',
     STREAM_ACK_PROJECTION_EVENT_STREAM: 'REEF_VENUE_EVENTS',
     STREAM_ACK_PROJECTION_NAME: 'runtime-normalized-venue-outcomes',
     ORDER_LIFECYCLE_PROJECTOR_ENABLED: 'true',
@@ -274,6 +273,18 @@ test('one order can trade with two thousand others', async () => {
   await eventually('all its trades are stored', () => {
     assert.deepEqual(sql(`SELECT count(*) FROM runtime.trades WHERE buy_order_id = '${buy.id}'`), [['2000']])
   })
+})
+
+test('intake refuses orders while the engine is too far behind, and takes them again after', async () => {
+  parts.engine.process.kill('SIGSTOP')
+  let refused
+  await Promise.all(Array.from({ length: 40 }, async () => {
+    while (!refused) await sweep.send(submit('SELL', 1, 100)).catch((e) => { refused = e })
+  }))
+  parts.engine.process.kill('SIGCONT')
+  assert.match(refused.message, /STREAM_COMMAND_ENGINE_BACKPRESSURE/)
+  await eventually('intake takes orders again', () => sweep.send(submit('SELL', 1, 100)))
+  await resultsAreRight()
 })
 
 test('a broken record in the log holds up nothing', async () => {

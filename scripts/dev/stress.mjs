@@ -70,19 +70,7 @@ const dbDiagnosticsSchemas = parseCsvStrings(
 const dbDiagnosticsLogSince = env("DEV_STRESS_DB_LOG_SINCE", "30m");
 const captureHotPath = env("DEV_STRESS_CAPTURE_HOT_PATH", "1") !== "0";
 const captureStreamAckHealth = env("DEV_STRESS_CAPTURE_STREAM_ACK_HEALTH", "1") !== "0";
-const captureStreamAckWorkerStats = env("DEV_STRESS_CAPTURE_STREAM_ACK_WORKERS", "0") === "1";
-const failOnStreamAckWorkerFailures =
-  env("DEV_STRESS_FAIL_ON_STREAM_ACK_WORKER_FAILURES", captureStreamAckWorkerStats ? "1" : "0") === "1";
-const maxStreamAckWorkerFailedDelta = Number(env("DEV_STRESS_MAX_STREAM_ACK_WORKER_FAILED_DELTA", "0"));
-const maxStreamAckWorkerAckFailedDelta = Number(env("DEV_STRESS_MAX_STREAM_ACK_WORKER_ACK_FAILED_DELTA", "0"));
-const maxStreamAckCompletionGap = Number(env("DEV_STRESS_MAX_STREAM_ACK_COMPLETION_GAP", "0"));
-const streamAckDrainWaitMs = Number(env("DEV_STRESS_STREAM_ACK_DRAIN_WAIT_MS", "0"));
-const streamAckDrainPollMs = Number(env("DEV_STRESS_STREAM_ACK_DRAIN_POLL_MS", "1000"));
-const streamAckWorkerProbeTimeoutMs = Number(env("DEV_STRESS_STREAM_ACK_WORKER_PROBE_TIMEOUT_MS", "2000"));
-const streamAckWorkerUrls = parseCsvStrings(
-  env("DEV_STRESS_STREAM_ACK_WORKER_URLS", defaultStreamAckWorkerUrls(runtimeUrl).join(",")),
-);
-const captureStreamAckProjectorStats = env("DEV_STRESS_CAPTURE_STREAM_ACK_PROJECTOR", captureStreamAckWorkerStats ? "1" : "0") === "1";
+const captureStreamAckProjectorStats = env("DEV_STRESS_CAPTURE_STREAM_ACK_PROJECTOR", "0") === "1";
 const failOnStreamAckProjectorFailures =
   env("DEV_STRESS_FAIL_ON_STREAM_ACK_PROJECTOR_FAILURES", captureStreamAckProjectorStats ? "1" : "0") === "1";
 const maxStreamAckProjectorFailedDelta = Number(env("DEV_STRESS_MAX_STREAM_ACK_PROJECTOR_FAILED_DELTA", "0"));
@@ -132,7 +120,6 @@ const stressRunProfile = env("DEV_STRESS_RUN_PROFILE", inferStressRunProfile());
 validateStressRunShape({
   profile,
   sessionConfig,
-  captureStreamAckWorkerStats,
   captureStreamAckProjectorStats,
   captureStreamDirectStats,
   captureVenueEventMaterializerStats,
@@ -308,15 +295,6 @@ if (!guardrail.pass) {
   process.exitCode = 1;
 }
 
-const streamAckGuardrail = evaluateStreamAckWorkerGuardrail(reportFiles);
-if (!streamAckGuardrail.pass) {
-  console.error("stream-ack worker guardrail failed");
-  for (const failure of streamAckGuardrail.failures) {
-    console.error(`  - ${failure}`);
-  }
-  process.exitCode = 1;
-}
-
 const streamDirectGuardrail = evaluateStreamDirectGuardrail(reportFiles);
 if (!streamDirectGuardrail.pass) {
   console.error("stream-direct guardrail failed");
@@ -436,7 +414,6 @@ async function runStressStep({ runtimeUrl, duration, workers, rate, rateSchedule
   const runtimeBefore = captureStreamAckProjectorStats ? await collectBenchmarkRuntimeSnapshot() : null;
   const timingBefore = captureVenueEventMaterializerStats ? await sampleMaterializerTiming() : [];
   const beforeStreamAckHealth = captureStreamAckHealth ? await sampleStreamAckHealth(runtimeUrl) : null;
-  const beforeStreamWorkers = captureStreamAckWorkerStats ? await sampleStreamAckWorkers() : null;
   const beforeProjector = captureStreamAckProjectorStats ? await sampleStreamAckProjectors() : null;
   const beforeStreamDirect = captureStreamDirectStats ? await sampleStreamDirect() : null;
   const beforeVenueEventMaterializer = captureVenueEventMaterializerStats ? await sampleVenueEventMaterializer() : null;
@@ -495,15 +472,6 @@ async function runStressStep({ runtimeUrl, duration, workers, rate, rateSchedule
     if (captureStreamAckHealth) {
       const afterStreamAckHealth = await sampleStreamAckHealth(runtimeUrl);
       attachStreamAckHealth({ reportOut, beforeStreamAckHealth, afterStreamAckHealth });
-    }
-    if (captureStreamAckWorkerStats) {
-      const afterStreamWorkers = await waitForStreamAckWorkerDrain({
-        reportOut,
-        beforeStreamWorkers,
-        timeoutMs: streamAckDrainWaitMs,
-        pollMs: streamAckDrainPollMs,
-      });
-      attachStreamAckWorkerStats({ reportOut, duration, beforeStreamWorkers, afterStreamWorkers });
     }
     if (captureStreamDirectStats) {
       const afterStreamDirect = await waitForStreamDirectDrain({
@@ -591,13 +559,11 @@ async function buildStressRunMetadata() {
       hotPath: captureHotPath,
       dbDiagnostics: captureDbDiagnostics,
       streamAckHealth: captureStreamAckHealth,
-      streamAckWorkers: captureStreamAckWorkerStats,
       streamAckProjectors: captureStreamAckProjectorStats,
       streamDirect: captureStreamDirectStats,
       venueEventMaterializer: captureVenueEventMaterializerStats,
     },
     endpoints: {
-      streamAckWorkers: streamAckWorkerUrls,
       streamAckProjectors: streamAckProjectorUrls,
       streamDirect: streamDirectUrls,
       venueEventMaterializers: venueEventMaterializerUrls,
@@ -643,7 +609,7 @@ function sha256File(path) {
 function inferStressRunProfile() {
   if (captureVenueEventMaterializerStats) return "materializer-soak";
   if (captureStreamDirectStats) return "direct-nodb";
-  if (captureStreamAckWorkerStats || captureStreamAckProjectorStats) return "stream-ack";
+  if (captureStreamAckProjectorStats) return "stream-ack";
   return "custom";
 }
 
@@ -687,42 +653,6 @@ function streamAckHealthDelta(before, after) {
   };
 }
 
-async function sampleStreamAckWorkers() {
-  const probes = await Promise.all(
-    streamAckWorkerUrls.map((baseUrl, index) =>
-      requestAppProbe({
-        name: `streamAckWorker.${index}.stats`,
-        url: `${baseUrl}/internal/stream-ack/worker/stats`,
-        captureJson: true,
-        timeoutMs: streamAckWorkerProbeTimeoutMs,
-      }),
-    ),
-  );
-  return {
-    ok: probes.every((probe) => probe.ok),
-    status: probes.find((probe) => !probe.ok)?.status ?? 200,
-    latencyMs: Math.max(0, ...probes.map((probe) => Number(probe.latencyMs ?? 0))),
-    error: probes.find((probe) => probe.error)?.error ?? "",
-    probes,
-    json: aggregateStreamAckWorkerStats(probes),
-  };
-}
-
-async function waitForStreamAckWorkerDrain({ reportOut, beforeStreamWorkers, timeoutMs, pollMs }) {
-  const started = Date.now();
-  const timeout = Math.max(0, Number(timeoutMs) || 0);
-  const interval = Math.max(100, Number(pollMs) || 1000);
-  const expectedTerminal = streamAckExpectedTerminalCommands(reportOut);
-  let latest = await sampleStreamAckWorkers();
-
-  while (timeout > 0 && !streamAckWorkerDrainSatisfied(beforeStreamWorkers?.json, latest?.json, expectedTerminal)) {
-    if (Date.now() - started >= timeout) break;
-    await sleep(Math.min(interval, Math.max(0, timeout - (Date.now() - started))));
-    latest = await sampleStreamAckWorkers();
-  }
-  return latest;
-}
-
 function streamAckExpectedTerminalCommands(reportOut) {
   try {
     const report = JSON.parse(readFileSync(reportOut, "utf8"));
@@ -730,18 +660,6 @@ function streamAckExpectedTerminalCommands(reportOut) {
   } catch {
     return 0;
   }
-}
-
-function streamAckWorkerDrainSatisfied(before, after, expectedTerminal) {
-  if (!after?.metrics) return true;
-  const delta = streamWorkerDelta(before, after, 1);
-  const terminalDelta = Number(delta?.completedDelta ?? 0) + Number(delta?.failedDelta ?? 0);
-  const streamLag = (after.consumerMetrics ?? []).reduce(
-    (sum, consumer) => sum + Number(consumer.streamLag ?? consumer.pending ?? 0),
-    0,
-  );
-  if (expectedTerminal > 0 && terminalDelta < expectedTerminal) return false;
-  return streamLag <= 0;
 }
 
 async function sampleStreamDirect() {
@@ -883,7 +801,7 @@ function attachHotPathPhases({ reportOut, afterHotPath }) {
     );
     const streamAckPhases = Object.fromEntries(
       Object.entries(phases)
-        .filter(([name]) => name.startsWith("api.streamAck.") || name.startsWith("streamWorker."))
+        .filter(([name]) => name.startsWith("api.streamAck."))
         .sort(([left], [right]) => left.localeCompare(right)),
     );
     report.hotPathPhases = {
@@ -900,16 +818,15 @@ function attachHotPathPhases({ reportOut, afterHotPath }) {
     const reserve = streamAckPhases["api.streamAck.reserve"];
     const publishAck = streamAckPhases["api.streamAck.publishAck"];
     const markPublished = streamAckPhases["api.streamAck.markPublished"];
-    const markPublishedBatch = streamAckPhases["streamWorker.markPublishedBatch"];
     const enqueuePublished = streamAckPhases["api.streamAck.enqueuePublished"];
     const asyncFlush = streamAckPhases["api.streamAck.markPublished.asyncFlush"];
     const pipelineQueueWait = streamAckPhases["api.streamAck.publishPipeline.queueWait"];
     const pipelineSlotWait = streamAckPhases["api.streamAck.publishPipeline.slotWait"];
     const pipelineDelegateAck = streamAckPhases["api.streamAck.publishPipeline.delegateAck"];
     const pipelineTotal = streamAckPhases["api.streamAck.publishPipeline.total"];
-    if (total || reserve || publishAck || markPublished || markPublishedBatch || enqueuePublished) {
+    if (total || reserve || publishAck || markPublished || enqueuePublished) {
       console.log(
-        `  stream-ack-api total=${formatPhaseAvgMax(total)} reserve=${formatPhaseAvgMax(reserve)} publishAck=${formatPhaseAvgMax(publishAck)} markPublished=${formatPhaseAvgMax(markPublished)} workerMarkPublishedBatch=${formatPhaseAvgMax(markPublishedBatch)} enqueuePublished=${formatPhaseAvgMax(enqueuePublished)} asyncFlush=${formatPhaseAvgMax(asyncFlush)}`,
+        `  stream-ack-api total=${formatPhaseAvgMax(total)} reserve=${formatPhaseAvgMax(reserve)} publishAck=${formatPhaseAvgMax(publishAck)} markPublished=${formatPhaseAvgMax(markPublished)} enqueuePublished=${formatPhaseAvgMax(enqueuePublished)} asyncFlush=${formatPhaseAvgMax(asyncFlush)}`,
       );
     }
     if (pipelineQueueWait || pipelineSlotWait || pipelineDelegateAck || pipelineTotal) {
@@ -956,20 +873,6 @@ function formatPhaseMax(phase) {
 function formatPhaseAvgMax(phase) {
   if (!phase) return "n/a";
   return `avg=${formatPhaseAvg(phase)},max=${formatPhaseMax(phase)}`;
-}
-
-function defaultStreamAckWorkerUrls(runtimeUrl) {
-  const parsed = new URL(runtimeUrl);
-  const worker0Port = env("REEF_PLATFORM_WORKER_0_HOST_PORT", "8082");
-  const worker1Port = env("REEF_PLATFORM_WORKER_1_HOST_PORT", "8083");
-  const worker2Port = env("REEF_PLATFORM_WORKER_2_HOST_PORT", "8086");
-  const worker3Port = env("REEF_PLATFORM_WORKER_3_HOST_PORT", "8087");
-  return [
-    `${parsed.protocol}//${parsed.hostname}:${worker0Port}`,
-    `${parsed.protocol}//${parsed.hostname}:${worker1Port}`,
-    `${parsed.protocol}//${parsed.hostname}:${worker2Port}`,
-    `${parsed.protocol}//${parsed.hostname}:${worker3Port}`,
-  ];
 }
 
 function defaultVenueEventMaterializerUrls(runtimeUrl) {
@@ -1044,7 +947,6 @@ function streamAckExpectedProjectedWorkItems(reportOut) {
     const report = JSON.parse(readFileSync(reportOut, "utf8"));
     return Number(
       report.venueEventMaterializer?.delta?.materializedDelta ??
-        report.streamAckWorkers?.delta?.completedDelta ??
         report.totalSuccess ??
         report.totalAccepted ??
         report.totalRequests ??
@@ -1199,34 +1101,6 @@ function projectionWatermarkSortValue(watermark) {
   return (Number.isFinite(canonical) ? canonical : 0) + (Number.isFinite(projected) ? projected : 0);
 }
 
-function aggregateStreamAckWorkerStats(probes) {
-  const workerStats = probes
-    .map((probe, index) => ({ index, url: streamAckWorkerUrls[index], stats: probe.json }))
-    .filter((worker) => worker.stats);
-  const metrics = sumStreamWorkerMetrics(workerStats.map((worker) => worker.stats.metrics));
-  const partitionMetrics = mergeStreamWorkerPartitions(
-    workerStats.flatMap((worker) => worker.stats.partitionMetrics ?? []),
-  );
-  return {
-    enabled: workerStats.some((worker) => worker.stats.enabled === true),
-    processingMode: workerStats.find((worker) => worker.stats.processingMode)?.stats.processingMode ?? "",
-    workers: workerStats.map((worker) => ({
-      index: worker.index,
-      url: worker.url,
-      enabled: worker.stats.enabled,
-      partitions: worker.stats.partitions ?? [],
-      metrics: worker.stats.metrics ?? {},
-    })),
-    partitions: [...new Set(workerStats.flatMap((worker) => worker.stats.partitions ?? []))]
-      .map((partition) => Number(partition))
-      .filter((partition) => Number.isFinite(partition))
-      .sort((a, b) => a - b),
-    metrics,
-    partitionMetrics,
-    consumerMetrics: workerStats.flatMap((worker) => worker.stats.consumerMetrics ?? []),
-  };
-}
-
 function aggregateStreamDirectStats(probes) {
   const engineStats = probes
     .map((probe, index) => ({ index, url: streamDirectUrls[index], stats: probe.json }))
@@ -1323,129 +1197,10 @@ function sumStreamDirectMetrics(partitions) {
   return totals;
 }
 
-function sumStreamWorkerMetrics(metricsList) {
-  const totals = {
-    fetched: 0,
-    completed: 0,
-    failed: 0,
-    ackFailed: 0,
-    unsupported: 0,
-    emptyPolls: 0,
-    lastFetchedAt: "",
-    lastCompletedAt: "",
-    lastFailedAt: "",
-    lastAckFailedAt: "",
-    lastError: "",
-  };
-  for (const metrics of metricsList) {
-    if (!metrics) continue;
-    totals.fetched += Number(metrics.fetched ?? 0);
-    totals.completed += Number(metrics.completed ?? 0);
-    totals.failed += Number(metrics.failed ?? 0);
-    totals.ackFailed += Number(metrics.ackFailed ?? 0);
-    totals.unsupported += Number(metrics.unsupported ?? 0);
-    totals.emptyPolls += Number(metrics.emptyPolls ?? 0);
-    totals.lastFetchedAt = maxIso(totals.lastFetchedAt, metrics.lastFetchedAt ?? "");
-    totals.lastCompletedAt = maxIso(totals.lastCompletedAt, metrics.lastCompletedAt ?? "");
-    totals.lastFailedAt = maxIso(totals.lastFailedAt, metrics.lastFailedAt ?? "");
-    totals.lastAckFailedAt = maxIso(totals.lastAckFailedAt, metrics.lastAckFailedAt ?? "");
-    totals.lastError = metrics.lastError || totals.lastError;
-  }
-  return totals;
-}
-
-function mergeStreamWorkerPartitions(partitions) {
-  const byPartition = new Map();
-  for (const raw of partitions) {
-    const partition = Number(raw.partition);
-    if (!Number.isFinite(partition)) continue;
-    const current = byPartition.get(partition) ?? {
-      partition,
-      fetched: 0,
-      completed: 0,
-      failed: 0,
-      ackFailed: 0,
-      unsupported: 0,
-      localInFlight: 0,
-      maxDeliveredCount: 0,
-      lastFetchedStreamSequence: 0,
-      lastCompletedStreamSequence: 0,
-      lastFetchedAt: "",
-      lastCompletedAt: "",
-      lastFailedAt: "",
-      lastAckFailedAt: "",
-      oldestLocalInFlightAt: "",
-      oldestLocalInFlightAgeMs: 0,
-      lastError: "",
-    };
-    current.fetched += Number(raw.fetched ?? 0);
-    current.completed += Number(raw.completed ?? 0);
-    current.failed += Number(raw.failed ?? 0);
-    current.ackFailed += Number(raw.ackFailed ?? 0);
-    current.unsupported += Number(raw.unsupported ?? 0);
-    current.localInFlight += Number(raw.localInFlight ?? 0);
-    current.maxDeliveredCount = Math.max(current.maxDeliveredCount, Number(raw.maxDeliveredCount ?? 0));
-    current.lastFetchedStreamSequence = Math.max(
-      current.lastFetchedStreamSequence,
-      Number(raw.lastFetchedStreamSequence ?? 0),
-    );
-    current.lastCompletedStreamSequence = Math.max(
-      current.lastCompletedStreamSequence,
-      Number(raw.lastCompletedStreamSequence ?? 0),
-    );
-    current.lastFetchedAt = maxIso(current.lastFetchedAt, raw.lastFetchedAt ?? "");
-    current.lastCompletedAt = maxIso(current.lastCompletedAt, raw.lastCompletedAt ?? "");
-    current.lastFailedAt = maxIso(current.lastFailedAt, raw.lastFailedAt ?? "");
-    current.lastAckFailedAt = maxIso(current.lastAckFailedAt, raw.lastAckFailedAt ?? "");
-    current.oldestLocalInFlightAgeMs = Math.max(
-      current.oldestLocalInFlightAgeMs,
-      Number(raw.oldestLocalInFlightAgeMs ?? 0),
-    );
-    current.oldestLocalInFlightAt =
-      current.oldestLocalInFlightAt || raw.oldestLocalInFlightAt || "";
-    current.lastError = raw.lastError || current.lastError;
-    byPartition.set(partition, current);
-  }
-  return [...byPartition.values()].sort((a, b) => a.partition - b.partition);
-}
-
 function maxIso(left, right) {
   if (!left) return right || "";
   if (!right) return left;
   return right > left ? right : left;
-}
-
-function attachStreamAckWorkerStats({ reportOut, duration, beforeStreamWorkers, afterStreamWorkers }) {
-  try {
-    const report = JSON.parse(readFileSync(reportOut, "utf8"));
-    const before = beforeStreamWorkers?.json ?? null;
-    const after = afterStreamWorkers?.json ?? null;
-    const durationSeconds = Number(report.durationSeconds ?? 0) || parseDurationSeconds(duration);
-    const delta = streamWorkerDelta(before, after, durationSeconds);
-    report.streamAckWorkers = {
-      before,
-      after,
-      delta,
-      probes: {
-        before: accountingProbeSummary(beforeStreamWorkers),
-        after: accountingProbeSummary(afterStreamWorkers),
-      },
-    };
-    writeFileSync(reportOut, JSON.stringify(report, null, 2));
-    if (delta) {
-      const hotPartitions = delta.partitionDeltas
-        .slice()
-        .sort((a, b) => b.completedDelta - a.completedDelta)
-        .slice(0, 4)
-        .map((partition) => `p${partition.partition}:${partition.completedDelta}`)
-        .join(" ");
-      console.log(
-        `  stream-workers fetchedDelta=${delta.fetchedDelta} completedDelta=${delta.completedDelta} failedDelta=${delta.failedDelta} ackFailedDelta=${delta.ackFailedDelta} completedRps=${delta.completedRps.toFixed(2)} hotPartitions=${hotPartitions}`,
-      );
-    }
-  } catch (error) {
-    console.warn(`  stream-worker stats unavailable: ${error?.message ?? error}`);
-  }
 }
 
 function attachStreamDirectStats({ reportOut, duration, beforeStreamDirect, afterStreamDirect }) {
@@ -1616,7 +1371,6 @@ function attachDerivedStressMetrics({ reportOut, duration }) {
     const durationSeconds = Number(report.durationSeconds ?? 0) || parseDurationSeconds(duration);
     const attemptedCommands = Number(report.totalRequests ?? 0);
     const acceptedCommands = Number(report.totalSuccess ?? 0);
-    const workerCompletedCommands = Number(report.streamAckWorkers?.delta?.completedDelta ?? 0);
     const directAckedCommands = Number(report.streamDirect?.delta?.ackedDelta ?? 0);
     const directPublishedOutcomes = Number(report.streamDirect?.delta?.publishedDelta ?? 0);
     const projectedWorkItems = Number(report.streamAckProjector?.delta?.projectedDelta ?? 0);
@@ -1627,7 +1381,6 @@ function attachDerivedStressMetrics({ reportOut, duration }) {
       units: {
         attemptedCommands: "commands submitted by the load generator",
         acceptedCommands: "commands durably accepted by the API with 202",
-        workerCompletedCommands: "commands completed by stream-ack workers after canonical persistence",
         directAckedCommands: "commands consumed by matching-engine direct stream workers and acked after venue event batch publish (engine ack, not durable canonical commit)",
         directPublishedOutcomes: "command outcomes published by matching-engine direct stream workers to the venue event stream",
         durableCanonicalCompletedItems: "command outcomes durably committed to compact canonical Postgres rows by the venue event batch materializer; this is the primary completed/sec metric for durable-canonical gates",
@@ -1637,24 +1390,20 @@ function attachDerivedStressMetrics({ reportOut, duration }) {
       durationSeconds,
       attemptedCommands,
       acceptedCommands,
-      workerCompletedCommands,
       directAckedCommands,
       directPublishedOutcomes,
       durableCanonicalCompletedItems,
       projectedWorkItems,
       attemptedCommandsPerSecond: perSecond(attemptedCommands, durationSeconds),
       acceptedCommandsPerSecond: perSecond(acceptedCommands, durationSeconds),
-      workerCompletedCommandsPerSecond: perSecond(workerCompletedCommands, durationSeconds),
       directAckedCommandsPerSecond: perSecond(directAckedCommands, durationSeconds),
       directPublishedOutcomesPerSecond: perSecond(directPublishedOutcomes, durationSeconds),
       durableCanonicalCompletedPerSecond: perSecond(durableCanonicalCompletedItems, durationSeconds),
       projectedWorkItemsPerSecond: perSecond(projectedWorkItems, durationSeconds),
-      completedToAcceptedRatio: ratio(workerCompletedCommands, acceptedCommands),
       directAckedToAcceptedRatio: ratio(directAckedCommands, acceptedCommands),
       directPublishedToAcceptedRatio: ratio(directPublishedOutcomes, acceptedCommands),
       durableCanonicalCompletedToAcceptedRatio: ratio(durableCanonicalCompletedItems, acceptedCommands),
       durableCanonicalCompletionGap: Math.max(acceptedCommands - durableCanonicalCompletedItems, 0),
-      projectedToCompletedRatio: ratio(projectedWorkItems, workerCompletedCommands),
       materializedToProjectedGap,
       projectionLagAfter,
     };
@@ -1668,7 +1417,6 @@ function attachDerivedStressMetrics({ reportOut, duration }) {
       projectedPerSecond: perSecond(projectedWorkItems, durationSeconds),
       caughtUp: materializedToProjectedGap === 0 && projectionLagAfter === 0 && projectedWorkItems > 0,
     };
-    report.partitionSkew = buildPartitionSkew(report.streamAckWorkers?.delta);
     report.streamDirectPartitionSkew = buildStreamDirectPartitionSkew(report.streamDirect?.delta);
     report.projectionInstrumentation = projectionInstrumentationSummary(report.streamAckProjector?.after);
     if (report.streamAckHealth && report.streamDirect && report.venueEventMaterializer) {
@@ -1794,84 +1542,6 @@ function buildStreamDirectPartitionSkew(directDelta) {
   };
 }
 
-function buildPartitionSkew(workerDelta) {
-  const partitionDeltas = workerDelta?.partitionDeltas ?? [];
-  const consumerByPartition = new Map(
-    (workerDelta?.consumerMetrics ?? [])
-      .map((consumer) => [Number(consumer.partition), consumer])
-      .filter(([partition]) => Number.isFinite(partition)),
-  );
-  const partitions = partitionDeltas.map((partitionDelta) => {
-    const partition = Number(partitionDelta.partition);
-    const consumer = consumerByPartition.get(partition) ?? {};
-    return {
-      partition,
-      fetchedCommands: Number(partitionDelta.fetchedDelta ?? 0),
-      completedCommands: Number(partitionDelta.completedDelta ?? 0),
-      failedCommands: Number(partitionDelta.failedDelta ?? 0),
-      ackFailedCommands: Number(partitionDelta.ackFailedDelta ?? 0),
-      localInFlightAfter: Number(partitionDelta.localInFlightAfter ?? consumer.localInFlight ?? 0),
-      streamLagAfter: Number(consumer.streamLag ?? 0),
-      ackPendingAfter: Number(consumer.ackPending ?? consumer.numAckPending ?? 0),
-      maxDeliveredCount: Number(partitionDelta.maxDeliveredCount ?? consumer.maxDeliveredCount ?? 0),
-    };
-  });
-  const completedValues = partitions.map((partition) => partition.completedCommands);
-  const positiveCompleted = completedValues.filter((value) => value > 0);
-  const maxCompleted = completedValues.length ? Math.max(...completedValues) : 0;
-  const minPositiveCompleted = positiveCompleted.length ? Math.min(...positiveCompleted) : 0;
-  const totalCompleted = completedValues.reduce((sum, value) => sum + value, 0);
-  return {
-    units: {
-      fetchedCommands: "commands fetched by worker partition",
-      completedCommands: "commands completed by worker partition",
-      streamLagAfter: "JetStream stream sequence lag after the step",
-      ackPendingAfter: "consumer ack-pending messages after the step",
-    },
-    partitionCount: partitions.length,
-    activePartitions: positiveCompleted.length,
-    completedCommands: {
-      total: totalCompleted,
-      average: partitions.length > 0 ? totalCompleted / partitions.length : 0,
-      max: maxCompleted,
-      minPositive: minPositiveCompleted,
-      skewRatio: minPositiveCompleted > 0 ? maxCompleted / minPositiveCompleted : null,
-    },
-    topByCompletedCommands: partitions
-      .slice()
-      .sort((a, b) => b.completedCommands - a.completedCommands)
-      .slice(0, 8),
-    topByStreamLag: partitions
-      .slice()
-      .sort((a, b) => b.streamLagAfter - a.streamLagAfter)
-      .slice(0, 8),
-    partitions,
-  };
-}
-
-function streamWorkerDelta(before, after, durationSeconds) {
-  const beforeMetrics = before?.metrics;
-  const afterMetrics = after?.metrics;
-  if (!beforeMetrics || !afterMetrics) return null;
-  const fetchedDelta = Number(afterMetrics.fetched ?? 0) - Number(beforeMetrics.fetched ?? 0);
-  const completedDelta = Number(afterMetrics.completed ?? 0) - Number(beforeMetrics.completed ?? 0);
-  const failedDelta = Number(afterMetrics.failed ?? 0) - Number(beforeMetrics.failed ?? 0);
-  const ackFailedDelta = Number(afterMetrics.ackFailed ?? 0) - Number(beforeMetrics.ackFailed ?? 0);
-  const unsupportedDelta = Number(afterMetrics.unsupported ?? 0) - Number(beforeMetrics.unsupported ?? 0);
-  const partitionDeltas = streamWorkerPartitionDeltas(before, after, durationSeconds);
-  return {
-    fetchedDelta,
-    completedDelta,
-    failedDelta,
-    ackFailedDelta,
-    unsupportedDelta,
-    fetchedRps: durationSeconds > 0 ? fetchedDelta / durationSeconds : 0,
-    completedRps: durationSeconds > 0 ? completedDelta / durationSeconds : 0,
-    partitionDeltas,
-    consumerMetrics: after?.consumerMetrics ?? [],
-  };
-}
-
 function streamDirectDelta(before, after, durationSeconds) {
   const beforeMetrics = before?.metrics;
   const afterMetrics = after?.metrics;
@@ -1938,37 +1608,6 @@ function streamDirectPartitionDeltas(before, after, durationSeconds) {
     .sort((a, b) => a.partition - b.partition);
 }
 
-function streamWorkerPartitionDeltas(before, after, durationSeconds) {
-  const beforeByPartition = new Map(
-    (before?.partitionMetrics ?? []).map((partition) => [Number(partition.partition), partition]),
-  );
-  return (after?.partitionMetrics ?? [])
-    .map((afterPartition) => {
-      const partition = Number(afterPartition.partition);
-      const beforePartition = beforeByPartition.get(partition) ?? {};
-      const fetchedDelta = Number(afterPartition.fetched ?? 0) - Number(beforePartition.fetched ?? 0);
-      const completedDelta = Number(afterPartition.completed ?? 0) - Number(beforePartition.completed ?? 0);
-      const failedDelta = Number(afterPartition.failed ?? 0) - Number(beforePartition.failed ?? 0);
-      const ackFailedDelta = Number(afterPartition.ackFailed ?? 0) - Number(beforePartition.ackFailed ?? 0);
-      const unsupportedDelta = Number(afterPartition.unsupported ?? 0) - Number(beforePartition.unsupported ?? 0);
-      return {
-        partition,
-        fetchedDelta,
-        completedDelta,
-        failedDelta,
-        ackFailedDelta,
-        unsupportedDelta,
-        fetchedRps: durationSeconds > 0 ? fetchedDelta / durationSeconds : 0,
-        completedRps: durationSeconds > 0 ? completedDelta / durationSeconds : 0,
-        localInFlightAfter: Number(afterPartition.localInFlight ?? 0),
-        lastFetchedStreamSequence: Number(afterPartition.lastFetchedStreamSequence ?? 0),
-        lastCompletedStreamSequence: Number(afterPartition.lastCompletedStreamSequence ?? 0),
-        maxDeliveredCount: Number(afterPartition.maxDeliveredCount ?? 0),
-      };
-    })
-    .sort((a, b) => a.partition - b.partition);
-}
-
 function accountingProbeSummary(probe) {
   if (!probe) return null;
   return {
@@ -2025,32 +1664,19 @@ function buildDiagnosticsServiceSummary({ preResult, postResult, reportTotals })
       reason: delta.reason,
     };
   }
-  const canonicalEvents = tableMetric(delta.tables, "runtime.canonical_venue_events", "insertsDelta");
-  const canonicalCommandResults = tableMetric(delta.tables, "runtime.canonical_command_results", "insertsDelta");
   return {
     ok: true,
     units: {
       walBytes: "PostgreSQL WAL bytes from pg_stat_wal during the captured window",
       commits: "database commits from pg_stat_database during the captured window",
-      canonicalEvents: "rows inserted into runtime.canonical_venue_events",
-      canonicalCommandResults: "rows inserted into runtime.canonical_command_results",
-      workerCompletedCommands: "commands completed by stream-ack workers in measured reports",
     },
     unitMetrics: {
-      canonicalEvents,
-      canonicalCommandResults,
       walBytes: Number(delta.wal?.walBytes ?? 0),
       commits: Number(delta.database?.xactCommit ?? 0),
       tuplesInserted: Number(delta.database?.tuplesInserted ?? 0),
       tuplesUpdated: Number(delta.database?.tuplesUpdated ?? 0),
-      canonicalEventsPerAcceptedCommand: ratio(canonicalEvents, reportTotals.acceptedCommands),
-      canonicalEventsPerWorkerCompletedCommand: ratio(canonicalEvents, reportTotals.workerCompletedCommands),
-      commandResultsPerAcceptedCommand: ratio(canonicalCommandResults, reportTotals.acceptedCommands),
-      commandResultsPerWorkerCompletedCommand: ratio(canonicalCommandResults, reportTotals.workerCompletedCommands),
       walBytesPerAcceptedCommand: ratio(Number(delta.wal?.walBytes ?? 0), reportTotals.acceptedCommands),
-      walBytesPerWorkerCompletedCommand: ratio(Number(delta.wal?.walBytes ?? 0), reportTotals.workerCompletedCommands),
       commitsPerAcceptedCommand: ratio(Number(delta.database?.xactCommit ?? 0), reportTotals.acceptedCommands),
-      commitsPerWorkerCompletedCommand: ratio(Number(delta.database?.xactCommit ?? 0), reportTotals.workerCompletedCommands),
     },
     wal: delta.wal,
     database: delta.database,
@@ -2068,7 +1694,6 @@ function readReportTotals(reportFiles) {
     reportCount: 0,
     attemptedCommands: 0,
     acceptedCommands: 0,
-    workerCompletedCommands: 0,
     directAckedCommands: 0,
     directPublishedOutcomes: 0,
     durableCanonicalCompletedItems: 0,
@@ -2080,7 +1705,6 @@ function readReportTotals(reportFiles) {
       totals.reportCount += 1;
       totals.attemptedCommands += Number(report.totalRequests ?? 0);
       totals.acceptedCommands += Number(report.totalSuccess ?? 0);
-      totals.workerCompletedCommands += Number(report.streamAckWorkers?.delta?.completedDelta ?? 0);
       totals.directAckedCommands += Number(report.streamDirect?.delta?.ackedDelta ?? 0);
       totals.directPublishedOutcomes += Number(report.streamDirect?.delta?.publishedDelta ?? 0);
       totals.durableCanonicalCompletedItems += Number(report.venueEventMaterializer?.delta?.materializedDelta ?? 0);
@@ -2090,11 +1714,6 @@ function readReportTotals(reportFiles) {
     }
   }
   return totals;
-}
-
-function tableMetric(tables, tableName, metricName) {
-  const match = (tables ?? []).find((table) => table.table === tableName);
-  return Number(match?.[metricName] ?? 0);
 }
 
 function startTelemetryCapture({ outPath, intervalMs, runtimeUrl, engineUrl }) {
@@ -2160,7 +1779,6 @@ async function sampleAppEndpoints(sampledAt, runtimeUrl, engineUrl) {
     { name: "runtime.hotPath", url: `${runtimeUrl}/internal/perf/hot-path`, captureJson: true },
     { name: "runtime.dbPools", url: `${runtimeUrl}/internal/perf/db-pools`, captureJson: true },
     { name: "runtime.streamAckHealth", url: `${runtimeUrl}/internal/stream-ack/health`, captureJson: true },
-    { name: "runtime.streamAckWorkers", url: `${runtimeUrl}/internal/stream-ack/worker/stats`, captureJson: true },
     ...streamAckProjectorUrls.flatMap((baseUrl, index) => [
       {
         name: `streamAckProjector.${index}.status`,
@@ -2188,11 +1806,6 @@ async function sampleAppEndpoints(sampledAt, runtimeUrl, engineUrl) {
         captureJson: true,
       },
     ]),
-    ...streamAckWorkerUrls.map((baseUrl, index) => ({
-      name: `streamAckWorker.${index}.stats`,
-      url: `${baseUrl}/internal/stream-ack/worker/stats`,
-      captureJson: true,
-    })),
     { name: "engine.health", url: `${engineUrl}/health` },
     { name: "engine.streamDirect", url: `${engineUrl}/internal/stream-direct/stats`, captureJson: true },
     { name: "engine.metrics", url: `${engineUrl}/actuator/prometheus` },
@@ -2251,9 +1864,7 @@ function buildRecommendation(reportFiles) {
       const workerMatch = filename.match(/workers-(\d+)(?:-sample-(\d+))?\.json$/);
       const rateMatch = filename.match(/rate-(\d+)/);
       const sampleMatch = filename.match(/sample-(\d+)\.json$/);
-      const streamAckIssues = streamAckWorkerIssues(report);
       const directIssues = streamDirectIssues(report);
-      const streamIssueCount = streamAckIssues.totalIssueCount + directIssues.totalIssueCount;
       const streamAckPhases = report.streamAckApiPhases?.phases ?? {};
       const publishPipelineTotal = streamAckPhases["api.streamAck.publishPipeline.total"];
       const publishPipelineQueueWait = streamAckPhases["api.streamAck.publishPipeline.queueWait"];
@@ -2272,8 +1883,6 @@ function buildRecommendation(reportFiles) {
           Number(report.totalRequests ?? 0) > 0
             ? (Number(report.totalSuccess ?? 0) / Number(report.totalRequests)) * 100
             : 0,
-        streamAckClean: streamIssueCount === 0,
-        streamAckIssueCount: streamIssueCount,
         streamDirectClean: directIssues.totalIssueCount === 0,
         streamDirectIssueCount: directIssues.totalIssueCount,
         publishPipelineTotalAvgMs: phaseAvgMs(publishPipelineTotal),
@@ -2330,8 +1939,7 @@ function buildRecommendation(reportFiles) {
     acceptedRps: scored[0].acceptedRps,
     p95Ms: scored[0].p95Ms,
     p99Ms: scored[0].p99Ms,
-    streamAckClean: scored[0].streamAckClean,
-    streamAckIssueCount: scored[0].streamAckIssueCount,
+    streamDirectClean: scored[0].streamDirectClean,
     latencyClean: scored[0].latencyClean,
     throughputClean: scored[0].throughputClean,
     qualificationRank: scored[0].qualificationRank,
@@ -2341,7 +1949,7 @@ function buildRecommendation(reportFiles) {
 }
 
 function recommendationQualificationRank(row, targetP95Ms, targetP99Ms, targetAcceptedFloor) {
-  const correctnessClean = row.streamAckClean && row.streamDirectClean;
+  const correctnessClean = row.streamDirectClean;
   const successClean = row.successRatePct >= minSuccessRatePct;
   const latencyClean = row.p95Ms <= targetP95Ms && row.p99Ms <= targetP99Ms;
   const throughputClean = targetAcceptedFloor <= 0 || row.acceptedRps >= targetAcceptedFloor;
@@ -2363,7 +1971,6 @@ function recommendationScore(row, targetP95Ms, targetP99Ms, targetAcceptedFloor)
     p95Over * 25 -
     p99Over * 10 -
     throughputUnder -
-    row.streamAckIssueCount * 1_000 -
     row.streamDirectIssueCount * 1_000 -
     row.p99Ms -
     row.p95Ms * 0.5 -
@@ -2406,34 +2013,6 @@ function evaluateSuccessGuardrail(reportFiles, minSuccessRatePct, metric) {
       }
     } catch {
       failures.push(`${path}: unable to parse report for guardrail check`);
-    }
-  }
-  return { pass: failures.length === 0, failures };
-}
-
-function evaluateStreamAckWorkerGuardrail(reportFiles) {
-  if (!failOnStreamAckWorkerFailures) {
-    return { pass: true, failures: [] };
-  }
-  const failures = [];
-  for (const path of reportFiles) {
-    try {
-      const report = JSON.parse(readFileSync(path, "utf8"));
-      if (!report.streamAckWorkers?.delta) {
-        continue;
-      }
-      const issues = streamAckWorkerIssues(report);
-      if (issues.failedDelta > maxStreamAckWorkerFailedDelta) {
-        failures.push(`${path}: stream-ack failedDelta ${issues.failedDelta} > ${maxStreamAckWorkerFailedDelta}`);
-      }
-      if (issues.ackFailedDelta > maxStreamAckWorkerAckFailedDelta) {
-        failures.push(`${path}: stream-ack ackFailedDelta ${issues.ackFailedDelta} > ${maxStreamAckWorkerAckFailedDelta}`);
-      }
-      if (issues.completionGap > maxStreamAckCompletionGap) {
-        failures.push(`${path}: stream-ack accepted/completed gap ${issues.completionGap} > ${maxStreamAckCompletionGap}`);
-      }
-    } catch {
-      failures.push(`${path}: unable to parse report for stream-ack worker guardrail check`);
     }
   }
   return { pass: failures.length === 0, failures };
@@ -2546,7 +2125,6 @@ function evaluateStreamAckProjectorGuardrail(reportFiles) {
       }
       const expectedProjected = Number(
         report.venueEventMaterializer?.delta?.materializedDelta ??
-          report.streamAckWorkers?.delta?.completedDelta ??
           report.totalSuccess ??
           0,
       );
@@ -2587,9 +2165,7 @@ function buildKpiSummary(reportFiles, invalidCodes) {
       const workerMatch = filename.match(/workers-(\d+)\.json$/);
       const rateMatch = filename.match(/rate-(\d+)/);
       const quality = qualityFromReport(report, invalidCodes);
-      const streamAckIssues = streamAckWorkerIssues(report);
       const directIssues = streamDirectIssues(report);
-      const streamIssueCount = streamAckIssues.totalIssueCount + directIssues.totalIssueCount;
       const traceChecked = Number(report.traceChecks?.checked ?? 0);
       const tracePass = Number(report.traceChecks?.pass ?? 0);
       const evidence = canonicalEvidenceSummary(report);
@@ -2604,10 +2180,6 @@ function buildKpiSummary(reportFiles, invalidCodes) {
         validIntentSuccessRatePct: quality.validIntentSuccessRatePct,
         invalidIntentRatePct: quality.invalidIntentRatePct,
         systemFailureRateProxyPct: quality.systemFailureRatePct,
-        streamAckClean: streamIssueCount === 0,
-        streamAckWorkerFailedDelta: streamAckIssues.failedDelta,
-        streamAckWorkerAckFailedDelta: streamAckIssues.ackFailedDelta,
-        streamAckCompletionGap: streamAckIssues.completionGap,
         streamDirectClean: directIssues.totalIssueCount === 0,
         streamDirectFailedDelta: directIssues.failedDelta,
         streamDirectNackedDelta: directIssues.nackedDelta,
@@ -2626,10 +2198,10 @@ function buildKpiSummary(reportFiles, invalidCodes) {
   const bestByThroughput = [...samples].sort((a, b) => b.throughputRps - a.throughputRps)[0];
   const bestByAccepted = [...samples].sort((a, b) => b.acceptedBusinessOpsRps - a.acceptedBusinessOpsRps)[0];
   const quality90 = [...samples]
-    .filter((sample) => sample.endToEndSuccessRatePct >= 90 && sample.streamAckClean)
+    .filter((sample) => sample.endToEndSuccessRatePct >= 90 && sample.streamDirectClean)
     .sort((a, b) => b.throughputRps - a.throughputRps)[0] ?? null;
   const quality95 = [...samples]
-    .filter((sample) => sample.endToEndSuccessRatePct >= 95 && sample.streamAckClean)
+    .filter((sample) => sample.endToEndSuccessRatePct >= 95 && sample.streamDirectClean)
     .sort((a, b) => b.throughputRps - a.throughputRps)[0] ?? null;
 
   const averages = {
@@ -2681,16 +2253,13 @@ function buildKpiSummary(reportFiles, invalidCodes) {
 }
 
 function qualityFromReport(report, invalidCodes) {
-  const streamAckIssues = streamAckWorkerIssues(report);
   const directIssues = streamDirectIssues(report);
-  const streamAckSystemFailureCount = streamAckIssues.failedDelta + streamAckIssues.ackFailedDelta + streamAckIssues.completionGap;
-  const streamDirectSystemFailureCount =
+  const streamSystemFailureCount =
     directIssues.failedDelta +
     directIssues.nackedDelta +
     directIssues.termedDelta +
     directIssues.unsupportedDelta +
     directIssues.completionGap;
-  const streamSystemFailureCount = streamAckSystemFailureCount + streamDirectSystemFailureCount;
   const totalRequests = Number(report.totalRequests ?? 0);
   if (report.quality && typeof report.quality === "object") {
     const baseSystemFailureRatePct = Number(report.quality.systemFailureRatePct ?? 0);
@@ -2717,29 +2286,6 @@ function qualityFromReport(report, invalidCodes) {
       validIntentRequestCount > 0 ? (totalSuccess / validIntentRequestCount) * 100 : 0,
     invalidIntentRatePct: totalRequests > 0 ? (invalidIntentRejectCount / totalRequests) * 100 : 0,
     systemFailureRatePct: totalRequests > 0 ? (systemFailureProxyCount / totalRequests) * 100 : 0,
-  };
-}
-
-function streamAckWorkerIssues(report) {
-  const delta = report.streamAckWorkers?.delta;
-  if (!delta) {
-    return {
-      failedDelta: 0,
-      ackFailedDelta: 0,
-      completionGap: 0,
-      totalIssueCount: 0,
-    };
-  }
-  const acceptedCommands = Number(report.totalSuccess ?? 0);
-  const completedDelta = Number(delta.completedDelta ?? 0);
-  const failedDelta = Number(delta.failedDelta ?? 0);
-  const ackFailedDelta = Number(delta.ackFailedDelta ?? 0);
-  const completionGap = Math.abs(acceptedCommands - completedDelta);
-  return {
-    failedDelta,
-    ackFailedDelta,
-    completionGap,
-    totalIssueCount: failedDelta + ackFailedDelta + completionGap,
   };
 }
 
@@ -2844,7 +2390,7 @@ function toKpiMarkdown(kpiSummary) {
   lines.push("|---:|---:|---:|---:|---:|---:|---:|---:|:---:|---:|---:|");
   for (const sample of kpiSummary.samples) {
     lines.push(
-      `| ${sample.rate} | ${sample.workers} | ${sample.throughputRps.toFixed(2)} | ${sample.acceptedBusinessOpsRps.toFixed(2)} | ${sample.endToEndSuccessRatePct.toFixed(2)} | ${sample.validIntentSuccessRatePct.toFixed(2)} | ${sample.invalidIntentRatePct.toFixed(2)} | ${sample.systemFailureRateProxyPct.toFixed(2)} | ${sample.streamAckClean ? "yes" : "no"} | ${sample.p95LatencyMs.toFixed(2)} | ${sample.p99LatencyMs.toFixed(2)} |`,
+      `| ${sample.rate} | ${sample.workers} | ${sample.throughputRps.toFixed(2)} | ${sample.acceptedBusinessOpsRps.toFixed(2)} | ${sample.endToEndSuccessRatePct.toFixed(2)} | ${sample.validIntentSuccessRatePct.toFixed(2)} | ${sample.invalidIntentRatePct.toFixed(2)} | ${sample.systemFailureRateProxyPct.toFixed(2)} | ${sample.streamDirectClean ? "yes" : "no"} | ${sample.p95LatencyMs.toFixed(2)} | ${sample.p99LatencyMs.toFixed(2)} |`,
     );
   }
   lines.push("");

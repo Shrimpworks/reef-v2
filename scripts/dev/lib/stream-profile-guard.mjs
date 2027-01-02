@@ -42,8 +42,6 @@ export function validateStreamProfile(profileName, options = {}) {
   }
 
   if (profile === "materializer-soak") {
-    expect("STREAM_ACK_LOG_PROVIDER", "kafka", issues);
-    expect("STREAM_ACK_WORKER_ENABLED", "false", issues);
     expect("VENUE_EVENT_MATERIALIZER_ENABLED", "true", issues);
     expect("DEV_STRESS_CAPTURE_STREAM_DIRECT", "1", issues);
     expect("DEV_STRESS_CAPTURE_VENUE_EVENT_MATERIALIZER", "1", issues);
@@ -54,7 +52,6 @@ export function validateStreamProfile(profileName, options = {}) {
     expectPositiveInt("VENUE_EVENT_MATERIALIZER_BATCH_SIZE", issues);
     expectPositiveInt("MATCHING_ENGINE_TERMINAL_ORDER_RETENTION_LIMIT", issues);
   } else {
-    expect("STREAM_ACK_WORKER_ENABLED", "false", issues);
     if (env("DEV_STREAM_DIRECT_NODB_PROJECTOR_ENABLED", "0") === "1") {
       warnings.push("stream-direct-nodb projector enabled for projection proof; do not use as no-DB throughput claim");
     } else {
@@ -92,7 +89,6 @@ export function projectionSourceBindingIssues(processEnv = process.env) {
 export function printStreamProfileSummary(profileName) {
   const profile = String(profileName || "stream-direct-nodb").trim();
   const keys = [
-    "STREAM_ACK_LOG_PROVIDER",
     "STREAM_ACK_PUBLISHER",
     "STREAM_ACK_INTAKE_STORE",
     "STREAM_ACK_INMEMORY_INTAKE_MAX_ENTRIES",

@@ -29,7 +29,6 @@ setValue("STREAM_ACK_INTAKE_STORE", "inmemory");
 setDefault("STREAM_ACK_INMEMORY_INTAKE_MAX_ENTRIES", "100000");
 setDefault("STREAM_ACK_INMEMORY_INTAKE_SHARDS", "256");
 setValue("PLATFORM_HTTP_SERVER", "netty");
-setValue("STREAM_ACK_LOG_PROVIDER", "kafka");
 setDefault("STREAM_ACK_COMMAND_STREAM", "REEF_MATERIALIZER_STRESS_COMMANDS");
 setDefault("STREAM_ACK_SUBJECT_PREFIX", "reef.materializer.stress.cmd.v1");
 setDefault("STREAM_ACK_COMMAND_STREAM_MAX_BYTES", "34359738368");
@@ -40,7 +39,6 @@ setDefault("STREAM_ACK_PUBLISH_PIPELINE_BATCH_SIZE", "1");
 setDefault("STREAM_ACK_PUBLISH_PIPELINE_BATCH_LINGER_MS", "0");
 setDefault("STREAM_ACK_PARTITION_COUNT", "16");
 setDefault("MATCHING_ENGINE_DIRECT_STREAM_PARTITIONS", "0..15");
-setValue("STREAM_ACK_WORKER_ENABLED", "false");
 setDefault("STREAM_ACK_PROJECTOR_ENABLED", "false");
 configureProjectionSourceNames();
 setValue("MATCHING_ENGINE_DIRECT_STREAM_ENABLED", "true");
@@ -48,8 +46,6 @@ setValue("PLATFORM_INTERNAL_HTTP_MODE", "enabled");
 setDefault("MATCHING_ENGINE_DIRECT_STREAM_BATCH_SIZE", "500");
 setDefault("MATCHING_ENGINE_DIRECT_STREAM_FETCH_TIMEOUT_MS", "100");
 setDefault("MATCHING_ENGINE_DIRECT_STREAM_POLL_MS", "1");
-setDefault("MATCHING_ENGINE_DIRECT_STREAM_MAX_ACK_PENDING", "16000");
-setDefault("MATCHING_ENGINE_DIRECT_STREAM_ACK_WAIT_MS", "60000");
 setDefault("MATCHING_ENGINE_TERMINAL_ORDER_RETENTION_LIMIT", "250000");
 setValue("EXTERNAL_API_ABUSE_BREAKER_MODE", "off");
 setValue("VENUE_EVENT_MATERIALIZER_ENABLED", "true");
@@ -60,7 +56,7 @@ setDefault("VENUE_EVENT_MATERIALIZER_GROUP_ID", "reef-venue-event-materializer-s
 setDefault("VENUE_EVENT_MATERIALIZER_BATCH_SIZE", "1000");
 setDefault("VENUE_EVENT_MATERIALIZER_POLL_MS", "10");
 setDefault("VENUE_EVENT_MATERIALIZER_FETCH_TIMEOUT_MS", "200");
-setDefault("DEV_COMPOSE_PROFILES", appendProfiles(env("DEV_COMPOSE_PROFILES"), ["kafka", "venue-event-materializer", "venue-event-materializer-scaled"]));
+setDefault("DEV_COMPOSE_PROFILES", appendProfiles(env("DEV_COMPOSE_PROFILES"), ["venue-event-materializer", "venue-event-materializer-scaled"]));
 
 setDefault("DEV_STRESS_MODE", "strict-lifecycle");
 setDefault("DEV_STRESS_RUN_PROFILE", "materializer-soak");
@@ -71,7 +67,6 @@ setDefault("DEV_STRESS_DURATION", "180s");
 setDefault("DEV_STRESS_RATE_SCHEDULE", "precise");
 setDefault("DEV_STRESS_RATE_QUEUE_DEPTH", "300000");
 setDefault("DEV_STRESS_TRACE_CHECK_LIMIT", "0");
-setDefault("DEV_STRESS_CAPTURE_STREAM_ACK_WORKERS", "0");
 setDefault("DEV_STRESS_CAPTURE_STREAM_ACK_PROJECTOR", "0");
 setDefault("DEV_STRESS_CAPTURE_STREAM_DIRECT", "1");
 setDefault("DEV_STRESS_FAIL_ON_STREAM_DIRECT_FAILURES", "1");
@@ -163,15 +158,8 @@ function hasProfile(profile) {
 
 async function stopIdleBackgroundServices() {
   if (process.env.DEV_STRESS_STOP_IDLE_BACKGROUND_SERVICES !== "1") return;
-  const services = [];
-  if (process.env.STREAM_ACK_WORKER_ENABLED === "false") {
-    services.push("platform-worker-0", "platform-worker-1", "platform-worker-2", "platform-worker-3");
-  }
-  if (process.env.STREAM_ACK_PROJECTOR_ENABLED === "false") {
-    services.push("platform-projector-0", "platform-projector-1", "platform-projector-2", "platform-projector-3");
-  }
-  if (services.length === 0) return;
-
+  if (process.env.STREAM_ACK_PROJECTOR_ENABLED !== "false") return;
+  const services = ["platform-projector-0", "platform-projector-1", "platform-projector-2", "platform-projector-3"];
   console.log(`stopping idle background services before stress: ${services.join(",")}`);
   await run("docker", composeArgs(["stop", ...services]));
 }

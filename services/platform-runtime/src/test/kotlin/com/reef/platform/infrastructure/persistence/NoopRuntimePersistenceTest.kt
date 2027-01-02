@@ -168,9 +168,7 @@ class NoopRuntimePersistenceTest {
         persistence.saveEvents(listOf(event))
         persistence.saveSubmitResult("cmd-1", SubmitOrderResult())
         persistence.persistSubmitOutcomes(emptyList())
-        persistence.appendCanonicalSubmitOutcomes(emptyList())
 
-        assertEquals(0L, persistence.projectCanonicalSubmitOutcomes("proj", 10, emptyList()))
         assertEquals(0L, persistence.projectCanonicalCommandOutcomes("proj", 10, emptyList(), includeFills = true, eventStream = "stream"))
 
         assertNull(persistence.acceptedOrder("ord-1"))

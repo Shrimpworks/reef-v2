@@ -179,41 +179,6 @@ class PostgresRuntimeJsonTest {
     }
 
     @Test
-    fun canonicalSubmitOutcomeSerializesEnvelopeFields() {
-        val outcome = CanonicalSubmitOutcome(
-            runId = "run-1",
-            venueSessionId = "session-1",
-            partitionId = 3,
-            partitionSequence = 42L,
-            streamName = "reef.cmd.v1",
-            streamSequence = 7L,
-            commandId = "cmd-1",
-            idempotencyKey = "idem-1",
-            payloadHash = "hash-1",
-            instrumentId = "AAPL",
-            commandType = "SubmitOrder",
-            resultStatus = "ACCEPTED",
-            rejectCode = "",
-            acceptedAt = "2026-07-07T00:00:00Z",
-            completedAt = "2026-07-07T00:00:01Z",
-            engineShardId = "shard-1",
-            outcome = PersistableSubmitOutcome(
-                commandId = "cmd-1",
-                result = SubmitOrderResult(),
-                acceptedOrder = null,
-                lifecycleEvents = emptyList()
-            )
-        )
-
-        val json = outcome.toJsonObject()
-        assertEquals(true, json.contains("\"partitionId\":\"3\""))
-        assertEquals(true, json.contains("\"partitionSequence\":\"42\""))
-        assertEquals(true, json.contains("\"streamSequence\":\"7\""))
-        assertEquals(true, json.contains("\"resultPayload\":{"))
-        assertEquals(true, json.contains("\"events\":[]"))
-    }
-
-    @Test
     fun venueEventBatchFactSerializesOutcomes() {
         val outcomeFact = VenueCommandOutcomeFact(
             commandId = "cmd-1",

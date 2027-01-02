@@ -22,7 +22,7 @@ export ENGINE_CMD="$WORK/engine" RUNTIME_CMD="$PWD/$runtime"
 
 # The same Kafka with the same settings as in compose.local.yml, on a port of its own.
 export KAFKA_PORT="$(free_port)" DATABASE_PORT="$(free_port)"
-kafka="$(REEF_KAFKA_HOST_PORT="$KAFKA_PORT" docker compose -f compose.base.yml -f compose.local.yml --profile kafka config --format json kafka)"
+kafka="$(REEF_KAFKA_HOST_PORT="$KAFKA_PORT" docker compose -f compose.base.yml -f compose.local.yml config --format json kafka)"
 node -p 'Object.entries(JSON.parse(process.argv[1]).services.kafka.environment).map((e) => e.join("=")).join("\n")' "$kafka" >"$WORK/kafka.env"
 docker run -d --name "$KAFKA" --hostname kafka -p "127.0.0.1:$KAFKA_PORT:9094" --env-file "$WORK/kafka.env" \
   "$(node -p 'JSON.parse(process.argv[1]).services.kafka.image' "$kafka")" >/dev/null

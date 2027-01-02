@@ -30,7 +30,6 @@ class InMemoryRuntimePersistence(
 ) : RuntimePersistence {
     private val lock = Any()
     private val databaseGeneration = java.util.UUID.randomUUID().toString()
-    private val canonicalSubmitOutcomes = linkedMapOf<String, CanonicalSubmitOutcome>()
     private val venueEventBatches = linkedMapOf<String, VenueEventBatchFact>()
     private val commandOutcomes = linkedMapOf<String, CanonicalCommandOutcome>()
     private val projectionWatermarks = mutableMapOf<String, MutableMap<Int, Long>>()
@@ -72,7 +71,7 @@ class InMemoryRuntimePersistence(
 
     override fun submitResult(commandId: String): SubmitOrderResult? {
         synchronized(lock) {
-        return submitResults[commandId] ?: canonicalSubmitOutcomes[commandId]?.outcome?.result
+        return submitResults[commandId]
         }
     }
 
@@ -446,48 +445,6 @@ class InMemoryRuntimePersistence(
         }
     }
 
-    override fun appendCanonicalSubmitOutcomes(outcomes: List<CanonicalSubmitOutcome>) {
-        synchronized(lock) {
-        outcomes.forEach { outcome ->
-            canonicalSubmitOutcomes.putIfAbsent(outcome.commandId, outcome)
-        }
-        }
-    }
-
-    fun canonicalSubmitOutcomes(): List<CanonicalSubmitOutcome> {
-        synchronized(lock) {
-        return canonicalSubmitOutcomes.values.toList()
-        }
-    }
-
-    override fun projectCanonicalSubmitOutcomes(projectionName: String, batchSize: Int, partitions: List<Int>): Long {
-        synchronized(lock) {
-        if (batchSize <= 0) return 0
-        val partitionSet = partitions.toSet()
-        val watermarks = projectionWatermarks.computeIfAbsent(projectionName) { mutableMapOf() }
-        val outcomes = canonicalSubmitOutcomes.values
-            .filter { outcome -> partitionSet.isEmpty() || outcome.partitionId in partitionSet }
-            .filter { outcome -> outcome.partitionSequence > (watermarks[outcome.partitionId] ?: 0L) }
-            .groupBy { it.partitionId }
-            .flatMap { (_, partitionOutcomes) ->
-                partitionOutcomes.sortedBy { it.partitionSequence }.take(batchSize)
-            }
-            .sortedWith(compareBy<CanonicalSubmitOutcome> { it.partitionSequence }.thenBy { it.partitionId })
-            .take(batchSize)
-        if (outcomes.isEmpty()) return 0
-        persistSubmitOutcomes(outcomes.map { it.outcome })
-        outcomes
-            .groupBy { it.partitionId }
-            .forEach { (partitionId, partitionOutcomes) ->
-                watermarks[partitionId] = maxOf(
-                    watermarks[partitionId] ?: 0L,
-                    partitionOutcomes.maxOf { it.partitionSequence }
-                )
-            }
-        return outcomes.size.toLong()
-        }
-    }
-
     fun projectCanonicalCommandOutcomes(
         projectionName: String,
         batchSize: Int,
@@ -550,20 +507,14 @@ class InMemoryRuntimePersistence(
         }
     }
 
-    override fun projectionStatus(projectionName: String, partitions: List<Int>, source: String): ProjectionStatus {
+    override fun projectionStatus(projectionName: String, partitions: List<Int>): ProjectionStatus {
         synchronized(lock) {
         val partitionSet = partitions.toSet()
         val watermarks = projectionWatermarks[projectionName].orEmpty()
-        val sourceRows = if (source.isVenueEventBatchProjectionSource()) {
-            commandOutcomes.values
-                .filter { outcome -> outcome.commandType in ProjectableCommandTypes }
-                .filter { outcome -> partitionSet.isEmpty() || outcome.partition in partitionSet }
-                .map { outcome -> outcome.partition to outcome.streamSequence }
-        } else {
-            canonicalSubmitOutcomes.values
-                .filter { outcome -> partitionSet.isEmpty() || outcome.partitionId in partitionSet }
-                .map { outcome -> outcome.partitionId to outcome.partitionSequence }
-        }
+        val sourceRows = commandOutcomes.values
+            .filter { outcome -> outcome.commandType in ProjectableCommandTypes }
+            .filter { outcome -> partitionSet.isEmpty() || outcome.partition in partitionSet }
+            .map { outcome -> outcome.partition to outcome.streamSequence }
         val watermarkRows = sourceRows
             .groupBy({ it.first }, { it.second })
             .map { (partitionId, sequences) ->
@@ -678,25 +629,6 @@ class InMemoryRuntimePersistence(
     override fun canonicalCommandOutcome(commandId: String): CanonicalCommandOutcome? {
         synchronized(lock) {
         return commandOutcomes[commandId]
-        }
-    }
-
-    override fun canonicalCommandResult(commandId: String): CanonicalCommandResult? {
-        synchronized(lock) {
-        val outcome = canonicalSubmitOutcomes[commandId] ?: return null
-        return CanonicalCommandResult(
-            commandId = outcome.commandId,
-            partition = outcome.partitionId,
-            commandStream = outcome.streamName,
-            streamSequence = outcome.streamSequence,
-            commandType = outcome.commandType,
-            payloadHash = outcome.payloadHash,
-            instrumentId = outcome.instrumentId,
-            resultStatus = outcome.resultStatus,
-            rejectCode = outcome.rejectCode,
-            engineShardId = outcome.engineShardId,
-            resultPayloadJson = outcome.outcome.toJsonObject()
-        )
         }
     }
 
@@ -821,7 +753,7 @@ class InMemoryRuntimePersistence(
     override fun refreshMarketDataSnapshots(projectionName: String, sourceProjectionName: String): Long {
         synchronized(lock) {
         rebuildOrderLifecycleState()
-        val sourceStatus = projectionStatus(sourceProjectionName, source = "venue-event-batch")
+        val sourceStatus = projectionStatus(sourceProjectionName)
         val sourceWatermarks = sourceStatus.watermarks.filter { it.partitionId >= 0 }
         val lastPartitionSequence = sourceWatermarks.maxOfOrNull { it.lastPartitionSequence } ?: 0L
         val updatedAt = sourceWatermarks.lastOrNull { it.updatedAt.isNotBlank() }?.updatedAt ?: Instant.now().toString()
@@ -872,7 +804,7 @@ class InMemoryRuntimePersistence(
         if (batchSize <= 0) return 0
         if (projectLifecycleFirst) projectOrderLifecycleState(batchSize)
         val batch = marketDataSnapshotDirty.take(batchSize)
-        val sourceStatus = projectionStatus(sourceProjectionName, source = "venue-event-batch")
+        val sourceStatus = projectionStatus(sourceProjectionName)
         val sourceWatermarks = sourceStatus.watermarks.filter { it.partitionId >= 0 }
         val lastPartitionSequence = sourceWatermarks.maxOfOrNull { it.lastPartitionSequence } ?: 0L
         val updatedAt = sourceWatermarks.lastOrNull { it.updatedAt.isNotBlank() }?.updatedAt ?: Instant.now().toString()
@@ -928,7 +860,7 @@ class InMemoryRuntimePersistence(
         synchronized(lock) {
         val boundedLevels = levels.coerceIn(1, 50)
         rebuildOrderLifecycleState()
-        val sourceStatus = projectionStatus(sourceProjectionName, source = "venue-event-batch")
+        val sourceStatus = projectionStatus(sourceProjectionName)
         val sourceWatermarks = sourceStatus.watermarks.filter { it.partitionId >= 0 }
         val lastPartitionSequence = sourceWatermarks.maxOfOrNull { it.lastPartitionSequence } ?: 0L
         val updatedAt = sourceWatermarks.lastOrNull { it.updatedAt.isNotBlank() }?.updatedAt ?: Instant.now().toString()
@@ -963,15 +895,6 @@ class InMemoryRuntimePersistence(
         return document.string(key)
             .ifBlank { document.obj("accepted").string(key) }
             .ifBlank { document.obj("rejected").string(key) }
-    }
-
-    private fun String.isVenueEventBatchProjectionSource(): Boolean {
-        return trim().lowercase() in setOf(
-            "venue-event-batch",
-            "event-batch",
-            "venue-events",
-            "canonical-command-outcomes"
-        )
     }
 
     private fun lifecycleEventType(commandType: String, rejected: Boolean): String {

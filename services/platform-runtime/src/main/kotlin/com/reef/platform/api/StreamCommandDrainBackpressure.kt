@@ -20,23 +20,23 @@ enum class StreamCommandDrainBackpressurePolicy(val configValue: String) {
 }
 
 data class StreamCommandDrainBackpressureSnapshot(
-    val maxWorkerStreamLag: Long,
-    val workerSamples: Int,
-    val workerErrors: List<String>,
+    val maxEngineLag: Long,
+    val engineSamples: Int,
+    val engineErrors: List<String>,
     val projectorLag: Long,
     val projectionName: String,
     val projectorLagIsLowerBound: Boolean = false
 ) {
     fun backpressure(
-        maxWorkerStreamLag: Long,
+        maxEngineLag: Long,
         maxProjectorLag: Long,
         policy: StreamCommandDrainBackpressurePolicy = StreamCommandDrainBackpressurePolicy.ControlRoomFresh
     ): BoundaryError? {
-        if (maxWorkerStreamLag > 0L && this.maxWorkerStreamLag >= maxWorkerStreamLag) {
+        if (maxEngineLag > 0L && this.maxEngineLag >= maxEngineLag) {
             return BoundaryError(
                 429,
-                "STREAM_COMMAND_WORKER_BACKPRESSURE",
-                "stream command intake rejected because worker stream lag is ${this.maxWorkerStreamLag}"
+                "STREAM_COMMAND_ENGINE_BACKPRESSURE",
+                "stream command intake rejected because the engine is ${this.maxEngineLag} commands behind"
             )
         }
         if (
@@ -55,29 +55,24 @@ data class StreamCommandDrainBackpressureSnapshot(
 }
 
 class StreamCommandDrainBackpressureSampler(
-    private val workerSources: List<StreamCommandTelemetrySource>,
+    private val engineSources: List<StreamCommandTelemetrySource>,
     private val projectionLagProvider: (() -> ProjectionLag?)? = null
 ) {
     fun snapshot(): StreamCommandDrainBackpressureSnapshot {
-        val workerSnapshots = workerSources.map { source ->
+        val engineSnapshots = engineSources.map { source ->
             try {
                 source.consumerSnapshot()
             } catch (ex: Exception) {
-                StreamCommandConsumerSnapshot(
-                    partition = -1,
-                    durableName = "",
-                    filterSubject = "",
-                    error = ex.message ?: ex::class.simpleName ?: "unknown"
-                )
+                StreamCommandConsumerSnapshot(partition = -1, durableName = "", error = ex.message ?: ex::class.simpleName ?: "unknown")
             }
         }
         val projectionLag = projectionLagProvider?.invoke()
         return StreamCommandDrainBackpressureSnapshot(
-            maxWorkerStreamLag = workerSnapshots
+            maxEngineLag = engineSnapshots
                 .filter { it.error.isBlank() }
                 .maxOfOrNull { it.streamLag } ?: 0L,
-            workerSamples = workerSnapshots.size,
-            workerErrors = workerSnapshots.mapNotNull { snapshot ->
+            engineSamples = engineSnapshots.size,
+            engineErrors = engineSnapshots.mapNotNull { snapshot ->
                 snapshot.error.ifBlank { null }
             },
             projectorLag = projectionLag?.lag ?: 0L,
@@ -87,23 +82,20 @@ class StreamCommandDrainBackpressureSampler(
     }
 }
 
-internal fun streamCommandBackpressureWorkerDurableNames(
-    config: StreamCommandConfig,
-    explicitDurables: String,
-    workerCount: Int,
-    workerPrefixRoot: String = "reef-stream-worker-w"
-): List<String> {
-    val explicit = explicitDurables
-        .split(',')
-        .map { it.trim() }
-        .filter { it.isNotBlank() }
-        .distinct()
-    if (explicit.isNotEmpty()) return explicit
+/** Says how far whoever reads the commands of one partition is behind. */
+interface StreamCommandTelemetrySource {
+    fun consumerSnapshot(): StreamCommandConsumerSnapshot
+}
 
-    val boundedWorkerCount = workerCount.coerceAtLeast(1)
-    val partitionsPerWorker = ((config.partitionCount + boundedWorkerCount - 1) / boundedWorkerCount).coerceAtLeast(1)
-    return (0 until config.partitionCount).map { partition ->
-        val workerIndex = (partition / partitionsPerWorker).coerceAtMost(boundedWorkerCount - 1)
-        "${workerPrefixRoot}${workerIndex}-${StreamCommandWorkerFactory.partitionToken(config, partition)}"
-    }
+data class StreamCommandConsumerSnapshot(
+    val partition: Int,
+    val durableName: String,
+    val streamLag: Long = 0,
+    val error: String = ""
+)
+
+/** The names under which the engine commits its position, one for each partition (PartitionToken in the engine). */
+internal fun engineDurableNames(config: StreamCommandConfig, prefix: String): List<String> {
+    val width = maxOf(2, (config.partitionCount - 1).toString().length)
+    return (0 until config.partitionCount).map { "$prefix-p${it.toString().padStart(width, '0')}" }
 }

@@ -26,8 +26,6 @@ class PostgresSchemaRequirementsTest {
                 "runtime.runtime_events_archive",
                 "runtime.runtime_trace_sequences",
                 "runtime.submit_results",
-                "runtime.canonical_command_results",
-                "runtime.canonical_venue_events",
                 "runtime.canonical_venue_event_batches",
                 "runtime.canonical_venue_event_batches_archive",
                 "runtime.canonical_command_outcomes",
@@ -52,8 +50,6 @@ class PostgresSchemaRequirementsTest {
                 "runtime.runtime_persist_submit_outcome_status_stage",
                 "runtime.runtime_persist_submit_outcome_timeline_stage",
                 "runtime.runtime_reject_execution_replay_conflict",
-                "runtime.runtime_append_canonical_submit_outcomes",
-                "runtime.runtime_project_canonical_submit_outcomes",
                 "runtime.runtime_project_canonical_command_outcomes",
                 "runtime.runtime_projection_batch_identity_v1",
                 "runtime.runtime_claim_projection_batch_v1",
@@ -179,32 +175,6 @@ class PostgresSchemaRequirementsTest {
             ),
             requirements.columns
                 .filter { it.table.qualifiedName == "runtime.submit_results" }
-                .map { "${it.qualifiedName}:${it.expectedDataType}" }
-                .toSet()
-        )
-        assertEquals(
-            setOf(
-                "runtime.canonical_command_results.command_id:text",
-                "runtime.canonical_command_results.partition_seq:bigint",
-                "runtime.canonical_command_results.stream_seq:bigint",
-                "runtime.canonical_command_results.result_payload:jsonb",
-                "runtime.canonical_command_results.accepted_at_ts:timestamp with time zone",
-                "runtime.canonical_command_results.completed_at_ts:timestamp with time zone"
-            ),
-            requirements.columns
-                .filter { it.table.qualifiedName == "runtime.canonical_command_results" }
-                .map { "${it.qualifiedName}:${it.expectedDataType}" }
-                .toSet()
-        )
-        assertEquals(
-            setOf(
-                "runtime.canonical_venue_events.event_id:text",
-                "runtime.canonical_venue_events.event_seq:bigint",
-                "runtime.canonical_venue_events.payload:jsonb",
-                "runtime.canonical_venue_events.emitted_at_ts:timestamp with time zone"
-            ),
-            requirements.columns
-                .filter { it.table.qualifiedName == "runtime.canonical_venue_events" }
                 .map { "${it.qualifiedName}:${it.expectedDataType}" }
                 .toSet()
         )

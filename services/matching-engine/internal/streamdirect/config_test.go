@@ -23,25 +23,6 @@ func withEnv(t *testing.T, key, value string) {
 	})
 }
 
-func TestStreamLogProvider(t *testing.T) {
-	cases := map[string]string{
-		"":               "jetstream",
-		"jetstream":      "jetstream",
-		"nats":           "jetstream",
-		"nats-jetstream": "jetstream",
-		"kafka":          "kafka",
-		"KAFKA":          "kafka",
-		"  kafka  ":      "kafka",
-		"something-else": "something-else",
-	}
-	for input, want := range cases {
-		withEnv(t, "STREAM_ACK_LOG_PROVIDER", input)
-		if got := streamLogProvider(); got != want {
-			t.Errorf("streamLogProvider(%q) = %q, want %q", input, got, want)
-		}
-	}
-}
-
 func TestPartitionToken(t *testing.T) {
 	cases := []struct {
 		count, partition int
@@ -174,7 +155,6 @@ func TestRuntimeConfigFromEnv(t *testing.T) {
 	withEnv(t, "MATCHING_ENGINE_SHARD_ID", "engine-3")
 	withEnv(t, "STREAM_ACK_PARTITION_COUNT", "4")
 	withEnv(t, "MATCHING_ENGINE_DIRECT_STREAM_PARTITIONS", "")
-	withEnv(t, "STREAM_ACK_LOG_PROVIDER", "kafka")
 
 	cfg := RuntimeConfigFromEnv()
 	if !cfg.Enabled {
@@ -188,9 +168,6 @@ func TestRuntimeConfigFromEnv(t *testing.T) {
 	}
 	if len(cfg.Partitions) != 4 {
 		t.Errorf("Partitions = %v", cfg.Partitions)
-	}
-	if cfg.LogProvider != "kafka" {
-		t.Errorf("LogProvider = %q", cfg.LogProvider)
 	}
 	if cfg.ConnectTimeout != 60000*time.Millisecond {
 		t.Errorf("ConnectTimeout = %v", cfg.ConnectTimeout)

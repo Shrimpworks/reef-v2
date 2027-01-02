@@ -18,7 +18,6 @@ dependencies {
     implementation("io.grpc:grpc-netty-shaded:1.85.0")
     implementation("io.grpc:grpc-protobuf:1.85.0")
     implementation("io.grpc:grpc-stub:1.85.0")
-    implementation("io.nats:jnats:2.26.4")
     implementation("org.apache.kafka:kafka-clients:4.4.0")
     implementation("com.google.protobuf:protobuf-java:4.36.2")
 

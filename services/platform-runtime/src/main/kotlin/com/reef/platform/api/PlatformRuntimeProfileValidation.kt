@@ -6,7 +6,7 @@ import com.reef.platform.infrastructure.persistence.ProjectionStage
 /**
  * Explicit, fail-fast validation of the runtime "profile" implied by the current environment
  * configuration: the stream-ack command processing mode, the resolved stream-ack publisher
- * (no-op / JetStream / Kafka), the stream-ack intake store (in-memory no-DB / Postgres),
+ * (no-op / Kafka), the stream-ack intake store (in-memory no-DB / Postgres),
  * and the venue-event-batch materializer / market-data / order-lifecycle projector chain built on
  * top of it.
  *
@@ -21,12 +21,10 @@ import com.reef.platform.infrastructure.persistence.ProjectionStage
 data class PlatformRuntimeProfileConfig(
     val commandProcessingMode: CommandProcessingMode,
     val streamAckPublisherRaw: String,
-    val streamAckLogProvider: StreamCommandLogProvider,
     val streamAckIntakeStoreRaw: String,
     val inMemoryIntakeMaxEntries: Int,
     val venueEventMaterializerEnabled: Boolean,
     val streamAckProjectorEnabled: Boolean,
-    val streamAckProjectionSource: CanonicalProjectionSource,
     val streamAckProjectionStage: ProjectionStage,
     val streamAckProjectionStatusOnlyDiagnostic: Boolean,
     val marketDataProjectorEnabled: Boolean,
@@ -35,10 +33,7 @@ data class PlatformRuntimeProfileConfig(
     /** Resolved publisher kind, mirroring [StreamCommandIntakeFactory.defaultPublisher] selection. */
     val resolvedPublisherKind: PlatformRuntimeProfilePublisherKind
         get() = when (streamAckPublisherRaw) {
-            "", "log", "stream" -> when (streamAckLogProvider) {
-                StreamCommandLogProvider.JetStream -> PlatformRuntimeProfilePublisherKind.JetStream
-                StreamCommandLogProvider.Kafka -> PlatformRuntimeProfilePublisherKind.Kafka
-            }
+            "", "log", "stream" -> PlatformRuntimeProfilePublisherKind.Kafka
             "noop" -> PlatformRuntimeProfilePublisherKind.Noop
             else -> throw IllegalArgumentException(
                 "Unsupported STREAM_ACK_PUBLISHER '$streamAckPublisherRaw'; expected empty/log/stream or noop"
@@ -58,18 +53,10 @@ data class PlatformRuntimeProfileConfig(
             return PlatformRuntimeProfileConfig(
                 commandProcessingMode = CommandProcessingMode.fromEnv(lookup),
                 streamAckPublisherRaw = RuntimeEnv.string("STREAM_ACK_PUBLISHER", "", lookup).trim().lowercase(),
-                streamAckLogProvider = StreamCommandLogProvider.fromEnv(lookup),
                 streamAckIntakeStoreRaw = RuntimeEnv.string("STREAM_ACK_INTAKE_STORE", "postgres", lookup).trim().lowercase(),
                 inMemoryIntakeMaxEntries = RuntimeEnv.int("STREAM_ACK_INMEMORY_INTAKE_MAX_ENTRIES", 0, min = 0, lookup = lookup),
                 venueEventMaterializerEnabled = RuntimeEnv.bool("VENUE_EVENT_MATERIALIZER_ENABLED", false, lookup),
                 streamAckProjectorEnabled = RuntimeEnv.bool("STREAM_ACK_PROJECTOR_ENABLED", true, lookup),
-                streamAckProjectionSource = CanonicalProjectionSource.fromConfig(
-                    RuntimeEnv.string(
-                        "STREAM_ACK_PROJECTION_SOURCE",
-                        CanonicalProjectionSource.CanonicalSubmit.configValue,
-                        lookup
-                    )
-                ),
                 streamAckProjectionStage = ProjectionStage.fromConfig(
                     RuntimeEnv.string("STREAM_ACK_PROJECTION_STAGE", ProjectionStage.Full.configValue, lookup)
                 ),
@@ -85,7 +72,7 @@ data class PlatformRuntimeProfileConfig(
     }
 }
 
-enum class PlatformRuntimeProfilePublisherKind { Noop, JetStream, Kafka }
+enum class PlatformRuntimeProfilePublisherKind { Noop, Kafka }
 
 enum class PlatformRuntimeProfileIntakeStoreKind { InMemory, Postgres }
 
@@ -143,9 +130,9 @@ object PlatformRuntimeProfileValidator {
                 issues += "STREAM_ACK_PUBLISHER=noop is incompatible with VENUE_EVENT_MATERIALIZER_ENABLED=true: " +
                     "the matching engine never receives durably-published commands to turn into venue event batches"
             }
-            if (config.streamAckProjectorEnabled && config.streamAckProjectionSource == CanonicalProjectionSource.VenueEventBatch) {
-                issues += "STREAM_ACK_PUBLISHER=noop is incompatible with " +
-                    "STREAM_ACK_PROJECTION_SOURCE=venue-event-batch: no durable venue event batches will ever exist to project"
+            if (config.streamAckProjectorEnabled) {
+                issues += "STREAM_ACK_PUBLISHER=noop is incompatible with STREAM_ACK_PROJECTOR_ENABLED=true: " +
+                    "no durable venue event batches will ever exist to project"
             }
             if (config.marketDataProjectorEnabled) {
                 issues += "STREAM_ACK_PUBLISHER=noop is incompatible with MARKET_DATA_PROJECTOR_ENABLED=true: " +

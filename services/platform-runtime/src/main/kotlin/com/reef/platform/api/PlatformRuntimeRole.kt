@@ -4,13 +4,11 @@ import com.reef.platform.infrastructure.config.RuntimeEnv
 
 enum class PlatformRuntimeRole(
     val configValue: String,
-    val publicHttpEnabled: Boolean,
-    val backgroundWorkersEnabled: Boolean
+    val publicHttpEnabled: Boolean
 ) {
-    Api("api", publicHttpEnabled = true, backgroundWorkersEnabled = false),
-    Worker("worker", publicHttpEnabled = false, backgroundWorkersEnabled = true),
-    Projector("projector", publicHttpEnabled = false, backgroundWorkersEnabled = true),
-    Materializer("materializer", publicHttpEnabled = false, backgroundWorkersEnabled = true);
+    Api("api", publicHttpEnabled = true),
+    Projector("projector", publicHttpEnabled = false),
+    Materializer("materializer", publicHttpEnabled = false);
 
     companion object {
         fun from(raw: String): PlatformRuntimeRole {

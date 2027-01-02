@@ -199,7 +199,6 @@ private fun streamCommandPublicationMarker(
     val marker = store ?: return null
     return when (mode.trim().lowercase()) {
         "async" -> if (runtimeRole == PlatformRuntimeRole.Api) AsyncStreamCommandPublicationMarker(marker) else marker
-        "worker", "defer-to-worker", "worker-only" -> if (runtimeRole == PlatformRuntimeRole.Api) null else marker
         "none", "disabled" -> null
         else -> marker
     }
@@ -235,8 +234,10 @@ class PlatformHttpServer(
         RuntimeEnv.string("STREAM_ACK_MAX_STORAGE_UTILIZATION", "0.95").toDoubleOrNull()?.coerceIn(0.0, 1.0) ?: 0.95,
     private val streamCommandBackpressureSampleMs: Long =
         RuntimeEnv.long("STREAM_ACK_BACKPRESSURE_SAMPLE_MS", 100L, min = 0L),
-    private val streamCommandMaxWorkerStreamLag: Long =
-        RuntimeEnv.long("STREAM_ACK_MAX_WORKER_STREAM_LAG", 0L, min = 0L),
+    private val streamCommandMaxEngineLag: Long =
+        RuntimeEnv.long("STREAM_ACK_MAX_ENGINE_LAG", 0L, min = 0L),
+    private val streamCommandEngineDurablePrefix: String =
+        RuntimeEnv.string("MATCHING_ENGINE_DIRECT_STREAM_DURABLE_PREFIX", "reef-engine-direct"),
     private val streamCommandMaxProjectorLag: Long =
         RuntimeEnv.long("STREAM_ACK_MAX_PROJECTOR_LAG", 0L, min = 0L),
     private val streamCommandDrainBackpressurePolicy: StreamCommandDrainBackpressurePolicy =
@@ -248,33 +249,14 @@ class PlatformHttpServer(
         ),
     private val streamCommandDrainBackpressureSampleMs: Long =
         RuntimeEnv.long("STREAM_ACK_DRAIN_BACKPRESSURE_SAMPLE_MS", 500L, min = 0L),
-    private val streamCommandBackpressureWorkerDurables: String =
-        RuntimeEnv.string("STREAM_ACK_BACKPRESSURE_WORKER_DURABLES", ""),
-    private val streamCommandBackpressureWorkerCount: Int =
-        RuntimeEnv.int(
-            "STREAM_ACK_BACKPRESSURE_WORKER_COUNT",
-            RuntimeEnv.int("STREAM_ACK_MARK_PUBLISHED_WORKERS", 1, min = 1),
-            min = 1
-        ),
-    private val streamCommandBackpressureWorkerPrefixRoot: String =
-        RuntimeEnv.string("STREAM_ACK_BACKPRESSURE_WORKER_PREFIX_ROOT", "reef-stream-worker-w"),
     private val streamCommandPublishResponseTimeoutMs: Long =
         RuntimeEnv.long(
             "STREAM_ACK_PUBLISH_RESPONSE_TIMEOUT_MS",
             RuntimeEnv.long("STREAM_ACK_PUBLISH_ACK_TIMEOUT_MS", 2_000L, min = 1L),
             min = 1L
         ),
-    private val streamCommandWorkerEnabled: Boolean = RuntimeEnv.bool("STREAM_ACK_WORKER_ENABLED", false),
-    private val streamCommandWorkerPartitions: String = RuntimeEnv.string("STREAM_ACK_WORKER_PARTITIONS", "0"),
-    private val streamCommandWorkerBatchSize: Int = RuntimeEnv.int("STREAM_ACK_WORKER_BATCH_SIZE", 100, min = 1),
-    private val streamCommandWorkerPollMs: Long = RuntimeEnv.long("STREAM_ACK_WORKER_POLL_MS", 25L, min = 1L),
-    private val streamCommandWorkerFetchTimeoutMs: Long = RuntimeEnv.long("STREAM_ACK_WORKER_FETCH_TIMEOUT_MS", 200L, min = 1L),
-    private val streamCommandWorkerDedicatedRuntimePoolEnabled: Boolean =
-        RuntimeEnv.bool("STREAM_ACK_WORKER_DEDICATED_RUNTIME_POOL_ENABLED", false),
     private val streamAckProjectorEnabled: Boolean = RuntimeEnv.bool("STREAM_ACK_PROJECTOR_ENABLED", true),
     private val streamAckProjectionName: String = RuntimeEnv.string("STREAM_ACK_PROJECTION_NAME", "runtime-normalized-submit"),
-    private val streamAckProjectionSource: CanonicalProjectionSource =
-        CanonicalProjectionSource.fromConfig(RuntimeEnv.string("STREAM_ACK_PROJECTION_SOURCE", CanonicalProjectionSource.CanonicalSubmit.configValue)),
     private val streamAckProjectionEventStream: String = RuntimeEnv.string("STREAM_ACK_PROJECTION_EVENT_STREAM", ""),
     private val streamAckProjectionStage: ProjectionStage =
         ProjectionStage.fromConfig(RuntimeEnv.string("STREAM_ACK_PROJECTION_STAGE", ProjectionStage.Full.configValue)),
@@ -372,15 +354,8 @@ class PlatformHttpServer(
         runtimeRole = runtimeRole,
         commandProcessingMode = commandProcessingMode,
         streamCommandConfig = streamCommandConfig,
-        streamCommandIntakeStore = streamCommandIntakeStore,
-        streamCommandWorkerBatchSize = streamCommandWorkerBatchSize,
-        streamCommandWorkerPollMs = streamCommandWorkerPollMs,
-        streamCommandWorkerFetchTimeoutMs = streamCommandWorkerFetchTimeoutMs,
-        streamCommandWorkerDedicatedRuntimePoolEnabled = streamCommandWorkerDedicatedRuntimePoolEnabled,
-        streamCommandWorkerPartitions = streamCommandWorkerPartitions,
         streamAckProjectorPartitions = streamAckProjectorPartitions,
         streamAckProjectionName = streamAckProjectionName,
-        streamAckProjectionSource = streamAckProjectionSource,
         streamAckProjectionEventStream = streamAckProjectionEventStream,
         streamAckProjectionStage = streamAckProjectionStage,
         streamAckProjectorBatchSize = streamAckProjectorBatchSize,
@@ -407,16 +382,10 @@ class PlatformHttpServer(
         streamCommandMaxStorageUtilization = streamCommandMaxStorageUtilization,
         streamCommandBackpressureSampleMs = streamCommandBackpressureSampleMs,
         streamCommandDrainBackpressurePolicy = streamCommandDrainBackpressurePolicy,
-        streamCommandMaxWorkerStreamLag = streamCommandMaxWorkerStreamLag,
+        streamCommandMaxEngineLag = streamCommandMaxEngineLag,
         streamCommandMaxProjectorLag = streamCommandMaxProjectorLag,
         streamCommandDrainBackpressureSampleMs = streamCommandDrainBackpressureSampleMs,
         streamCommandMarkPublishedMode = streamCommandMarkPublishedMode,
-        streamCommandBackpressureWorkerDurables = streamCommandBackpressureWorkerDurables,
-        streamCommandWorkerEnabled = streamCommandWorkerEnabled,
-        streamCommandWorkerBatchSize = streamCommandWorkerBatchSize,
-        streamCommandWorkerPollMs = streamCommandWorkerPollMs,
-        streamCommandWorkerFetchTimeoutMs = streamCommandWorkerFetchTimeoutMs,
-        streamCommandWorkerDedicatedRuntimePoolEnabled = streamCommandWorkerDedicatedRuntimePoolEnabled,
         projectionConfig = ProjectionDiagnosticsConfig(
             venueEventMaterializerBatchSize = venueEventMaterializerBatchSize,
             venueEventMaterializerPollMs = venueEventMaterializerPollMs,
@@ -433,7 +402,6 @@ class PlatformHttpServer(
             downstreamProjectionInstrumentationEnabled = downstreamProjectionInstrumentationEnabled,
             streamAckProjectorEnabled = streamAckProjectorEnabled,
             streamAckProjectionName = streamAckProjectionName,
-            streamAckProjectionSource = streamAckProjectionSource,
             streamAckProjectionEventStream = streamAckProjectionEventStream,
             streamAckProjectionStage = streamAckProjectionStage
         ),
@@ -502,11 +470,10 @@ class PlatformHttpServer(
         streamCommandMarkPublishedMode = deps.streamCommandMarkPublishedMode,
         streamCommandMaxStorageUtilization = deps.streamCommandMaxStorageUtilization,
         streamCommandBackpressureSampleMs = deps.streamCommandBackpressureSampleMs,
-        streamCommandMaxWorkerStreamLag = deps.streamCommandMaxWorkerStreamLag,
+        streamCommandMaxEngineLag = deps.streamCommandMaxEngineLag,
         streamCommandMaxProjectorLag = deps.streamCommandMaxProjectorLag,
         streamCommandDrainBackpressurePolicy = deps.streamCommandDrainBackpressurePolicy,
         streamCommandDrainBackpressureSampleMs = deps.streamCommandDrainBackpressureSampleMs,
-        streamCommandBackpressureWorkerDurables = deps.streamCommandBackpressureWorkerDurables,
         commandProcessingMode = deps.commandProcessingMode
     )
 
@@ -763,8 +730,7 @@ class PlatformHttpServer(
             }
             val venueProjectionName = exchange.queryValue("venueProjectionName").ifBlank { "runtime-normalized-venue-outcomes" }
             val marketDataProjectionName = exchange.queryValue("marketDataProjectionName").ifBlank { "market-data-top-of-book" }
-            val source = exchange.queryValue("source").ifBlank { "venue-event-batch" }
-            adminSessionAuth.writeJson(exchange, 200, api.dataAvailability(venueProjectionName, marketDataProjectionName, source))
+            adminSessionAuth.writeJson(exchange, 200, api.dataAvailability(venueProjectionName, marketDataProjectionName))
         }
 
         server.createContext("/api/v1/market-data/depth/") { exchange ->
@@ -912,9 +878,6 @@ class PlatformHttpServer(
     }
 
     internal fun startRuntimeLoops() {
-        if (runtimeRole.backgroundWorkersEnabled && streamCommandWorkerEnabled && commandProcessingMode == CommandProcessingMode.StreamAck) {
-            runtimeLoopStarter.startStreamCommandWorkers()
-        }
         if (runtimeRole == PlatformRuntimeRole.Projector && streamAckProjectorEnabled && commandProcessingMode == CommandProcessingMode.StreamAck) {
             runtimeLoopStarter.startCanonicalProjector()
         }
@@ -972,22 +935,11 @@ class PlatformHttpServer(
                 "reason" to if (!enabled || ready) "" else reason
             )
         }
-        val streamWorkerRequired = runtimeRole.backgroundWorkersEnabled &&
-            streamCommandWorkerEnabled &&
-            commandProcessingMode == CommandProcessingMode.StreamAck
-        val streamWorkerReady = streamCommandIntakeStore != null &&
-            streamCommandHealthCheck != null &&
-            runtimeLoopStarter.streamWorkerPartitions().isNotEmpty()
         val canonicalProjectorRequired = runtimeRole == PlatformRuntimeRole.Projector &&
             streamAckProjectorEnabled &&
             commandProcessingMode == CommandProcessingMode.StreamAck
         val canonicalProjectorReady = runtimeLoopStarter.projectorPartitions().isNotEmpty()
         val venueEventMaterializerRequired = runtimeLoopStarter.venueEventMaterializerShouldStart()
-        val venueEventMaterializerReady = try {
-            StreamCommandLogProvider.fromEnv() == StreamCommandLogProvider.Kafka
-        } catch (_: IllegalArgumentException) {
-            false
-        }
         val marketDataProjectorRequired = runtimeLoopStarter.marketDataProjectorShouldStart()
         val orderLifecycleProjectorRequired = runtimeLoopStarter.orderLifecycleProjectorShouldStart()
         val adminStoreRequired = runtimeRole.publicHttpEnabled && (
@@ -1000,8 +952,7 @@ class PlatformHttpServer(
         val enabledDependencies = mapOf(
             "dbPools" to readinessDetail(true, dbPoolsReady, "database pool has waiting threads"),
             "streamIngress" to readinessDetail(streamAckRequired, streamReady, "stream-ack pipeline is not fully configured or healthy"),
-            "streamWorker" to readinessDetail(streamWorkerRequired, streamWorkerReady, "stream worker requires intake store, stream health, and partitions"),
-            "venueEventMaterializer" to readinessDetail(venueEventMaterializerRequired, venueEventMaterializerReady, "venue event materializer requires Kafka log provider"),
+            "venueEventMaterializer" to readinessDetail(venueEventMaterializerRequired, true),
             "canonicalProjector" to readinessDetail(canonicalProjectorRequired, canonicalProjectorReady, "canonical projector has no configured partitions"),
             "orderLifecycleProjector" to readinessDetail(orderLifecycleProjectorRequired, true),
             "marketDataProjector" to readinessDetail(marketDataProjectorRequired, true),
@@ -1022,13 +973,11 @@ class PlatformHttpServer(
                 "streamSubjectPrefix" to streamCommandConfig.subjectPrefix,
                 "streamPartitionCount" to streamCommandConfig.partitionCount,
                 "streamMarkPublishedMode" to streamCommandMarkPublishedMode,
-                "streamWorkerEnabled" to streamCommandWorkerEnabled,
-                "streamWorkerPartitions" to streamCommandWorkerPartitions,
                 "venueEventMaterializerEnabled" to venueEventMaterializerEnabled,
                 "venueEventMaterializerBatchSize" to venueEventMaterializerBatchSize,
                 "streamAckProjectorEnabled" to streamAckProjectorEnabled,
                 "streamAckProjectionName" to streamAckProjectionName,
-                "streamAckProjectionSource" to streamAckProjectionSource.configValue,
+                "streamAckProjectionSource" to PROJECTION_SOURCE,
                 "streamAckProjectionEventStream" to streamAckProjectionEventStream,
                 "streamAckProjectionStage" to streamAckProjectionStage.configValue,
                 "streamAckProjectorPartitions" to streamAckProjectorPartitions,
@@ -1286,8 +1235,7 @@ class PlatformHttpServer(
                     status = 200,
                     body = api.dataAvailability(
                         venueProjectionName = queryValue(request.query, "venueProjectionName").ifBlank { "runtime-normalized-venue-outcomes" },
-                        marketDataProjectionName = queryValue(request.query, "marketDataProjectionName").ifBlank { "market-data-top-of-book" },
-                        source = queryValue(request.query, "source").ifBlank { "venue-event-batch" }
+                        marketDataProjectionName = queryValue(request.query, "marketDataProjectionName").ifBlank { "market-data-top-of-book" }
                     )
                 )
             }
@@ -2569,9 +2517,6 @@ class PlatformHttpServer(
             api.canonicalCommandOutcome(commandId)?.let { outcome ->
                 return outcome.toStatusView().withReadScopeFrom(capturedStatus)
             }
-            api.canonicalCommandResult(commandId)?.let { result ->
-                return result.toStatusView().withReadScopeFrom(capturedStatus)
-            }
             api.venueEventBatchCommandReference(commandId)?.let { reference ->
                 return reference.toStatusView().withReadScopeFrom(capturedStatus)
             }
@@ -2652,12 +2597,12 @@ class PlatformHttpServer(
     private fun streamCommandDrainBackpressure(): BoundaryError? {
         val projectorLagCanGate =
             streamCommandDrainBackpressurePolicy == StreamCommandDrainBackpressurePolicy.ControlRoomFresh
-        if (streamCommandMaxWorkerStreamLag <= 0L && (!projectorLagCanGate || streamCommandMaxProjectorLag <= 0L)) {
+        if (streamCommandMaxEngineLag <= 0L && (!projectorLagCanGate || streamCommandMaxProjectorLag <= 0L)) {
             return null
         }
         val snapshot = streamCommandDrainBackpressureSnapshot() ?: return null
         return snapshot.backpressure(
-            maxWorkerStreamLag = streamCommandMaxWorkerStreamLag,
+            maxEngineLag = streamCommandMaxEngineLag,
             maxProjectorLag = streamCommandMaxProjectorLag,
             policy = streamCommandDrainBackpressurePolicy
         )
@@ -2712,49 +2657,26 @@ class PlatformHttpServer(
     private fun buildStreamCommandDrainBackpressureSampler(): StreamCommandDrainBackpressureSampler? {
         val projectorLagCanGate =
             streamCommandDrainBackpressurePolicy == StreamCommandDrainBackpressurePolicy.ControlRoomFresh
-        if (streamCommandMaxWorkerStreamLag <= 0L && (!projectorLagCanGate || streamCommandMaxProjectorLag <= 0L)) {
+        if (streamCommandMaxEngineLag <= 0L && (!projectorLagCanGate || streamCommandMaxProjectorLag <= 0L)) {
             return null
         }
-        val workerSources = if (streamCommandMaxWorkerStreamLag > 0L) {
-            streamCommandBackpressureWorkerDurableNames().mapIndexedNotNull { index, durableName ->
-                val partition = partitionFromDurableName(durableName) ?: index
-                StreamCommandWorkerFactory.sourceForPartition(streamCommandConfig, partition, durableName)
-                    as? StreamCommandTelemetrySource
+        val engineSources = if (streamCommandMaxEngineLag > 0L) {
+            engineDurableNames(streamCommandConfig, streamCommandEngineDurablePrefix).mapIndexed { partition, name ->
+                KafkaCommandLagSource(config = streamCommandConfig, partition = partition, durableName = name)
             }
         } else {
             emptyList()
         }
         val projectionLagProvider: (() -> ProjectionLag?)? = if (projectorLagCanGate && streamCommandMaxProjectorLag > 0L) {
-            { api.projectionLagUpTo(streamAckProjectionName, emptyList(), streamAckProjectionSource.configValue, streamCommandMaxProjectorLag) }
+            { api.projectionLagUpTo(streamAckProjectionName, emptyList(), streamCommandMaxProjectorLag) }
         } else {
             null
         }
-        if (workerSources.isEmpty() && projectionLagProvider == null) {
+        if (engineSources.isEmpty() && projectionLagProvider == null) {
             return null
         }
-        return StreamCommandDrainBackpressureSampler(workerSources, projectionLagProvider)
+        return StreamCommandDrainBackpressureSampler(engineSources, projectionLagProvider)
     }
-
-    private fun streamCommandBackpressureWorkerDurableNames(): List<String> {
-        return streamCommandBackpressureWorkerDurableNames(
-            config = streamCommandConfig,
-            explicitDurables = streamCommandBackpressureWorkerDurables,
-            workerCount = streamCommandBackpressureWorkerCount,
-            workerPrefixRoot = streamCommandBackpressureWorkerPrefixRoot
-        )
-    }
-
-    private fun partitionFromDurableName(durableName: String): Int? {
-        val suffix = Regex("""-p(\d+)$""").find(durableName) ?: return null
-        return suffix.groupValues[1].toIntOrNull()
-    }
-
-    // dbPoolStatsJson/streamCommandHealthJson/streamCommandWorkerStatsJson/
-    // venueEventMaterializerStatsJson/marketDataProjectorStatusJson/orderLifecycleProjectorStatusJson
-    // live in DiagnosticsGateway.kt; startStreamCommandWorkers/startCanonicalProjector/
-    // startMarketDataProjector/startOrderLifecycleProjector/startVenueEventMaterializer/
-    // projectorPartitions/streamWorkerPartitions live in RuntimeLoopStarter.kt (see fields above).
-
 
     private fun startStreamCommandDrainBackpressureSampler() {
         val sampler = streamCommandDrainBackpressureSampler ?: return
@@ -2844,8 +2766,8 @@ data class ServerBoundaryDeps(
         RuntimeEnv.string("STREAM_ACK_MAX_STORAGE_UTILIZATION", "0.95").toDoubleOrNull()?.coerceIn(0.0, 1.0) ?: 0.95,
     val streamCommandBackpressureSampleMs: Long =
         RuntimeEnv.long("STREAM_ACK_BACKPRESSURE_SAMPLE_MS", 100L, min = 0L),
-    val streamCommandMaxWorkerStreamLag: Long =
-        RuntimeEnv.long("STREAM_ACK_MAX_WORKER_STREAM_LAG", 0L, min = 0L),
+    val streamCommandMaxEngineLag: Long =
+        RuntimeEnv.long("STREAM_ACK_MAX_ENGINE_LAG", 0L, min = 0L),
     val streamCommandMaxProjectorLag: Long =
         RuntimeEnv.long("STREAM_ACK_MAX_PROJECTOR_LAG", 0L, min = 0L),
     val streamCommandDrainBackpressurePolicy: StreamCommandDrainBackpressurePolicy =
@@ -2857,16 +2779,6 @@ data class ServerBoundaryDeps(
         ),
     val streamCommandDrainBackpressureSampleMs: Long =
         RuntimeEnv.long("STREAM_ACK_DRAIN_BACKPRESSURE_SAMPLE_MS", 500L, min = 0L),
-    val streamCommandBackpressureWorkerDurables: String =
-        RuntimeEnv.string("STREAM_ACK_BACKPRESSURE_WORKER_DURABLES", ""),
-    val streamCommandBackpressureWorkerCount: Int =
-        RuntimeEnv.int(
-            "STREAM_ACK_BACKPRESSURE_WORKER_COUNT",
-            RuntimeEnv.int("STREAM_ACK_MARK_PUBLISHED_WORKERS", 1, min = 1),
-            min = 1
-        ),
-    val streamCommandBackpressureWorkerPrefixRoot: String =
-        RuntimeEnv.string("STREAM_ACK_BACKPRESSURE_WORKER_PREFIX_ROOT", "reef-stream-worker-w"),
     val commandProcessingMode: CommandProcessingMode = CommandProcessingMode.SyncResult
 )
 

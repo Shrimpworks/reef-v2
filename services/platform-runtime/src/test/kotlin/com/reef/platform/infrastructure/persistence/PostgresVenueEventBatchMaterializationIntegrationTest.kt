@@ -119,7 +119,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
         assertEquals("account-$suffix", order.accountId)
         assertEquals("100", order.quantityUnits)
 
-        val status = persistence.projectionStatus(projectionName, listOf(batch.partition), source = "venue-event-batch")
+        val status = persistence.projectionStatus(projectionName, listOf(batch.partition))
         assertEquals(0, status.lag)
         assertEquals(sequence, status.watermarks.single().lastPartitionSequence)
     }
@@ -166,7 +166,7 @@ class PostgresVenueEventBatchMaterializationIntegrationTest {
             dataSource = restartedDataSource
         )
         assertNotNull(restarted.canonicalCommandOutcome(second.outcomes.single().commandId))
-        assertEquals(0, restarted.projectionStatus(projectionName, listOf(first.partition, second.partition), "venue-event-batch").lag)
+        assertEquals(0, restarted.projectionStatus(projectionName, listOf(first.partition, second.partition)).lag)
         assertEquals(1, countRows(restartedDataSource, "runtime.order_lifecycle_dirty", pendingOrder, "order_id"))
         assertEquals(1, countRows(restartedDataSource, "runtime.market_data_snapshot_dirty", "AAPL", "instrument_id"))
         assertEquals(1, restarted.projectOrderLifecycleState(10))
