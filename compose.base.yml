@@ -4,9 +4,6 @@ x-platform-runtime-build: &platform-runtime-build
 
 x-platform-runtime-environment: &platform-runtime-environment
   PLATFORM_RUNTIME_PORT: "8080"
-  OTEL_SERVICE_NAME: "reef-platform-runtime"
-  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
-  OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
   MATCHING_ENGINE_GRPC_TARGET: "${MATCHING_ENGINE_GRPC_TARGET:-matching-engine:9081}"
   ENGINE_GRPC_DEADLINE_MS: "${ENGINE_GRPC_DEADLINE_MS:-2000}"
   RUNTIME_PERSISTENCE: "${RUNTIME_PERSISTENCE:-postgres}"
@@ -233,9 +230,6 @@ services:
       STREAM_ACK_COMMAND_STREAM: "${STREAM_ACK_COMMAND_STREAM:-REEF_COMMANDS}"
       STREAM_ACK_SUBJECT_PREFIX: "${STREAM_ACK_SUBJECT_PREFIX:-reef.cmd.v1}"
       STREAM_ACK_PARTITION_COUNT: "${STREAM_ACK_PARTITION_COUNT:-64}"
-      OTEL_SERVICE_NAME: "reef-matching-engine"
-      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
-      OTEL_EXPORTER_OTLP_PROTOCOL: "http/protobuf"
     depends_on:
       postgres:
         condition: service_healthy
@@ -252,7 +246,6 @@ services:
     environment:
       <<: *platform-runtime-environment
       PLATFORM_RUNTIME_ROLE: "api"
-      OTEL_SERVICE_NAME: "reef-platform-api"
       STREAM_ACK_WORKER_ENABLED: "false"
       RUNTIME_DB_POOL_STREAM_INTAKE_MAX: "${RUNTIME_DB_POOL_STREAM_INTAKE_API_MAX:-64}"
       RUNTIME_DB_POOL_STREAM_INTAKE_MIN_IDLE: "${RUNTIME_DB_POOL_STREAM_INTAKE_API_MIN_IDLE:-16}"
@@ -261,7 +254,6 @@ services:
     environment:
       <<: *platform-runtime-environment
       PLATFORM_RUNTIME_ROLE: "worker"
-      OTEL_SERVICE_NAME: "reef-platform-worker-0"
       STREAM_ACK_WORKER_ENABLED: "${STREAM_ACK_WORKER_ENABLED:-false}"
       STREAM_ACK_WORKER_PARTITIONS: "${STREAM_ACK_WORKER_0_PARTITIONS:-0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15}"
       STREAM_ACK_WORKER_DURABLE_PREFIX: "${STREAM_ACK_WORKER_DURABLE_PREFIX:-reef-stream-worker}-w0"
@@ -272,7 +264,6 @@ services:
     environment:
       <<: *platform-runtime-environment
       PLATFORM_RUNTIME_ROLE: "worker"
-      OTEL_SERVICE_NAME: "reef-platform-worker-1"
       STREAM_ACK_WORKER_ENABLED: "${STREAM_ACK_WORKER_ENABLED:-false}"
       STREAM_ACK_WORKER_PARTITIONS: "${STREAM_ACK_WORKER_1_PARTITIONS:-16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31}"
       STREAM_ACK_WORKER_DURABLE_PREFIX: "${STREAM_ACK_WORKER_DURABLE_PREFIX:-reef-stream-worker}-w1"
@@ -283,7 +274,6 @@ services:
     environment:
       <<: *platform-runtime-environment
       PLATFORM_RUNTIME_ROLE: "worker"
-      OTEL_SERVICE_NAME: "reef-platform-worker-2"
       STREAM_ACK_WORKER_ENABLED: "${STREAM_ACK_WORKER_ENABLED:-false}"
       STREAM_ACK_WORKER_PARTITIONS: "${STREAM_ACK_WORKER_2_PARTITIONS:-32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47}"
       STREAM_ACK_WORKER_DURABLE_PREFIX: "${STREAM_ACK_WORKER_DURABLE_PREFIX:-reef-stream-worker}-w2"
@@ -294,7 +284,6 @@ services:
     environment:
       <<: *platform-runtime-environment
       PLATFORM_RUNTIME_ROLE: "worker"
-      OTEL_SERVICE_NAME: "reef-platform-worker-3"
       STREAM_ACK_WORKER_ENABLED: "${STREAM_ACK_WORKER_ENABLED:-false}"
       STREAM_ACK_WORKER_PARTITIONS: "${STREAM_ACK_WORKER_3_PARTITIONS:-48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63}"
       STREAM_ACK_WORKER_DURABLE_PREFIX: "${STREAM_ACK_WORKER_DURABLE_PREFIX:-reef-stream-worker}-w3"
@@ -305,7 +294,6 @@ services:
     environment:
       <<: *platform-runtime-environment
       PLATFORM_RUNTIME_ROLE: "projector"
-      OTEL_SERVICE_NAME: "reef-platform-projector-0"
       STREAM_ACK_WORKER_ENABLED: "false"
       STREAM_ACK_PROJECTOR_ENABLED: "${STREAM_ACK_PROJECTOR_ENABLED:-true}"
       STREAM_ACK_PROJECTOR_PARTITIONS: "${STREAM_ACK_PROJECTOR_0_PARTITIONS:-0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15}"
@@ -319,7 +307,6 @@ services:
     environment:
       <<: *platform-runtime-environment
       PLATFORM_RUNTIME_ROLE: "projector"
-      OTEL_SERVICE_NAME: "reef-platform-projector-1"
       STREAM_ACK_WORKER_ENABLED: "false"
       STREAM_ACK_PROJECTOR_ENABLED: "${STREAM_ACK_PROJECTOR_ENABLED:-true}"
       STREAM_ACK_PROJECTOR_PARTITIONS: "${STREAM_ACK_PROJECTOR_1_PARTITIONS:-16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31}"
@@ -333,7 +320,6 @@ services:
     environment:
       <<: *platform-runtime-environment
       PLATFORM_RUNTIME_ROLE: "projector"
-      OTEL_SERVICE_NAME: "reef-platform-projector-2"
       STREAM_ACK_WORKER_ENABLED: "false"
       STREAM_ACK_PROJECTOR_ENABLED: "${STREAM_ACK_PROJECTOR_ENABLED:-true}"
       STREAM_ACK_PROJECTOR_PARTITIONS: "${STREAM_ACK_PROJECTOR_2_PARTITIONS:-32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47}"
@@ -347,7 +333,6 @@ services:
     environment:
       <<: *platform-runtime-environment
       PLATFORM_RUNTIME_ROLE: "projector"
-      OTEL_SERVICE_NAME: "reef-platform-projector-3"
       STREAM_ACK_WORKER_ENABLED: "false"
       STREAM_ACK_PROJECTOR_ENABLED: "${STREAM_ACK_PROJECTOR_ENABLED:-true}"
       STREAM_ACK_PROJECTOR_PARTITIONS: "${STREAM_ACK_PROJECTOR_3_PARTITIONS:-48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63}"
@@ -362,7 +347,6 @@ services:
     environment:
       <<: *platform-runtime-environment
       PLATFORM_RUNTIME_ROLE: "materializer"
-      OTEL_SERVICE_NAME: "reef-platform-materializer"
       STREAM_ACK_WORKER_ENABLED: "false"
       STREAM_ACK_PROJECTOR_ENABLED: "false"
       RUNTIME_PERSISTENCE: "postgres"
@@ -386,7 +370,6 @@ services:
     environment:
       <<: *platform-runtime-environment
       PLATFORM_RUNTIME_ROLE: "materializer"
-      OTEL_SERVICE_NAME: "reef-platform-materializer-1"
       STREAM_ACK_WORKER_ENABLED: "false"
       STREAM_ACK_PROJECTOR_ENABLED: "false"
       RUNTIME_PERSISTENCE: "postgres"
@@ -411,7 +394,6 @@ services:
     environment:
       <<: *platform-runtime-environment
       PLATFORM_RUNTIME_ROLE: "materializer"
-      OTEL_SERVICE_NAME: "reef-platform-materializer-2"
       STREAM_ACK_WORKER_ENABLED: "false"
       STREAM_ACK_PROJECTOR_ENABLED: "false"
       RUNTIME_PERSISTENCE: "postgres"
@@ -436,7 +418,6 @@ services:
     environment:
       <<: *platform-runtime-environment
       PLATFORM_RUNTIME_ROLE: "materializer"
-      OTEL_SERVICE_NAME: "reef-platform-materializer-3"
       STREAM_ACK_WORKER_ENABLED: "false"
       STREAM_ACK_PROJECTOR_ENABLED: "false"
       RUNTIME_PERSISTENCE: "postgres"

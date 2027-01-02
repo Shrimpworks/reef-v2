@@ -12,7 +12,6 @@ repositories {
 
 dependencies {
     implementation(kotlin("stdlib"))
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("com.fasterxml.jackson.core:jackson-databind:2.22.3")
     implementation("org.postgresql:postgresql:42.7.14")
     implementation("com.zaxxer:HikariCP:7.1.0")
@@ -44,16 +43,7 @@ kotlin {
 }
 
 tasks.test {
-    useJUnitPlatform {
-        if (!project.hasProperty("researchTests")) excludeTags("research")
-    }
-    // Research runs hold millions of entities in memory (S3c scale spike); the default 512 MiB test heap cannot.
-    // -PtestHeap=NNg raises it for the paced soak (the capacity ledger keeps every execution of the run in memory).
-    if (project.hasProperty("researchTests")) maxHeapSize = (project.findProperty("testHeap") as String?) ?: "12g"
-    // Research runs measure throughput. The JaCoCo agent instruments every class the test JVM loads (Kafka, protobuf, RocksDB included) and slows it, so the capacity ledger must not be measured with it.
-    if (project.hasProperty("researchTests")) {
-        extensions.getByType(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java).isEnabled = false
-    }
+    useJUnitPlatform()
     dependsOn("verifyNoTestSourceExclusions")
     finalizedBy(tasks.jacocoTestReport)
 }
@@ -83,7 +73,6 @@ tasks.jacocoTestReport {
             classDirectories.files.map {
                 fileTree(it) {
                     exclude("reef/contracts/**")
-                    exclude("com/reef/platform/tools/**")
                     exclude("com/reef/platform/Main*.class")
                 }
             },

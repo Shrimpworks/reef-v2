@@ -11,8 +11,7 @@ test("devUp starts postgres, runs migrations, then starts full stack", async () 
 
   await devUp({
     env: envFrom({
-      JS_RUNTIME: "node",
-      DEV_COMPOSE_PROFILES: "redis",
+      DEV_COMPOSE_PROFILES: "kafka",
       DEV_COMPOSE_WAIT_TIMEOUT_SECONDS: "120",
     }),
     processEnv,
@@ -22,7 +21,7 @@ test("devUp starts postgres, runs migrations, then starts full stack", async () 
     },
   });
 
-  assert.equal(processEnv.COMPOSE_PROFILES, "redis");
+  assert.equal(processEnv.COMPOSE_PROFILES, "kafka");
   assert.deepEqual(calls, [
     ["docker", [...compose, "up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "120", ...databaseServices]],
     ["node", ["scripts/dev/db/migrate.mjs"]],
@@ -35,7 +34,7 @@ test("devUp fails before full stack when migrations fail", async () => {
 
   await assert.rejects(
     devUp({
-      env: envFrom({ JS_RUNTIME: "node" }),
+      env: envFrom({}),
       processEnv: {},
       log: () => {},
       run: async (cmd, args) => {
@@ -61,7 +60,6 @@ test("devReset wipes volumes, migrates, starts stack, and can run smoke", async 
 
   await devReset({
     env: envFrom({
-      JS_RUNTIME: "node",
       DEV_RESET_RUN_SMOKE: "1",
       DEV_RESET_SMOKE_WAIT_TIMEOUT_SECONDS: "15",
     }),
@@ -88,7 +86,7 @@ test("devReset skips smoke by default", async () => {
   const logs = [];
 
   await devReset({
-    env: envFrom({ JS_RUNTIME: "node" }),
+    env: envFrom({}),
     processEnv: {},
     log: (message) => logs.push(message),
     run: async (cmd, args) => {

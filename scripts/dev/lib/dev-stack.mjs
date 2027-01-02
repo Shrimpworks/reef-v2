@@ -32,7 +32,7 @@ export async function devReset(options = {}) {
     if (!context.processEnv.DEV_WAIT_TIMEOUT_SECONDS) {
       context.processEnv.DEV_WAIT_TIMEOUT_SECONDS = context.smokeWaitTimeoutSeconds;
     }
-    await context.run(context.jsRuntime, ["scripts/dev/smoke.mjs"]);
+    await context.run("node", ["scripts/dev/smoke.mjs"]);
   } else {
     context.log("skipping smoke verification (set DEV_RESET_RUN_SMOKE=1 to enable)");
   }
@@ -45,7 +45,6 @@ function createContext(options) {
     log: options.log ?? console.log,
     processEnv: options.processEnv ?? process.env,
     run: options.run ?? runCommand,
-    jsRuntime: env("JS_RUNTIME", "bun"),
     profiles: env("DEV_COMPOSE_PROFILES", ""),
     buildImages: env("DEV_COMPOSE_BUILD", "1") !== "0",
     waitTimeoutSeconds: env("DEV_COMPOSE_WAIT_TIMEOUT_SECONDS", "300"),
@@ -74,7 +73,7 @@ async function startPostgres(context) {
 }
 
 async function runMigrations(context) {
-  await context.run(context.jsRuntime, ["scripts/dev/db/migrate.mjs"]);
+  await context.run("node", ["scripts/dev/db/migrate.mjs"]);
 }
 
 async function startFullStack(context) {

@@ -129,18 +129,6 @@ services:
       timeout: 3s
       retries: 20
 
-  redis:
-    image: redis:8-alpine
-    container_name: reef-redis
-    profiles: ["redis"]
-    ports:
-      - "${REEF_REDIS_HOST_PORT:-6379}:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
   nats:
     image: nats:2.15-alpine
     container_name: reef-nats
@@ -201,28 +189,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
-
-  jaeger:
-    image: jaegertracing/all-in-one:1.60
-    container_name: reef-jaeger
-    profiles: ["observability"]
-    ports:
-      - "${REEF_JAEGER_UI_HOST_PORT:-16686}:16686"
-
-  otel-collector:
-    # Pin the plain X.Y.Z release. Dependabot once proposed 0.162.0-386, an i386 architecture
-    # variant tag, not a release; never bump to a tag with an arch/OS suffix.
-    image: otel/opentelemetry-collector-contrib:0.163.1
-    container_name: reef-otel-collector
-    profiles: ["observability"]
-    command: ["--config=/etc/otelcol/config.yaml"]
-    volumes:
-      - ./scripts/dev/otel/collector-config.yaml:/etc/otelcol/config.yaml:ro
-    depends_on:
-      - jaeger
-    ports:
-      - "${REEF_OTEL_GRPC_HOST_PORT:-4317}:4317"
-      - "${REEF_OTEL_HTTP_HOST_PORT:-4318}:4318"
 
   matching-engine:
     container_name: reef-matching-engine
